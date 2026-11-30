@@ -1,0 +1,43 @@
+# Reference profile for the Phase-0 CI platform. Every concrete address is UNVERIFIED
+# until confirmed against the DTB that QEMU generates (task P0-09/P0-13).
+profile_version: 1
+device: {name: qemu-virt-aarch64, vendor: qemu, soc: virt, arch: aarch64}
+maturity: experimental
+entry:
+  load_addr: 0x40080000      # UNVERIFIED: typical -kernel load address on QEMU virt
+  el: EL1                    # UNVERIFIED: depends on -machine virtualization
+  dtb_in_x0: true            # UNVERIFIED
+  mmu_on_entry: disabled       # UNVERIFIED
+memory:
+  ram: [{base: 0x40000000, size: 1GiB}]
+  image_addrs: {kernel: 0x48000000, dtb: 0x4f000000, initrd: 0x50000000}
+console:
+  primary: {type: pl011, base: 0x09000000, baud: 115200, inherited: true}
+storage:
+  - id: vblk0
+    type: virtio
+    base: 0x0a003e00         # UNVERIFIED: depends on QEMU device order
+    internal: false
+    partitions:
+      - {name: rootfs, role: system, protected: true}
+ghost:
+  exposure: M0
+  guard_levels: [G0, G1]
+  ram_budget: 25%
+  on_full: snapshot-abort
+  verify_scope: [rootfs]
+  export_snapshot: [serial]
+guard:
+  levels: [G0, G1]
+  dtb_rules:
+    disable_nodes: ["/virtio_mmio@a003e00"]
+risk_map:
+  forbidden: []
+  forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"
+  watch: []
+  safe: [pl011, virtio-mmio]
+hw_touch_allowlist:
+  - {base: 0x09000000, size: 0x1000, class: T1, owner: pl011}
+  - {base: 0x0a003e00, size: 0x200, class: T1, owner: vblk0}
+link: {order: [uart]}
+capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false}

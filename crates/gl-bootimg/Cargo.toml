@@ -1,0 +1,13 @@
+# Android boot image analysis/build (P0-15) — host-first (std).
+# Header layouts follow the official AOSP docs (boot-image-header) and
+# mkbootimg.py; verified 2026-11 against source.android.com.
+[package]
+name = "gl-bootimg"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom Android boot image parser/builder (deterministic patch support)."
+
+[lints]
+workspace = true

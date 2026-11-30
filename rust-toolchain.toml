@@ -1,0 +1,13 @@
+# Pinned toolchain (agent-docs/docs/AGENTS.md §4: Rust stable pinned via rust-toolchain.toml).
+# 1.99.1 is the exact stable currently installed on the reference dev machine —
+# bump deliberately, never implicitly (reproducible builds, docs/docs/13 §6).
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+# Firmware target for the no_std crates (docs/docs/13 §6); host tools build for the host.
+# Firmware target: the SOFT-FLOAT variant (-neon,-fp-armv8) — the stub runs
+# with CPACR_EL1.FPEN=0 per the boot protocol (PT-2: state must match direct
+# boot), so firmware must contain no FP/SIMD code at all. Measured on the
+# first P0-17 QEMU run: the hard-float target made LLVM emit NEON (movi v*)
+# in vectorized loops -> Undefined Instruction trap.
+targets = ["aarch64-unknown-none", "aarch64-unknown-none-softfloat"]

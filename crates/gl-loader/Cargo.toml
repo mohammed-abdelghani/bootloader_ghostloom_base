@@ -1,0 +1,15 @@
+# Kernel image loading + DTB handoff prep (docs/04 §4). Host-testable logic
+# (AP-5); the physical cache-clean + jump sequence lives in gl-runtime (P0-17).
+[package]
+name = "gl-loader"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom loader: Linux Image header, placement, DTB handoff prep."
+
+[dependencies]
+gl-fdt = { path = "../gl-fdt" }
+
+[lints]
+workspace = true

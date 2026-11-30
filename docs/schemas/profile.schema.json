@@ -1,0 +1,888 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ghostloom.example/schemas/profile.schema.json",
+  "title": "GhostLoom Device Profile (profile_version 1, v0.4)",
+  "description": "Draft schema. Authoritative rules also include profile-lint L-001..L-013 (docs/07-device-profile-spec.md).",
+  "type": "object",
+  "required": [
+    "profile_version",
+    "device",
+    "maturity",
+    "entry",
+    "memory",
+    "console",
+    "storage",
+    "ghost",
+    "guard",
+    "risk_map",
+    "hw_touch_allowlist",
+    "link",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "addr": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "size": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(B|KiB|MiB|GiB)$"
+        }
+      ]
+    },
+    "percent": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}%$"
+    },
+    "guard_level": {
+      "enum": [
+        "G0",
+        "G1",
+        "G2",
+        "G3"
+      ]
+    },
+    "touch_class": {
+      "enum": [
+        "T1",
+        "T2"
+      ]
+    }
+  },
+  "properties": {
+    "profile_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "maturity": {
+      "enum": [
+        "experimental",
+        "tested",
+        "verified"
+      ]
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "name",
+        "vendor",
+        "soc",
+        "arch"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "soc": {
+          "type": "string"
+        },
+        "arch": {
+          "enum": [
+            "aarch64",
+            "riscv64",
+            "arm32"
+          ]
+        },
+        "hardware_id": {
+          "type": "string"
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "load_addr",
+        "el",
+        "dtb_in_x0"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "load_addr": {
+          "$ref": "#/$defs/addr"
+        },
+        "el": {
+          "enum": [
+            "EL1",
+            "EL2"
+          ]
+        },
+        "dtb_in_x0": {
+          "type": "boolean"
+        },
+        "mmu_on_entry": {
+          "enum": [
+            "unknown",
+            "enabled",
+            "disabled"
+          ]
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": [
+        "ram",
+        "image_addrs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ram": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "base",
+              "size"
+            ],
+            "properties": {
+              "base": {
+                "$ref": "#/$defs/addr"
+              },
+              "size": {
+                "$ref": "#/$defs/size"
+              }
+            }
+          }
+        },
+        "forbidden_ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "base",
+              "size"
+            ],
+            "properties": {
+              "base": {
+                "$ref": "#/$defs/addr"
+              },
+              "size": {
+                "$ref": "#/$defs/size"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "image_addrs": {
+          "type": "object",
+          "required": [
+            "kernel",
+            "dtb",
+            "initrd"
+          ],
+          "properties": {
+            "kernel": {
+              "$ref": "#/$defs/addr"
+            },
+            "dtb": {
+              "$ref": "#/$defs/addr"
+            },
+            "initrd": {
+              "$ref": "#/$defs/addr"
+            }
+          }
+        }
+      }
+    },
+    "console": {
+      "type": "object",
+      "required": [
+        "primary"
+      ],
+      "properties": {
+        "primary": {
+          "type": "object",
+          "required": [
+            "type",
+            "base"
+          ],
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "base": {
+              "$ref": "#/$defs/addr"
+            },
+            "baud": {
+              "type": "integer"
+            },
+            "inherited": {
+              "type": "boolean"
+            }
+          }
+        },
+        "fallback": {
+          "type": "object"
+        }
+      }
+    },
+    "storage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "internal",
+          "partitions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "mmc",
+              "sd",
+              "nvme",
+              "spi-nor",
+              "virtio"
+            ]
+          },
+          "base": {
+            "$ref": "#/$defs/addr"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "partitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "role",
+                "protected"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "enum": [
+                    "bootloader",
+                    "boot",
+                    "system",
+                    "vendor",
+                    "data",
+                    "calibration",
+                    "other"
+                  ]
+                },
+                "protected": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ghost": {
+      "type": "object",
+      "required": [
+        "exposure",
+        "guard_levels",
+        "ram_budget",
+        "on_full"
+      ],
+      "properties": {
+        "exposure": {
+          "enum": [
+            "M0",
+            "M1",
+            "M2"
+          ]
+        },
+        "guard_levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/guard_level"
+          },
+          "minItems": 1
+        },
+        "block_size": {
+          "$ref": "#/$defs/size"
+        },
+        "ram_budget": {
+          "$ref": "#/$defs/percent"
+        },
+        "on_full": {
+          "enum": [
+            "snapshot-abort",
+            "enospc",
+            "compress",
+            "spill-remote"
+          ]
+        },
+        "compress": {
+          "type": "boolean"
+        },
+        "warm_reboot_survive": {
+          "type": "boolean"
+        },
+        "verify_scope": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "export_snapshot": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "usb",
+              "network",
+              "serial"
+            ]
+          }
+        }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "required": [
+        "levels"
+      ],
+      "properties": {
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/guard_level"
+          },
+          "minItems": 1
+        },
+        "dtb_rules": {
+          "type": "object",
+          "properties": {
+            "disable_nodes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "remove_aliases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "add_reserved": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "write_protect": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "emmc-temporary",
+                "sd-lock",
+                "none"
+              ]
+            }
+          }
+        },
+        "mmio_ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "base",
+              "size"
+            ],
+            "properties": {
+              "base": {
+                "$ref": "#/$defs/addr"
+              },
+              "size": {
+                "$ref": "#/$defs/size"
+              },
+              "owner": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "risk_map": {
+      "type": "object",
+      "required": [
+        "forbidden",
+        "watch",
+        "safe"
+      ],
+      "properties": {
+        "forbidden": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forbidden_none_reason": {
+          "type": "string"
+        },
+        "watch": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "safe": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "hw_touch_allowlist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "base",
+          "size",
+          "class",
+          "owner"
+        ],
+        "properties": {
+          "base": {
+            "$ref": "#/$defs/addr"
+          },
+          "size": {
+            "$ref": "#/$defs/size"
+          },
+          "class": {
+            "$ref": "#/$defs/touch_class"
+          },
+          "owner": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "handoff": {
+      "type": "object",
+      "properties": {
+        "el_for_guest": {
+          "enum": [
+            "EL1",
+            "EL2"
+          ]
+        },
+        "dt_overlays": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmdline_presets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sensors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "temperature",
+              "voltage"
+            ]
+          },
+          "base": {
+            "$ref": "#/$defs/addr"
+          },
+          "max_milli": {
+            "type": "integer"
+          },
+          "min_milli": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "order"
+      ],
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "uart",
+              "usb-cdc",
+              "net"
+            ]
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "dram_retention",
+        "el2_available",
+        "wp_temporary",
+        "usb_gadget",
+        "iommu"
+      ],
+      "properties": {
+        "dram_retention": {
+          "type": "boolean"
+        },
+        "el2_available": {
+          "type": "boolean"
+        },
+        "wp_temporary": {
+          "type": "boolean"
+        },
+        "usb_gadget": {
+          "type": "boolean"
+        },
+        "iommu": {
+          "type": "boolean"
+        }
+      }
+    },
+    "quirks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "headless": {
+      "type": "boolean"
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "framebuffer",
+        "flush"
+      ],
+      "properties": {
+        "framebuffer": {
+          "type": "object",
+          "required": [
+            "base",
+            "width",
+            "height",
+            "stride",
+            "format"
+          ],
+          "properties": {
+            "base": {
+              "$ref": "#/$defs/addr"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stride": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "format": {
+              "enum": [
+                "xrgb8888",
+                "argb8888",
+                "bgrx8888",
+                "rgb565"
+              ]
+            }
+          }
+        },
+        "flush": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "none",
+                "register",
+                "hook"
+              ]
+            },
+            "base": {
+              "$ref": "#/$defs/addr"
+            },
+            "size": {
+              "$ref": "#/$defs/size"
+            }
+          }
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "object",
+          "properties": {
+            "vol_up": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "gpio",
+                    "pmic-read"
+                  ]
+                },
+                "base": {
+                  "$ref": "#/$defs/addr"
+                },
+                "pin": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active_low": {
+                  "type": "boolean"
+                },
+                "sid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "addr": {
+                  "$ref": "#/$defs/addr"
+                }
+              }
+            },
+            "vol_down": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "gpio",
+                    "pmic-read"
+                  ]
+                },
+                "base": {
+                  "$ref": "#/$defs/addr"
+                },
+                "pin": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active_low": {
+                  "type": "boolean"
+                },
+                "sid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "addr": {
+                  "$ref": "#/$defs/addr"
+                }
+              }
+            },
+            "power": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "gpio",
+                    "pmic-read"
+                  ]
+                },
+                "base": {
+                  "$ref": "#/$defs/addr"
+                },
+                "pin": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active_low": {
+                  "type": "boolean"
+                },
+                "sid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "addr": {
+                  "$ref": "#/$defs/addr"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "boot_key": {
+      "type": "object",
+      "required": [
+        "key",
+        "timeout_ms"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^(vol_up|vol_down|power)(\\+(vol_up|vol_down|power))?$"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "detect_held": {
+          "type": "boolean"
+        },
+        "show_message": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": "string"
+        }
+      }
+    },
+    "install": {
+      "type": "object",
+      "required": [
+        "modes",
+        "allowed_partitions",
+        "forbidden_partitions"
+      ],
+      "properties": {
+        "modes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "T",
+              "I",
+              "S",
+              "R"
+            ]
+          },
+          "minItems": 1
+        },
+        "allowed_partitions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "boot",
+              "init_boot",
+              "recovery"
+            ]
+          }
+        },
+        "forbidden_partitions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "known_stock_hashes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_extra_size": {
+          "$ref": "#/$defs/size"
+        },
+        "min_battery_percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "boot_image": {
+      "type": "object",
+      "properties": {
+        "header_versions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "kernel_in": {
+          "type": "string"
+        },
+        "dtb_in": {
+          "type": "string"
+        },
+        "ramdisk_in": {
+          "type": "string"
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "default_language": {
+          "type": "string"
+        },
+        "rtl": {
+          "type": "boolean"
+        },
+        "theme": {
+          "enum": [
+            "dark",
+            "light",
+            "auto"
+          ]
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "reduced_motion": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

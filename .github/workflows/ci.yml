@@ -1,0 +1,41 @@
+# CI per docs/docs/13-repo-layout.md §9 and docs/docs/14-testing-strategy.md §5.
+# P0-01 scope: lint + unit on an (almost) empty workspace. The custom check-*
+# scripts, the QEMU suite, and the remaining jobs land with their tasks
+# (P0-11: check-write-paths/check-deps/check-spec-refs/check-assets).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  lint:
+    name: lint (fmt + clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # P0-11 adds here:
+      # - run: scripts/check-write-paths.sh
+      # - run: scripts/check-deps.sh
+      # - run: scripts/check-spec-refs.sh
+      # - run: scripts/check-assets.sh
+
+  unit:
+    name: unit (host tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace

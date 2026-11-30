@@ -1,0 +1,18 @@
+# qemu-virt-aarch64 Board Package (docs/08 §4) — the CI reference board.
+# Glue between the Device Profile and generic drivers; depends on gl-hal and
+# gl-drivers only (docs/13 §4).
+[package]
+name = "qemu-virt-aarch64-board"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "GhostLoom board package for qemu-virt-aarch64 (CI reference)."
+
+[lints]
+workspace = true
+
+[dependencies]
+gl-hal = { path = "../../crates/gl-hal", default-features = false }
+gl-drivers = { path = "../../crates/gl-drivers" }

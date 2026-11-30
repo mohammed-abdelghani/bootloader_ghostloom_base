@@ -1,0 +1,175 @@
+//! Core HAL traits — exact signatures from docs/docs/08 §2 and §8.
+//!
+//! ABI contract: changing any signature below requires an ADR and an ABI
+//! version bump (docs/docs/08 §2, docs/docs/13 §8).
+
+use crate::error::{BlkError, FbError, LinkError, SensorError};
+
+// spec: 08-hal §2 (Console: non-blocking read returns what is available)
+pub trait Console {
+    fn write(&mut self, bytes: &[u8]);
+    fn read(&mut self, buf: &mut [u8]) -> usize;
+}
+
+// spec: 08-hal §2 (Timer)
+pub trait Timer {
+    fn now_us(&self) -> u64;
+    fn delay_us(&self, us: u32);
+}
+
+// spec: 05-ghost §10 (BlockRead; buffer must be a multiple of block_size)
+pub trait BlockRead {
+    fn block_size(&self) -> u32;
+    fn num_blocks(&self) -> u64;
+    fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError>;
+}
+
+// spec: 05-ghost §10 + INV-1 (write path exists only behind the `write`
+// feature; only gl-promote may depend on it, only drivers/boards may impl it).
+#[cfg(feature = "write")]
+pub trait BlockWrite: BlockRead {
+    fn write_blocks(&mut self, lba: u64, data: &[u8]) -> Result<(), BlkError>;
+    fn flush(&mut self) -> Result<(), BlkError>;
+}
+
+/// One memory region as reported by the previous stage / DTB.
+/// spec: 04-boot §3 (memory discovery from DTB; profile adds forbidden ranges)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemRegion {
+    pub base: u64,
+    pub size: u64,
+    pub kind: MemRegionKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemRegionKind {
+    /// Usable RAM.
+    Ram,
+    /// Reserved by firmware/previous stage; not usable.
+    Reserved,
+    /// Forbidden by the profile (`memory.forbidden_ranges`).
+    Forbidden,
+}
+
+// spec: 08-hal §2 (MemoryMap)
+pub trait MemoryMap {
+    fn regions(&self) -> &[MemRegion];
+    fn reserve(&mut self, base: u64, size: u64, why: &'static str);
+}
+
+/// Sensor reading unit is encoded by [`SensorKind`] (°C×1000 or mV).
+// spec: 08-hal §2 + 06-guard §5 (monitoring only; never T3 control)
+pub trait Sensor {
+    fn read_milli(&mut self) -> Result<i32, SensorError>;
+    fn kind(&self) -> SensorKind;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensorKind {
+    Temperature,
+    Voltage,
+}
+
+/// Fail-safe termination primitives (INV-5). Never a "fall back" path.
+// spec: 08-hal §2 + agent-docs/docs/AGENTS.md INV-5
+pub trait Reset {
+    fn warm_reset(&self) -> !;
+    fn halt(&self) -> !;
+}
+
+/// Byte-stream transport carrying GL-Link frames (UART/USB CDC/TCP).
+// spec: 08-hal §2 (ByteLink) + 10-link §1 (framing runs over any byte stream)
+pub trait ByteLink {
+    /// Send bytes; returns how many were accepted (may be partial).
+    fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError>;
+    /// Receive into `buf`; returns 0 with `LinkError::WouldBlock` if nothing.
+    fn recv(&mut self, buf: &mut [u8]) -> Result<usize, LinkError>;
+    fn mtu(&self) -> usize;
+}
+
+/// Pixel formats accepted from the profile `display.framebuffer.format`.
+// spec: 07-profile §9 (display) — values mirrored from schemas/profile.schema.json
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    Xrgb8888,
+    Argb8888,
+    Bgrx8888,
+    Rgb565,
+}
+
+/// Inherited framebuffer description (INV-2: inherited, never reconfigured).
+// spec: 08-hal §8 (FbInfo)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FbInfo {
+    pub base: u64,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub format: PixelFormat,
+}
+
+/// Rectangle in framebuffer pixel coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+// spec: 08-hal §8 (Framebuffer: buffer is inherited display memory; flush is a
+// no-op for direct panels and a T2 register write only where allowlisted — 06 §12)
+pub trait Framebuffer {
+    fn info(&self) -> FbInfo;
+    fn buffer(&mut self) -> &mut [u8];
+    fn flush(&mut self, rect: Rect) -> Result<(), FbError>;
+}
+
+/// Boot-key / UI keys. Read-only input (T0/T1) — never written.
+// spec: 08-hal §8 (Keys bitfield) + 06-guard §12
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Keys(u8);
+
+impl Keys {
+    pub const VOL_UP: Self = Self(1);
+    pub const VOL_DOWN: Self = Self(2);
+    pub const POWER: Self = Self(4);
+
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits & (Self::VOL_UP.0 | Self::VOL_DOWN.0 | Self::POWER.0))
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl core::ops::BitOr for Keys {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl core::ops::BitOrAssign for Keys {
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
+
+// spec: 08-hal §8 (KeyInput: poll-based, read-only)
+pub trait KeyInput {
+    fn poll(&mut self) -> Keys;
+}

@@ -1,0 +1,12 @@
+# Flattened Device Tree reader/editor (docs/04 §4 DTB edits, docs/06 §4 G1 rules).
+# no_std + alloc; host-testable against synthetic blobs (AP-5).
+[package]
+name = "gl-fdt"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom flattened device tree (DTB) parser and editor."
+
+[lints]
+workspace = true

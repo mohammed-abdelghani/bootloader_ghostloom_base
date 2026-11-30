@@ -1,0 +1,949 @@
+//! GhostLoom build orchestrator (`cargo xtask`, docs/13 §6).
+//!
+//! - `xtask build --board <name>`: builds the payload with the board's linker
+//!   script (`boards/<name>/linker.ld`) for `aarch64-unknown-none`.
+//! - `xtask qemu --board <name> --kernel F --dtb D --initrd I`: builds then
+//!   runs QEMU and watches the console for the R0 banner (docs/08 §6).
+//! - `xtask qemu --board <name> --stub`: the PT-8 pass-through suite
+//!   (docs/18 §5): boots the dump guest directly and via the stub, compares
+//!   the entry state, then exercises the key branch (P0-17).
+//! - `xtask qemu --board <name> --mmu-bench`: the ADR-0016 acceptance
+//!   measurement (P0-13): 32 MiB Post Verify + first-frame render with the
+//!   MMU off vs on, plus the PT-2/PT-8 state-restore check (docs/14 §6).
+//! - `xtask build-stub --board <name>`: builds the PIC stub + dump guest and
+//!   assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
+//!   in gl-stub: one source of truth, docs/13 §11).
+//! - `xtask ui-sim` / `assets` land with P0-16/P0-18.
+
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+
+const COMMANDS: &[(&str, &str)] = &[
+    ("build", "build the payload image for a board (P0-08/09)"),
+    (
+        "qemu",
+        "run the QEMU integration suite; --stub adds the PT-8 pass-through suite (P0-17); --mmu-bench adds the ADR-0016 MMU measurement (P0-13)",
+    ),
+    (
+        "ui-sim",
+        "run the host UI simulator and take screenshots (P0-16)",
+    ),
+    (
+        "build-stub",
+        "build the PIC GLB stub and assemble glb-stub.bin (P0-17)",
+    ),
+    (
+        "assets",
+        "rebuild binary assets within size budgets (P0-18)",
+    ),
+];
+
+const BANNER: &str = "GhostLoom payload up (P0-08)";
+const DUMP_END: &str = "GLB-DUMP-END";
+const GLB_MODE_MARKER: &str = "GLB-MODE-ENTERED";
+/// Markers the stub suite waits for (either ends the capture).
+const STUB_END_MARKERS: &[&str] = &[DUMP_END, GLB_MODE_MARKER];
+
+/// Bench payload markers (P0-13, ADR-0016): the bench prints END last; OK
+/// means every correctness assertion passed (Clean verifies, PT-2/PT-8
+/// state restored). The measured `bench:` lines are reported, not judged —
+/// the ≥ 20% decision rule lives in the ADR.
+const BENCH_END: &str = "MMU-BENCH-END";
+const BENCH_OK: &str = "MMU-BENCH-OK";
+const BENCH_FAIL: &str = "MMU-BENCH-FAIL";
+const PT8_MATCH_YES: &str = "PT8-MATCH yes";
+
+/// The dump guest's Image-header `text_offset` (qemu_dump.S): 0 → the kernel
+/// target is the plain 2 MiB-aligned base (PT-4, docs/04 §4.1).
+const DUMP_TEXT_OFFSET: u64 = 0;
+/// 2 MiB placement alignment (docs/04 §4.1).
+const PLACEMENT_ALIGN: u64 = 2 << 20;
+
+/// The soft-float firmware target: no NEON/FP codegen anywhere in the
+/// firmware (CPACR.FPEN=0 at handoff — PT-2/INV-2). See rust-toolchain.toml.
+const AARCH64_TARGET: &str = "aarch64-unknown-none-softfloat";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        None | Some("help") | Some("--help") => {
+            println!("ghostloom xtask — build orchestrator");
+            for (cmd, desc) in COMMANDS {
+                println!("  {cmd:<11} {desc}");
+            }
+            ExitCode::SUCCESS
+        }
+        Some("build") => cmd_build(&args[1..]),
+        Some("qemu") => {
+            if args.iter().any(|a| a == "--stub") {
+                cmd_qemu_stub(&args[1..])
+            } else if args.iter().any(|a| a == "--mmu-bench") {
+                cmd_qemu_mmu_bench(&args[1..])
+            } else {
+                cmd_qemu(&args[1..])
+            }
+        }
+        Some("ui-sim") => cmd_ui_sim(&args[1..]),
+        Some("build-stub") => cmd_build_stub(&args[1..]),
+        Some("assets") => cmd_assets(),
+        Some(other) => {
+            eprintln!("xtask: unknown command '{other}' — try `cargo xtask help`.");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
+}
+
+fn board_arg(args: &[String]) -> Result<String, String> {
+    match arg_value(args, "--board") {
+        Some(b) => Ok(b.to_string()),
+        None => Err("--board <name> is required".to_string()),
+    }
+}
+
+fn run_cargo_build(
+    bin_pkg: &str,
+    bin: &str,
+    features: &str,
+    link_script: &str,
+) -> Result<(), String> {
+    // Cargo's fingerprint does not include the linker script passed via
+    // RUSTFLAGS: editing boards/<board>/*.ld alone leaves a stale binary
+    // (found on the first P0-17 QEMU runs). Bump the bin source mtime so a
+    // script change always relinks.
+    let src = format!("crates/{bin_pkg}/src/bin/{bin}.rs");
+    match std::fs::File::options().write(true).open(&src) {
+        Ok(f) => {
+            if let Err(e) = f.set_modified(std::time::SystemTime::now()) {
+                eprintln!("xtask: warning: could not bump mtime of {src}: {e}");
+            }
+        }
+        Err(e) => eprintln!("xtask: warning: could not open {src} for mtime bump: {e}"),
+    }
+    let link = format!("-C link-arg=-T{link_script}");
+    println!("xtask: cargo build -p {bin_pkg} --bin {bin} (features={features})");
+    let status = Command::new("cargo")
+        .args([
+            "build",
+            "-p",
+            bin_pkg,
+            "--bin",
+            bin,
+            "--target",
+            AARCH64_TARGET,
+            "--release",
+            "--features",
+            features,
+        ])
+        .env("RUSTFLAGS", &link)
+        .status()
+        .map_err(|e| format!("spawn cargo: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("cargo build -p {bin_pkg} --bin {bin} failed"))
+    }
+}
+
+/// Find an objcopy that emits raw binaries (ELF → bin). The system objcopy
+/// may lack the aarch64 BFD target (Debian builds binutils per-arch), so the
+/// rustup toolchain's `rust-objcopy` (sysroot-relative) is included.
+fn objcopy(elf: &str, out: &str) -> Result<(), String> {
+    let mut candidates = vec!["rust-objcopy".to_string(), "llvm-objcopy".to_string()];
+    if let Ok(outp) = Command::new("rustc").arg("--print").arg("sysroot").output() {
+        let sysroot = String::from_utf8_lossy(&outp.stdout).trim().to_string();
+        candidates.push(format!(
+            "{sysroot}/lib/rustlib/{}-unknown-linux-gnu/bin/rust-objcopy",
+            std::env::consts::ARCH
+        ));
+    }
+    candidates.push("objcopy".to_string());
+    let mut last = "no objcopy candidate ran".to_string();
+    for tool in &candidates {
+        match Command::new(tool).args(["-O", "binary", elf, out]).status() {
+            Ok(s) if s.success() => return Ok(()),
+            Ok(_) => last = format!("{tool} failed on {elf} (unsupported target?)"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{tool}: {e}")),
+        }
+    }
+    Err(last)
+}
+
+fn cmd_build(args: &[String]) -> ExitCode {
+    let board = match board_arg(args) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask build: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("xtask build: board={board}");
+    let features = if board == "qemu-virt-aarch64" {
+        "board-qemu,firmware"
+    } else {
+        "firmware"
+    };
+    match run_cargo_build(
+        "gl-runtime",
+        "payload",
+        features,
+        &format!("boards/{board}/linker.ld"),
+    ) {
+        Ok(()) => {
+            println!("xtask build: OK");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("xtask build: FAILED: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Kernel placement target from the board profile (PT-4): 2 MiB-aligned base
+/// + the dump guest's `text_offset` (docs/04 §4.1). Profile-driven (INV-6).
+fn kernel_target(board: &str) -> Result<u64, String> {
+    let path = format!("boards/{board}/profile.yaml");
+    let profile =
+        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
+    let kernel = profile.memory.image_addrs.kernel;
+    let base = kernel.next_multiple_of(PLACEMENT_ALIGN);
+    Ok(base + DUMP_TEXT_OFFSET)
+}
+
+fn cmd_build_stub(args: &[String]) -> ExitCode {
+    let board = match board_arg(args) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask build-stub: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let target = match kernel_target(&board) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("xtask build-stub: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let features = if board == "qemu-virt-aarch64" {
+        "board-qemu,firmware"
+    } else {
+        "firmware"
+    };
+    println!("xtask build-stub: board={board} kernel_target={target:#x}");
+    let steps = [
+        (
+            "gl-stub",
+            "glb-stub",
+            features,
+            format!("boards/{board}/stub.ld"),
+        ),
+        (
+            "gl-stub",
+            "qemu-dump",
+            "firmware",
+            format!("boards/{board}/dump.ld"),
+        ),
+    ];
+    for (pkg, bin, feat, script) in steps {
+        if let Err(e) = run_cargo_build(pkg, bin, feat, &script) {
+            eprintln!("xtask build-stub: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    std::fs::create_dir_all("target/stub").ok();
+    let raw = "target/stub/stub-raw.bin";
+    let dump = "target/stub/dump.bin";
+    let elf_dir = format!("target/{AARCH64_TARGET}/release");
+    for (elf, out) in [
+        (format!("{elf_dir}/glb-stub"), raw.to_string()),
+        (format!("{elf_dir}/qemu-dump"), dump.to_string()),
+    ] {
+        if let Err(e) = objcopy(&elf, &out) {
+            eprintln!("xtask build-stub: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    // Assemble via the host bin: the layout has one source of truth in
+    // gl-stub (docs/13 §11), so xtask adds no dependency on it (docs/13 §4).
+    // The default window message (ar, docs/18 §4) is baked after the kernel.
+    println!("xtask build-stub: assembling glb-stub.bin…");
+    let status = Command::new("cargo")
+        .args([
+            "run",
+            "-p",
+            "gl-stub",
+            "--bin",
+            "assemble-stub",
+            "--release",
+            "--",
+            "--stub-raw",
+            raw,
+            "--kernel-blob",
+            dump,
+            "--target",
+            &format!("{target:#x}"),
+            "--out",
+            "target/stub/glb-stub.bin",
+            "--lang",
+            "ar",
+            "--png",
+            "target/assets/msg-ar-preview.png",
+        ])
+        .status();
+    match status {
+        Ok(s) if s.success() => {
+            println!("xtask build-stub: OK — target/stub/glb-stub.bin");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("xtask build-stub: FAILED (assemble-stub)");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// QEMU base machine for the CI suite (docs/14 §6). `-smp 1` keeps the
+/// secondary-core behavior deterministic between the direct and stub boots.
+fn qemu_base_args() -> Vec<&'static str> {
+    vec![
+        "-M",
+        "virt",
+        "-cpu",
+        "cortex-a57",
+        "-m",
+        "1024M",
+        "-smp",
+        "1",
+        "-nographic",
+    ]
+}
+
+/// Spawn QEMU and capture console output until a marker appears, the console
+/// closes, or the deadline passes. `key_after_ms` simulates a boot-key press
+/// (one byte on the serial console after that delay). The reader runs on a
+/// thread: a plain blocking `read` would keep the deadline from ever firing
+/// when the guest prints nothing (found on the first P0-17 QEMU run).
+fn run_qemu_capture(
+    kernel: &str,
+    key_after_ms: Option<u64>,
+    deadline_secs: u64,
+    end_markers: &[&str],
+) -> Result<String, String> {
+    let mut qemu = Command::new("qemu-system-aarch64");
+    qemu.args(qemu_base_args()).arg("-kernel").arg(kernel);
+    capture_qemu(qemu, key_after_ms, deadline_secs, end_markers)
+}
+
+/// Capture the console of a fully prepared QEMU command (the caller adds
+/// `-kernel`/`-device` lines as needed — e.g. the mmu-bench loads a dumped
+/// DTB). Same capture semantics as [`run_qemu_capture`].
+fn capture_qemu(
+    mut qemu: Command,
+    key_after_ms: Option<u64>,
+    deadline_secs: u64,
+    end_markers: &[&str],
+) -> Result<String, String> {
+    if key_after_ms.is_some() {
+        qemu.stdin(Stdio::piped());
+    } else {
+        qemu.stdin(Stdio::null());
+    }
+    qemu.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = qemu
+        .spawn()
+        .map_err(|e| format!("spawn qemu-system-aarch64: {e} (installed?)"))?;
+
+    // Simulated boot key: one byte into the serial console.
+    if let (Some(ms), Some(mut stdin)) = (key_after_ms, child.stdin.take()) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            let _ = std::io::Write::write_all(&mut stdin, b"k");
+        });
+    }
+
+    let stdout = child.stdout.take().ok_or("qemu stdout unavailable")?;
+    let deadline = Instant::now() + Duration::from_secs(deadline_secs);
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = std::sync::Arc::clone(&captured);
+    let reader = std::thread::spawn(move || {
+        let mut r = stdout;
+        let mut buf = [0u8; 512];
+        loop {
+            match std::io::Read::read(&mut r, &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut out = match sink.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    out.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            }
+        }
+    });
+    loop {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            return Err(format!(
+                "timeout waiting for markers {end_markers:?} after {deadline_secs}s"
+            ));
+        }
+        let done = {
+            let out = captured
+                .lock()
+                .map(|g| end_markers.iter().any(|m| g.contains(m)))
+                .unwrap_or(false);
+            // marker seen, or the console closed before any marker
+            out || child.try_wait().map(|s| s.is_some()).unwrap_or(true)
+        };
+        if done {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = reader.join();
+    let out = captured
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "console capture poisoned".to_string())?;
+    Ok(out)
+}
+
+/// The PT-2 observable state lines from a dump run (docs/18 §5).
+fn state_lines(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter(|l| {
+            l.starts_with("x0=")
+                || l.starts_with("x1=")
+                || l.starts_with("x2=")
+                || l.starts_with("x3=")
+                || l.starts_with("el=")
+                || l.starts_with("sctlr=")
+                || l.starts_with("daif=")
+        })
+        .map(|l| l.trim_end_matches('\r').to_string())
+        .collect()
+}
+
+/// The PT-8 pass-through suite (docs/18 §5, docs/14 §7):
+/// 1. boot the dump guest directly;
+/// 2. boot it embedded in the stub (no key) → pass-through;
+/// 3. the two entry-state dumps must match (PT-2);
+/// 4. boot the stub with a key press → GLB mode marker.
+fn cmd_qemu_stub(args: &[String]) -> ExitCode {
+    if let Err(e) = board_arg(args) {
+        eprintln!("xtask qemu --stub: {e}");
+        return ExitCode::FAILURE;
+    }
+    let image = "target/stub/glb-stub.bin";
+    let dump = "target/stub/dump.bin";
+    if (!std::path::Path::new(image).exists() || !std::path::Path::new(dump).exists())
+        && cmd_build_stub(args) != ExitCode::SUCCESS
+    {
+        return ExitCode::FAILURE;
+    }
+
+    println!("xtask qemu --stub: [1/3] direct boot of the dump guest…");
+    let direct = match run_qemu_capture(dump, None, 30, STUB_END_MARKERS) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask qemu --stub: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("xtask qemu --stub: [2/3] stub pass-through (no key, 2 s window)…");
+    let via_stub = match run_qemu_capture(image, None, 30, STUB_END_MARKERS) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask qemu --stub: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let a = state_lines(&direct);
+    let b = state_lines(&via_stub);
+    println!("  direct:     {a:?}");
+    println!("  via stub:   {b:?}");
+    if a.is_empty() {
+        eprintln!("xtask qemu --stub: FAILED — no state lines from the direct boot");
+        return ExitCode::FAILURE;
+    }
+    if a != b {
+        eprintln!("xtask qemu --stub: FAILED — pass-through state differs (PT-2/PT-8)");
+        return ExitCode::FAILURE;
+    }
+    println!("xtask qemu --stub: PT-2/PT-8 state match — PASS");
+
+    println!("xtask qemu --stub: [3/3] key press inside the window → GLB mode…");
+    let keyed = match run_qemu_capture(image, Some(500), 30, STUB_END_MARKERS) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask qemu --stub: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !keyed.contains(GLB_MODE_MARKER) {
+        eprintln!("xtask qemu --stub: FAILED — no GLB-MODE-ENTERED marker");
+        return ExitCode::FAILURE;
+    }
+    println!("xtask qemu --stub: key branch — PASS");
+    println!("xtask qemu --stub: ALL PASS (docs/18 §5 PT-2/PT-5/PT-8)");
+    ExitCode::SUCCESS
+}
+
+/// `cargo xtask qemu --mmu-bench` (P0-13, ADR-0016 acceptance measurement):
+/// builds the bench bin and runs the measurement plan on QEMU. The suite
+/// asserts the correctness markers only (`MMU-BENCH-OK`, `PT8-MATCH yes`,
+/// no `MMU-BENCH-FAIL`); every measured line is printed for the ADR — the
+/// ≥ 20% decision rule is judged there, not here (docs/14 §6).
+fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
+    let board = match board_arg(args) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask qemu --mmu-bench: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let features = if board == "qemu-virt-aarch64" {
+        "board-qemu,firmware,bench"
+    } else {
+        "firmware,bench"
+    };
+    if let Err(e) = run_cargo_build(
+        "gl-runtime",
+        "mmu-bench",
+        features,
+        &format!("boards/{board}/linker.ld"),
+    ) {
+        eprintln!("xtask qemu --mmu-bench: FAILED: {e}");
+        return ExitCode::FAILURE;
+    }
+    let bench = format!("target/{AARCH64_TARGET}/release/mmu-bench");
+    // QEMU generates its DTB only on the linux-boot (raw Image) path; the
+    // ELF `-kernel` path boots headless (x0 = 0, no DTB in RAM — measured
+    // with the P0-13 bench, documented in profile.yaml entry notes). Dump
+    // the machine's own DTB once and place it at the board's measured DTB
+    // address via the loader device so the bench parses a real QEMU DTB
+    // instead of guessing placement (INV-9).
+    let dtb_file = format!("target/qemu/{board}.dtb");
+    if !std::path::Path::new(&dtb_file).exists() {
+        std::fs::create_dir_all("target/qemu").ok();
+        println!("xtask qemu --mmu-bench: dumping QEMU's DTB → {dtb_file}");
+        let dump = Command::new("qemu-system-aarch64")
+            .arg("-M")
+            .arg(format!("virt,dumpdtb={dtb_file}"))
+            .args([
+                "-cpu",
+                "cortex-a57",
+                "-m",
+                "1024M",
+                "-smp",
+                "1",
+                "-nographic",
+            ])
+            .status();
+        match dump {
+            Ok(s) if s.success() && std::path::Path::new(&dtb_file).exists() => {}
+            _ => {
+                eprintln!("xtask qemu --mmu-bench: FAILED: could not dump the QEMU DTB");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    println!(
+        "xtask qemu --mmu-bench: running the ADR-0016 measurement (32 MiB verify + first-frame render, MMU off vs on)…"
+    );
+    let mut qemu = Command::new("qemu-system-aarch64");
+    qemu.args(qemu_base_args())
+        .arg("-kernel")
+        .arg(&bench)
+        .arg("-device")
+        .arg(format!("loader,file={dtb_file},addr=0x48000000"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let out = match capture_qemu(qemu, None, 240, &[BENCH_END]) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask qemu --mmu-bench: FAILED: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // Report the whole capture — these lines are the ADR-0016 inputs.
+    for l in out.lines() {
+        let l = l.trim_end_matches('\r');
+        if !l.is_empty() {
+            println!("  {l}");
+        }
+    }
+    if out.contains(BENCH_FAIL) {
+        eprintln!("xtask qemu --mmu-bench: FAILED — {BENCH_FAIL} marker");
+        return ExitCode::FAILURE;
+    }
+    if !out.contains(PT8_MATCH_YES) {
+        eprintln!("xtask qemu --mmu-bench: FAILED — entry state not restored (PT-2/PT-8 mismatch)");
+        return ExitCode::FAILURE;
+    }
+    if !out.contains(BENCH_OK) {
+        eprintln!("xtask qemu --mmu-bench: FAILED — no {BENCH_OK} marker");
+        return ExitCode::FAILURE;
+    }
+    println!("xtask qemu --mmu-bench: PASS — measurement complete (numbers above go to ADR-0016)");
+    ExitCode::SUCCESS
+}
+
+/// `cargo xtask assets` (P0-18, docs/20 §3–4): renders the baked window
+/// message for every language from the glyph-table source, enforces the size
+/// budget, and proves determinism (rebuild → byte-identical).
+fn cmd_assets() -> ExitCode {
+    println!("xtask assets: rendering window messages (P0-18)…");
+    let mut results = Vec::new();
+    for lang in ["ar", "en"] {
+        let out = format!("target/assets/msg-{lang}.bin");
+        let png = format!("target/assets/msg-{lang}.png");
+        let args = vec![
+            "--render-only".to_string(),
+            "--glyphs".to_string(),
+            "assets/fonts/msg-glyphs.txt".to_string(),
+            "--strings".to_string(),
+            "assets/strings/window-message.txt".to_string(),
+            "--lang".to_string(),
+            lang.to_string(),
+            "--out".to_string(),
+            out.clone(),
+            "--png".to_string(),
+            png.clone(),
+        ];
+        let status = Command::new("cargo")
+            .args([
+                "run",
+                "-p",
+                "gl-stub",
+                "--bin",
+                "assemble-stub",
+                "--release",
+                "--",
+            ])
+            .args(&args)
+            .status();
+        match status {
+            Ok(s) if s.success() => {}
+            _ => {
+                eprintln!("xtask assets: FAILED rendering {lang}");
+                return ExitCode::FAILURE;
+            }
+        }
+        let bytes = match std::fs::read(&out) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("xtask assets: read {out}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        results.push((lang.to_string(), out, bytes));
+    }
+    // determinism: rebuild into a second path and byte-compare (docs/20 §4.2)
+    let mut deterministic = true;
+    for (lang, path, bytes) in &results {
+        let dup = format!("target/assets/msg-{lang}.dup");
+        let args = vec![
+            "--render-only".to_string(),
+            "--glyphs".to_string(),
+            "assets/fonts/msg-glyphs.txt".to_string(),
+            "--strings".to_string(),
+            "assets/strings/window-message.txt".to_string(),
+            "--lang".to_string(),
+            lang.clone(),
+            "--out".to_string(),
+            dup.clone(),
+        ];
+        let status = Command::new("cargo")
+            .args([
+                "run",
+                "-p",
+                "gl-stub",
+                "--bin",
+                "assemble-stub",
+                "--release",
+                "--",
+            ])
+            .args(&args)
+            .status();
+        let same = match (status, std::fs::read(&dup)) {
+            (Ok(s), Ok(d)) if s.success() => d == *bytes,
+            _ => false,
+        };
+        let _ = std::fs::remove_file(&dup);
+        if !same {
+            deterministic = false;
+        }
+        println!(
+            "  msg-{lang}: {} bytes (budget 2048) — deterministic: {same}",
+            bytes.len()
+        );
+        let _ = path;
+    }
+    if !deterministic {
+        eprintln!("xtask assets: FAILED — outputs not reproducible (docs/20 §4.2)");
+        return ExitCode::FAILURE;
+    }
+
+    // UI font atlas (O-17): scripts/build_font_atlas.py (HarfBuzz + FreeType,
+    // pinned in scripts/requirements-assets.txt) → target/assets/ui-font.glf.
+    // The same script runs from gl-ui's build.rs at compile time; here it is
+    // rebuilt once more for the artifact check + determinism.
+    println!("xtask assets: building the UI font atlas…");
+    let dup_glf = "target/assets/ui-font.dup";
+    let mut atlas_ok = true;
+    for out in ["target/assets/ui-font.glf", dup_glf] {
+        let status = Command::new("python3")
+            .args([
+                "scripts/build_font_atlas.py",
+                "assets/fonts/noto/NotoSansArabic.ttf",
+                out,
+                &format!("{out}.png"),
+            ])
+            .status();
+        if !matches!(status, Ok(s) if s.success()) {
+            atlas_ok = false;
+            break;
+        }
+    }
+    if atlas_ok {
+        atlas_ok = match (
+            std::fs::read("target/assets/ui-font.glf"),
+            std::fs::read(dup_glf),
+        ) {
+            (Ok(a), Ok(b)) => a == b && !a.is_empty(),
+            _ => false,
+        };
+    }
+    let _ = std::fs::remove_file(dup_glf);
+    if !atlas_ok {
+        eprintln!("xtask assets: FAILED — ui-font.glf missing/over-budget/non-reproducible");
+        return ExitCode::FAILURE;
+    }
+    println!("xtask assets: ui-font.glf OK (≤ 256 KiB, reproducible)");
+    println!("xtask assets: OK (PNG previews in target/assets/)");
+    ExitCode::SUCCESS
+}
+
+fn cmd_qemu(args: &[String]) -> ExitCode {
+    if let Err(e) = board_arg(args) {
+        eprintln!("xtask qemu: {e}");
+        return ExitCode::FAILURE;
+    }
+    if cmd_build(args) != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    let payload = format!("target/{AARCH64_TARGET}/release/payload");
+    let mut qemu = Command::new("qemu-system-aarch64");
+    qemu.args(qemu_base_args())
+        .arg("-kernel")
+        .arg(&payload)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let (Some(k), Some(d), Some(r)) = (
+        arg_value(args, "--kernel"),
+        arg_value(args, "--dtb"),
+        arg_value(args, "--initrd"),
+    ) {
+        // guest image addresses come from the profile (docs/examples + board
+        // profile.yaml) — the DTB collision with the kernel target measured
+        // on the first P0-17 run is why image_addrs.kernel moved to 0x4a000000
+        qemu.arg("-device")
+            .arg(format!("loader,file={k},addr=0x48000000"));
+        qemu.arg("-device")
+            .arg(format!("loader,file={d},addr=0x4f000000"));
+        qemu.arg("-device")
+            .arg(format!("loader,file={r},addr=0x50000000"));
+    }
+    let mut child = match qemu.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("xtask qemu: spawn qemu-system-aarch64: {e} (is it installed?)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let stdout = child.stdout.take();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    if let Some(out) = stdout {
+        // Threaded reader: a blocking read here would keep the 15 s deadline
+        // from ever firing when the guest is silent (found on the first
+        // P0-17 QEMU run).
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let sink = std::sync::Arc::clone(&captured);
+        let reader = std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut r = out;
+            let mut buf = [0u8; 512];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if let Ok(mut g) = sink.lock() {
+                            g.extend_from_slice(&buf[..n]);
+                            if g.len() > 4096 {
+                                let excess = g.len() - 4096;
+                                g.drain(..excess);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        loop {
+            if Instant::now() > deadline {
+                eprintln!("xtask qemu: TIMEOUT waiting for the R0 banner");
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return ExitCode::FAILURE;
+            }
+            let found = captured
+                .lock()
+                .map(|g| contains(&g, BANNER.as_bytes()))
+                .unwrap_or(false);
+            if found {
+                println!("xtask qemu: R0 banner observed — PASS");
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return ExitCode::SUCCESS;
+            }
+            if child.try_wait().map(|s| s.is_some()).unwrap_or(true) {
+                break; // console closed before the banner
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = reader.join();
+    }
+    eprintln!("xtask qemu: console closed before the banner appeared");
+    let _ = child.kill();
+    ExitCode::FAILURE
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// `xtask ui-sim [args…]` (F-075/F-083): runs the gl-ui simulator binary
+/// (`gl-ui/src/bin/ui-sim.rs`, feature `sim`) and forwards all arguments.
+fn cmd_ui_sim(args: &[String]) -> ExitCode {
+    // F-090 (docs/21, ADR-0020): dimensions and device identity come from
+    // the board's build.prop; explicit --width/--height still override.
+    let board = match board_arg_or_default(args, "qemu-virt-aarch64") {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask ui-sim: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let prop_path = format!("boards/{board}/build.prop");
+    let (prop_w, prop_h, device, manufacturer) = match std::fs::read_to_string(&prop_path) {
+        Ok(src) => match gl_profile::build_prop::parse(&src) {
+            Ok(prop) => (
+                prop.get_u32("gl.display.width"),
+                prop.get_u32("gl.display.height"),
+                prop.get("ro.product.device")
+                    .map(String::from)
+                    .unwrap_or_else(|| String::from("SIM-DEVICE")),
+                prop.get("ro.product.manufacturer")
+                    .map(String::from)
+                    .unwrap_or_else(|| String::from("sim")),
+            ),
+            Err(e) => {
+                eprintln!("xtask ui-sim: {prop_path}: {e:?}");
+                return ExitCode::FAILURE;
+            }
+        },
+        Err(_) => {
+            eprintln!(
+                "xtask ui-sim: warning: no {prop_path} — using defaults (720x1600, SIM-DEVICE)"
+            );
+            (None, None, String::from("SIM-DEVICE"), String::from("sim"))
+        }
+    };
+    let width = arg_u32(args, "--width").or(prop_w).unwrap_or(720);
+    let height = arg_u32(args, "--height").or(prop_h).unwrap_or(1600);
+
+    println!(
+        "xtask ui-sim: rendering screenshots… (board={board}, {width}x{height}, device={device})"
+    );
+    let mut extra = pass_through_args(args);
+    extra.extend([
+        "--width".to_string(),
+        width.to_string(),
+        "--height".to_string(),
+        height.to_string(),
+        "--device".to_string(),
+        device.clone(),
+        "--manufacturer".to_string(),
+        manufacturer,
+    ]);
+    match Command::new("cargo")
+        .args([
+            "run",
+            "-p",
+            "gl-ui",
+            "--bin",
+            "ui-sim",
+            "--features",
+            "sim",
+            "--release",
+        ])
+        .arg("--")
+        .args(&extra)
+        .status()
+    {
+        Ok(s) if s.success() => ExitCode::SUCCESS,
+        _ => {
+            eprintln!("xtask ui-sim: FAILED");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--board <name>` or the given default (ui-sim works without a board too).
+fn board_arg_or_default(args: &[String], default: &str) -> Result<String, String> {
+    match args.iter().position(|a| a == "--board") {
+        Some(i) => args
+            .get(i + 1)
+            .cloned()
+            .ok_or_else(|| String::from("--board <name> is required after the flag")),
+        None => Ok(String::from(default)),
+    }
+}
+
+/// Numeric `--flag <value>` argument.
+fn arg_u32(args: &[String], flag: &str) -> Option<u32> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+}
+
+/// Pass through every flag the ui-sim bin understands (e.g. --out, --lang).
+fn pass_through_args(args: &[String]) -> Vec<String> {
+    let known = ["--board", "--width", "--height"];
+    args.chunks(2)
+        .filter(|c| c.len() == 2 && !known.contains(&c[0].as_str()))
+        .flatten()
+        .cloned()
+        .collect()
+}

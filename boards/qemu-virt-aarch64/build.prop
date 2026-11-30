@@ -1,0 +1,13 @@
+# build.prop — qemu-virt-aarch64 (F-090, docs/21): host-side device metadata
+# for the simulator and host tools (ADR-0020). This file is NOT firmware
+# configuration — the firmware authority is profile.yaml (docs/07, INV-6).
+# Display facts here describe the *simulated* panel only.
+ro.product.manufacturer=qemu
+ro.product.device=virt
+ro.product.model=QEMU virt aarch64 (virtual device)
+ro.sf.lcd_density=160
+
+# Drawing dimensions the host renderer/ui-sim uses (the QEMU panel is
+# virtual — these are sim choices, not hardware facts).
+gl.display.width=720
+gl.display.height=1600

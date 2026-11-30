@@ -1,0 +1,63 @@
+# GLB stub (docs/18 §2–5, P0-17): the smallest code that runs on every boot —
+# key window + transparent pass-through. Depends only on gl-hal light traits
+# (no alloc, no drivers, no UI — docs/13 §11, PT-1). `unsafe` is allowed here
+# only for the trampoline (INV-7); the lib modules stay safe.
+[package]
+name = "gl-stub"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom boot stub: key window and transparent pass-through (PT-1..PT-8)."
+
+# INV-7: the stub is on the allowed list for unsafe/asm (trampoline, cache
+# primitives). Lib modules are safe; every unsafe block carries a SAFETY comment.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+gl-hal = { path = "../gl-hal", default-features = false }
+board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
+
+[features]
+default = []
+# Payload wiring for the QEMU CI reference board (docs/13 §6).
+board-qemu = ["dep:board_qemu"]
+# Gate for the aarch64 firmware bins: `required-features` keeps them out of
+# host builds (`cargo check/clippy --all-targets`, `cargo test`); xtask
+# enables it together with the board feature (see gl-runtime for the same
+# pattern and the rationale).
+firmware = []
+
+# Firmware binary: linked with the board stub linker script for aarch64 —
+# never built/run on the host (host targets compile it only for check builds).
+[[bin]]
+name = "glb-stub"
+path = "src/bin/glb-stub.rs"
+test = false
+bench = false
+required-features = ["firmware"]
+
+# QEMU test guest (PT-8): a tiny PIC aarch64 "kernel" that dumps its entry
+# state. Also aarch64-only firmware-shaped binary.
+[[bin]]
+name = "qemu-dump"
+path = "src/bin/qemu-dump.rs"
+test = false
+bench = false
+required-features = ["firmware"]
+
+# Host tool used by `cargo xtask build-stub`: assembles glb-stub.bin from the
+# linked stub + embedded kernel blob with the documented layout (docs/18 §2).
+# Keeping the layout in this crate gives one source of truth with the runtime
+# reader, without adding an xtask -> gl-stub dependency edge (docs/13 §4).
+# The assembler code is gated by `not(target_arch = "aarch64")` (host only).
+[[bin]]
+name = "assemble-stub"
+path = "src/bin/assemble-stub.rs"
+test = false
+bench = false

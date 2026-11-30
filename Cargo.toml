@@ -1,0 +1,39 @@
+# GhostLoom workspace — docs/docs/13-repo-layout.md is the authoritative layout.
+# Logic crates must stay device-agnostic (INV-6): no board constants in core crates.
+
+[workspace]
+resolver = "3"
+members = [
+    "host/xtask",
+    "host/gl-cli",
+    "crates/gl-hal",
+    "crates/gl-guard",
+    "crates/gl-ghost",
+    "crates/gl-diag",
+    "crates/gl-link",
+    "crates/gl-fdt",
+    "crates/gl-profile",
+    "crates/gl-bootimg",
+    "crates/gl-drivers",
+    "crates/gl-runtime",
+    "crates/gl-loader",
+    "crates/gl-stub",
+    "crates/gl-ui",
+    "boards/qemu-virt-aarch64",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+rust-version = "1.99"
+
+# Repo-wide defaults (agent-docs/docs/AGENTS.md §4, engineering-process §4):
+# - unsafe is forbidden unless a crate overrides it explicitly with a justified
+#   `unsafe_code = "allow"` (allowed crates: gl-drivers, gl-runtime, arch/, gl-grm, some boards — INV-7).
+# - no unwrap()/expect() outside tests; test targets re-allow locally when needed.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

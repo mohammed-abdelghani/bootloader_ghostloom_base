@@ -1,0 +1,8 @@
+# Window message texts — the single source for the baked boot-key message
+# bitmaps (docs/18 §4). One line per language: `<lang>: <text>`.
+# The Arabic line carries one Latin run ("GLB"); the renderer handles a
+# single-script run per segment, ordered RTL. The parenthetical English
+# sentence from docs/18 §4 is dropped from the baked Arabic bitmap for now —
+# it returns with the full UI font (O-17).
+ar: اضغط على زر رفع الصوت للوصول إلى وضع GLB
+en: Press Volume Up to enter GLB mode (GhostLoom bootloader)

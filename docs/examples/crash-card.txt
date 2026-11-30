@@ -1,0 +1,18 @@
+Crash Card — session 3f2a9c1e  outcome=CRASHED
+Board           : qemu-virt-aarch64   profile=sha256:...   maturity=experimental
+Last good stage : S7.handoff  (t=910 ms)
+Verify          : CLEAN (rootfs)
+Guard levels    : G0, G1   exposure=M0
+cmdline         : console=ttyAMA0 earlycon root=/dev/ram0
+
+Last log lines:
+  [  0.912] Booting Linux on physical CPU 0x0
+  [  1.402] VFS: Cannot open root device "(null)" or unknown-block(0,0)
+  [  1.403] Kernel panic - not syncing: VFS: Unable to mount root fs
+
+Probable causes:
+  1. [FP-012] لم يُعثر على root device
+     - initrd غير معلن في /chosen أو لم يُحمَّل
+     - عقدة التخزين معطّلة (G1) والـ root ليس initramfs
+Next steps:
+  - تأكد من linux,initrd-start/end وعناوين الصور في الـ Profile

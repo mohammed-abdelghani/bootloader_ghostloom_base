@@ -1,0 +1,56 @@
+# Reference profile for the Phase-0 CI platform. Every concrete address is UNVERIFIED
+# until confirmed against the DTB that QEMU generates (task P0-09/P0-13).
+profile_version: 1
+device: {name: qemu-virt-aarch64, vendor: qemu, soc: virt, arch: aarch64}
+maturity: experimental
+entry:
+  # MEASURED on QEMU 10.0.13 (first P0-17 run, cargo xtask qemu --stub):
+  # - Image with text_offset=0x80000 loads at 0x40080000; text_offset=0 loads
+  #   at 0x40200000 (QEMU adds 2 MiB when the header offset is 0).
+  # - Entry at EL1, x0 = DTB pointer (0x48000000), x1-x3 = 0, MMU/caches off
+  #   (SCTLR 0xc50838: M/C/I clear), DAIF masked (0x3c0), CPACR.FPEN=0 —
+  #   hence the soft-float firmware target (no NEON/FP codegen, PT-2).
+  # - The ELF -kernel path loads by p_vaddr but passes x0 = 0; firmware bins
+  #   fall back to the board's measured DTB address (MEASURED_DTB_ADDR) so S2
+  #   memory discovery works there too.
+  load_addr: 0x40080000      # measured (Image path with text_offset 0x80000)
+  el: EL1                    # measured
+  dtb_in_x0: true            # measured (Image path; ELF path passes x0 = 0)
+  mmu_on_entry: disabled     # measured (SCTLR 0xc50838 at guest entry)
+memory:
+  ram: [{base: 0x40000000, size: 1GiB}]  # base MEASURED (QEMU 10.0.13)
+  # MEASURED on QEMU 10.0.13 (P0-17 run): QEMU places its generated DTB at
+  # 0x48000000 — the kernel target must not collide with it (PT-3), so the
+  # guest kernel goes at 0x4a000000 (2 MiB aligned, above the DTB, below
+  # initrd). dtb/initrd addresses are the loader's guest-image addresses.
+  image_addrs: {kernel: 0x4a000000, dtb: 0x4f000000, initrd: 0x50000000}
+console:
+  primary: {type: pl011, base: 0x09000000, baud: 115200, inherited: true}  # base MEASURED (QEMU 10.0.13)
+storage:
+  - id: vblk0
+    type: virtio
+    base: 0x0a003e00         # UNVERIFIED: depends on QEMU device order
+    internal: false
+    partitions:
+      - {name: rootfs, role: system, protected: true}
+ghost:
+  exposure: M0
+  guard_levels: [G0, G1]
+  ram_budget: 25%
+  on_full: snapshot-abort
+  verify_scope: [rootfs]
+  export_snapshot: [serial]
+guard:
+  levels: [G0, G1]
+  dtb_rules:
+    disable_nodes: ["/virtio_mmio@a003e00"]
+risk_map:
+  forbidden: []
+  forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"
+  watch: []
+  safe: [pl011, virtio-mmio]
+hw_touch_allowlist:
+  - {base: 0x09000000, size: 0x1000, class: T1, owner: pl011}
+  - {base: 0x0a003e00, size: 0x200, class: T1, owner: vblk0}
+link: {order: [uart]}
+capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false}

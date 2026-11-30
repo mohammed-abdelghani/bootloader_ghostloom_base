@@ -1,0 +1,22 @@
+# HAL traits (docs/08 §2, §4, §8). Device-agnostic: no registers, no board constants (INV-6).
+# Changing any trait signature requires an ADR + ABI version bump (docs/08 §2).
+[package]
+name = "gl-hal"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom hardware abstraction traits (device-agnostic)."
+
+[features]
+# alloc gates the alloc-based board-services glue ([`board`]). Default ON for
+# firmware/runtime consumers; alloc-free consumers (gl-stub — PT-1, plus
+# gl-drivers and boards which never touch `board`) use default-features=false.
+default = ["alloc"]
+# Exposes trait BlockWrite. Only gl-promote may depend on this feature and only
+# drivers/boards may impl it — scripts/check-write-paths.sh enforces (INV-1).
+write = []
+alloc = []
+
+[lints]
+workspace = true

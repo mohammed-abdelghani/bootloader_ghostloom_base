@@ -1,0 +1,15 @@
+# GL-Link framing + protocol (docs/10). Runs over any ByteLink transport.
+# Shared by firmware (no_std) and host tools (std feature) — docs/13 §4.
+[package]
+name = "gl-link"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom GL-Link host<->device protocol: COBS framing, channels, messages."
+
+[dependencies]
+gl-hal = { path = "../gl-hal" }
+
+[lints]
+workspace = true

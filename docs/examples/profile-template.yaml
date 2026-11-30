@@ -1,0 +1,26 @@
+# Template created by `gl new-board`. Replace every <...>; keep UNVERIFIED until sourced.
+profile_version: 1
+device: {name: <board>, vendor: <vendor>, soc: <soc>, arch: aarch64}
+maturity: experimental
+entry: {load_addr: 0x0, el: EL2, dtb_in_x0: true, mmu_on_entry: unknown}   # UNVERIFIED: all values
+memory:
+  ram: [{base: 0x0, size: 1GiB}]                                          # UNVERIFIED
+  image_addrs: {kernel: 0x0, dtb: 0x0, initrd: 0x0}                       # UNVERIFIED
+console:
+  primary: {type: <pl011|ns16550>, base: 0x0, baud: 115200, inherited: true}   # UNVERIFIED
+storage:
+  - id: <storage0>
+    type: <mmc|sd|nvme|spi-nor>
+    base: 0x0                                                              # UNVERIFIED
+    internal: true
+    partitions:
+      - {name: <name>, role: <boot|system|vendor|data|calibration|bootloader|other>, protected: true}
+ghost: {exposure: M0, guard_levels: [G0, G1], ram_budget: 25%, on_full: snapshot-abort, verify_scope: []}
+guard: {levels: [G0, G1], dtb_rules: {disable_nodes: []}}
+risk_map:
+  forbidden: [efuse, otp, rpmb, bootloader, calibration]
+  watch: [pmic, clock-ctrl]
+  safe: []
+hw_touch_allowlist: []     # only T1/T2 ranges for peripherals GhostLoom itself uses; never T3
+link: {order: [uart]}
+capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false}

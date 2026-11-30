@@ -1,0 +1,59 @@
+# Firmware runtime (docs/03 §5): entry, allocator, panic, main loop.
+# Target: aarch64-unknown-none; linked with the board's linker script via xtask.
+[package]
+name = "gl-runtime"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom firmware runtime: entry, bump allocator, panic handler, handoff."
+
+# unsafe is allowed in this crate only (INV-7): entry asm, allocator, MMU/cache
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+gl-hal = { path = "../gl-hal" }
+gl-fdt = { path = "../gl-fdt" }
+gl-profile = { path = "../gl-profile", default-features = false }
+gl-drivers = { path = "../gl-drivers" }
+gl-diag = { path = "../gl-diag", default-features = false }
+# The real Pre/Post Verify for the MMU bench (P0-13, ADR-0016) — optional so
+# the production payload graph stays unchanged; allowed for gl-runtime by
+# docs/13 §4 (the session host arms the guards from S5).
+gl-guard = { path = "../gl-guard", optional = true }
+board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
+
+[features]
+default = []
+# Payload for the QEMU CI reference board (docs/13 §6)
+board-qemu = ["dep:board_qemu"]
+# Gate for the aarch64 firmware bin: `required-features` keeps it out of host
+# builds (`cargo check/clippy --all-targets`, `cargo test`) — found 2026-11-14
+# (P0-17 session): on the host the no_std bin collided with the feature-
+# unified std dependency graph (duplicate panic_impl).
+firmware = []
+# MMU measurement bin (P0-13): pulls the real gl-guard Verifier.
+bench = ["dep:gl-guard"]
+
+# Firmware binary: linked with the board linker script for aarch64 — never
+# built/tested on the host (host check compiles the lib targets only).
+[[bin]]
+name = "payload"
+path = "src/bin/payload.rs"
+test = false
+bench = false
+required-features = ["firmware"]
+
+# MMU bench binary (P0-13, ADR-0016): runs the measurement plan on QEMU via
+# `cargo xtask qemu --mmu-bench` — never built/tested on the host.
+[[bin]]
+name = "mmu-bench"
+path = "src/bin/mmu-bench.rs"
+test = false
+bench = false
+required-features = ["firmware", "bench"]

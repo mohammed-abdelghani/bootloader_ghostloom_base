@@ -1,0 +1,17 @@
+# Host build orchestrator (std). Subcommands land with their phase-0 tasks:
+# build/qemu (P0-08/P0-09), ui-sim (P0-16), build-stub (P0-17), assets (P0-18).
+[package]
+name = "xtask"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Kernel placement comes from the board profile (PT-4, docs/04 §4.1) — host
+# dep allowed for xtask by docs/13 §4 (data only, no firmware logic).
+gl-profile = { path = "../../crates/gl-profile" }

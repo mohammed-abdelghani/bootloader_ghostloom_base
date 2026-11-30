@@ -1,0 +1,25 @@
+# patterns/*.yaml (CC0). The on-device engine supports `contains` only; the host also supports `regex`.
+- id: FP-012
+  title: لم يُعثر على root device
+  match:
+    contains: ["VFS: Cannot open root device"]
+  severity: fatal
+  causes:
+    - "initrd غير معلن في /chosen أو لم يُحمَّل"
+    - "عقدة التخزين معطّلة (G1) والـ root ليس initramfs"
+  suggestions:
+    - "تأكد من linux,initrd-start/end وعناوين الصور في الـ Profile"
+    - "استخدم root=/dev/ram0 مع M0"
+  applies_to: all
+- id: FP-031
+  title: لا مخرجات من الكيرنال
+  match:
+    contains: ["S7.handoff"]
+    absent: ["Booting Linux"]
+  severity: warn
+  causes:
+    - "earlycon غير مفعّل أو يخص UART آخر"
+    - "DTB لا يصف الـ UART الصحيح"
+  suggestions:
+    - "أضف earlycon إلى cmdline وطابقه مع console.primary"
+  applies_to: all
