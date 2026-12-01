@@ -7,20 +7,45 @@
 //! values in [`msgs`] are the provisional assignment made by P0-05 and are
 //! documented back into docs/10 §3 (INV-10) before the first wire release.
 
-#![no_std]
+#![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 extern crate alloc;
+
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod cobs;
 pub mod crc32c;
 pub mod frame;
+pub mod handshake;
 pub mod msgs;
+pub mod payload;
+#[cfg(feature = "std")]
+pub mod transport;
 
 pub use frame::{
     Decoder, FLAG_ACK_REQ, FLAG_AUTH, FLAG_COMPRESSED, Frame, FrameError, MTU_DEFAULT,
     PROTOCOL_VERSION,
 };
+pub use handshake::{
+    DeviceHandshake, DeviceInfo, HANDSHAKE_TIMEOUT_MS, HandshakeError, HandshakeResult,
+    HostHandshake, LINK_WINDOW_DEFAULT, device_link,
+};
 pub use msgs::{Channel, Direction, ErrorCode, MsgType};
+pub use payload::{
+    CAP_AUTH, CAP_CONSOLE, CAP_DEBUG, CAP_FILE, CAP_SESSION, CAP_TRACE, Counter, ErrorMsg, Hello,
+    HelloAck, LINK_KEEP, LinkParam, MATURITY_EXPERIMENTAL, MATURITY_TESTED, MATURITY_VERIFIED,
+    PayloadError,
+};
+
+/// Host-side trait re-exports: host tools drive transports through
+/// `gl_link::open_link` without taking a direct gl-hal dependency
+/// (docs/13 §4 keeps gl-hal out of host crates).
+#[cfg(feature = "std")]
+pub use gl_hal::{ByteLink, LinkError};
+
+#[cfg(feature = "std")]
+pub use transport::{TcpLink, UartLink, open_link};
 
 /// Wire CRC-32C helper re-export (same algorithm as gl-ghost's shadow header).
 pub use crc32c::crc32c;

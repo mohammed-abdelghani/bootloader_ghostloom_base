@@ -8,6 +8,11 @@ license.workspace = true
 rust-version.workspace = true
 description = "GhostLoom GL-Link host<->device protocol: COBS framing, channels, messages."
 
+[features]
+default = []
+# Host-side transports (TcpLink/UartLink/open_link) — firmware builds stay no_std.
+std = []
+
 [dependencies]
 gl-hal = { path = "../gl-hal" }
 
