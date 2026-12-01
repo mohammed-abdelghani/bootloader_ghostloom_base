@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         Some("duel") => cmd_duel(&args[1..]),
         Some("ci") => cmd_ci(&args[1..]),
         Some("install-plan") => cmd_install_plan(&args[1..]),
+        Some("patch") => cmd_patch(&args[1..]),
         _ => usage(),
     }
 }
@@ -1378,7 +1379,14 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
 
     // Built-in deny list (docs/18 §8.2) merged with the profile's.
     const DENIED: &[&str] = &[
-        "xbl", "abl", "aboot", "lk", "preloader", "modem", "persist", "efs",
+        "xbl",
+        "abl",
+        "aboot",
+        "lk",
+        "preloader",
+        "modem",
+        "persist",
+        "efs",
     ];
     let allowed: Vec<String> = prof
         .install
@@ -1412,7 +1420,16 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
     checks.push((
         "partition-scope",
         if in_deny || !in_allow { "FAIL" } else { "PASS" },
-        format!("{part}: {}", if in_deny { "deny-listed" } else if in_allow { "allowed" } else { "not in allowed_partitions" }),
+        format!(
+            "{part}: {}",
+            if in_deny {
+                "deny-listed"
+            } else if in_allow {
+                "allowed"
+            } else {
+                "not in allowed_partitions"
+            }
+        ),
     ));
     // 3. size fits (needs --part-size from the device)
     match part_size {
@@ -1439,7 +1456,11 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         .map(|i| i.known_stock_hashes.clone())
         .unwrap_or_default();
     if known.is_empty() {
-        checks.push(("stock-hash", "SKIP", "no known_stock_hashes in profile".into()));
+        checks.push((
+            "stock-hash",
+            "SKIP",
+            "no known_stock_hashes in profile".into(),
+        ));
     } else {
         match stock_sha {
             Some(h) if known.iter().any(|k| k.eq_ignore_ascii_case(&h)) => checks.push((
@@ -1468,7 +1489,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         "backup",
         if backup_ok { "PASS" } else { "FAIL" },
         if backup_ok {
-            format!("backup present: {}", backup.unwrap())
+            format!("backup present: {}", backup.as_deref().unwrap_or(""))
         } else {
             "no --backup <existing file> — original image must be restorable (docs/18 §8.5)".into()
         },
@@ -1476,22 +1497,20 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
     // 6. battery
     let min_batt = prof.install.as_ref().and_then(|i| i.min_battery_percent);
     match (min_batt, battery) {
-        (Some(min), Some(b)) if b >= min => checks.push((
-            "battery",
-            "PASS",
-            format!("{b}% >= required {min}%"),
-        )),
-        (Some(min), Some(b)) => checks.push((
-            "battery",
-            "FAIL",
-            format!("{b}% < required {min}%"),
-        )),
+        (Some(min), Some(b)) if b >= min => {
+            checks.push(("battery", "PASS", format!("{b}% >= required {min}%")))
+        }
+        (Some(min), Some(b)) => checks.push(("battery", "FAIL", format!("{b}% < required {min}%"))),
         (Some(min), None) => checks.push((
             "battery",
             "SKIP",
             format!("profile requires >= {min}% — pass --battery from the device"),
         )),
-        (None, _) => checks.push(("battery", "SKIP", "no min_battery_percent in profile".into())),
+        (None, _) => checks.push((
+            "battery",
+            "SKIP",
+            "no min_battery_percent in profile".into(),
+        )),
     }
     // 7. explicit confirmation
     checks.push((
@@ -1536,7 +1555,9 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         }
         out.push('\n');
         let verdict = if failed {
-            p.bold(&format!("{SYM_ERR} REFUSE — resolve FAIL checks before install"))
+            p.bold(&format!(
+                "{SYM_ERR} REFUSE — resolve FAIL checks before install"
+            ))
         } else {
             p.ok_bold(&format!("{SYM_OK} PASS — all mandatory checks green"))
         };
@@ -1548,6 +1569,100 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `gl patch <stock.img> --out out.img [--stub F] [--main F] [--assets F]
+///   [--profile P] [--json]` — deterministic injection (docs/18 §8):
+/// prepends stub+main+assets to the kernel field and recomputes the
+/// mkbootimg SHA-1 id (gl-bootimg::patch). v0–v2 headers; v3/v4 need the
+/// vendor_boot layout which is real-device phase work.
+fn cmd_patch(args: &[String]) -> ExitCode {
+    const CMD: &str = "patch";
+    let stock_path = match args.first() {
+        Some(p) if !p.starts_with("--") => p.as_str(),
+        _ => return fail(CMD, "patch needs <stock.img>"),
+    };
+    let out_path = match arg_value(args, "--out") {
+        Some(p) => p.to_string(),
+        None => return fail(CMD, "patch needs --out <img>"),
+    };
+    let blob = match std::fs::read(stock_path) {
+        Ok(b) => b,
+        Err(e) => return fail(CMD, &format!("read {stock_path}: {e}")),
+    };
+    let img = match gl_bootimg::parse(&blob) {
+        Ok(i) => i,
+        Err(e) => return fail(CMD, &format!("{stock_path}: {e:?}")),
+    };
+    if img.header_version >= 3 {
+        return fail(
+            CMD,
+            "boot header v3+ keeps the kernel in vendor_boot — injection there \
+             is real-device phase work (docs/18 §2)",
+        );
+    }
+    // Optional --profile is accepted for forward-compat (boot_key/timeout
+    // live inside the stub assets, not the image header).
+    let _ = arg_value(args, "--profile");
+    let comp = |flag: &str| -> Result<Vec<u8>, ExitCode> {
+        match arg_value(args, flag) {
+            Some(p) => read_file(p, CMD),
+            None => Ok(Vec::new()),
+        }
+    };
+    let (stub, main, assets) = match (comp("--stub"), comp("--main"), comp("--assets")) {
+        (Ok(s), Ok(m), Ok(a)) => (s, m, a),
+        _ => return ExitCode::FAILURE,
+    };
+    if stub.is_empty() && main.is_empty() && assets.is_empty() {
+        return fail(CMD, "nothing to inject — pass --stub/--main/--assets");
+    }
+    let patched = match gl_bootimg::patch(
+        &img,
+        &gl_bootimg::InjectionComponents { stub, main, assets },
+    ) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("patch: {e:?}")),
+    };
+    let out = match gl_bootimg::build(&patched) {
+        Ok(b) => b,
+        Err(e) => return fail(CMD, &format!("build: {e:?}")),
+    };
+    // Determinism check: rebuild must reproduce identical bytes.
+    let out2 = match gl_bootimg::build(&patched) {
+        Ok(b) => b,
+        Err(e) => return fail(CMD, &format!("rebuild: {e:?}")),
+    };
+    if out != out2 {
+        return fail(CMD, "non-deterministic build — refusing to write");
+    }
+    if let Err(e) = std::fs::write(&out_path, &out) {
+        return fail(CMD, &format!("write {out_path}: {e}"));
+    }
+    let json = args.iter().any(|a| a == "--json");
+    if json {
+        println!(
+            "{{\"out\":\"{}\",\"bytes\":{},\"header_version\":{},\"kernel_bytes\":{}}}",
+            session_cmd::json_escape(&out_path),
+            out.len(),
+            img.header_version,
+            patched.kernel.len()
+        );
+    } else {
+        let p = Palette::stdout();
+        let mut o = String::new();
+        o.push_str(&ui::rule(&p, &format!("patch · {stock_path} → {out_path}")));
+        o.push('\n');
+        o.push_str(&ui::kv(&p, "header", &img.header_version.to_string()));
+        o.push('\n');
+        o.push_str(&ui::kv(&p, "kernel", &ui::human_size(patched.kernel.len())));
+        o.push('\n');
+        o.push_str(&ui::kv(&p, "out", &ui::human_size(out.len())));
+        o.push('\n');
+        o.push_str(&p.ok_bold(&format!("{SYM_OK} patched (sha1 id recomputed)")));
+        println!("{o}");
+    }
+    ExitCode::SUCCESS
 }
 
 /// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
