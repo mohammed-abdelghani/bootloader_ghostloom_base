@@ -105,6 +105,7 @@ fn main() -> ExitCode {
         Some("console") => cmd_console(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
         Some("duel") => cmd_duel(&args[1..]),
+        Some("ci") => cmd_ci(&args[1..]),
         _ => usage(),
     }
 }
@@ -1103,6 +1104,243 @@ fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
         }
         Err(e) => fail(CMD, &e),
     }
+}
+
+/// `gl ci` — CI mode (docs/11 §3): run a session, watch the guest console
+/// for success/fail patterns, exit with the spec's code. Exit codes:
+/// 0 success+clean, 1 guest failure, 2 TAMPERED, 3 device/link error,
+/// 4 profile/pre-flight error, 5 overall timeout.
+fn cmd_ci(args: &[String]) -> ExitCode {
+    const CMD: &str = "ci";
+    let toml = gltoml::defaults(arg_value(args, "--config"));
+    let link = arg_value(args, "--link")
+        .map(str::to_string)
+        .or_else(|| toml.get("link").cloned());
+    let Some(link) = link else {
+        return fail(CMD, "ci needs --link <spec> (or gl.toml)");
+    };
+    let kernel_path = arg_value(args, "--kernel")
+        .map(str::to_string)
+        .or_else(|| toml.get("kernel").cloned());
+    let Some(kernel_path) = kernel_path else {
+        return fail(CMD, "ci needs --kernel <Image>");
+    };
+    let cmdline = arg_value(args, "--cmdline")
+        .map(str::to_string)
+        .or_else(|| toml.get("cmdline").cloned())
+        .unwrap_or_default();
+    let secs = arg_value(args, "--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| toml.get("timeout").and_then(|s| s.parse().ok()))
+        .unwrap_or(120);
+    let success = arg_value(args, "--success-pattern")
+        .unwrap_or("")
+        .to_string();
+    let failpat = arg_value(args, "--fail-pattern").unwrap_or("").to_string();
+    let junit = arg_value(args, "--junit").map(str::to_string);
+    let json = args.iter().any(|a| a == "--json");
+
+    let kernel = match read_file(&kernel_path, CMD) {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+    let opt = |flag: &str, key: &str| -> Result<Option<Vec<u8>>, ExitCode> {
+        match arg_value(args, flag)
+            .map(str::to_string)
+            .or_else(|| toml.get(key).cloned())
+        {
+            Some(p) => read_file(&p, CMD).map(Some),
+            None => Ok(None),
+        }
+    };
+    let dtb = match opt("--dtb", "dtb") {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+    let initrd = match opt("--initrd", "initrd") {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+
+    let caps =
+        gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
+    let mut client =
+        match link_client::LinkClient::connect(&link, caps, std::time::Duration::from_secs(10)) {
+            Ok(c) => c,
+            Err(e) => return fail(CMD, &format!("{link}: {e}")),
+        };
+    let t = std::time::Duration::from_secs(30);
+    let sid = gl_core::SessionId::from_entropy(link_client::session_id_entropy()).to_bytes();
+    let st = match client.open_session(
+        &gl_link::payload::SessionOpen {
+            session_id: sid,
+            exposure: gl_link::payload::EXP_M0,
+            on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
+            guard_levels: vec![gl_link::payload::GUARD_G0, gl_link::payload::GUARD_G1],
+            verify_scope: vec![b"boot".to_vec()],
+            cmdline: cmdline.clone().into_bytes(),
+        },
+        t,
+    ) {
+        Ok(s) => s,
+        // Pre-flight/profile rejection surfaces as open/session errors.
+        Err(e) => {
+            return ci_exit(
+                CMD,
+                4,
+                &format!("SESSION_OPEN: {e}"),
+                json,
+                junit.as_deref(),
+            );
+        }
+    };
+    let mut upload = |id: u32, role: u8, data: &[u8]| client.upload_file(id, role, data, t);
+    if let Err(e) = upload(1, gl_link::payload::ROLE_KERNEL, &kernel)
+        .and_then(|_| match &dtb {
+            Some(d) => upload(2, gl_link::payload::ROLE_DTB, d),
+            None => Ok(()),
+        })
+        .and_then(|_| match &initrd {
+            Some(i) => upload(3, gl_link::payload::ROLE_INITRD, i),
+            None => Ok(()),
+        })
+    {
+        return ci_exit(CMD, 3, &format!("upload: {e}"), json, junit.as_deref());
+    }
+    if let Err(e) = client.close_session(gl_link::payload::CLOSE_NORMAL, "ci run") {
+        return ci_exit(
+            CMD,
+            3,
+            &format!("SESSION_CLOSE: {e}"),
+            json,
+            junit.as_deref(),
+        );
+    }
+    // Drain close reply + device telemetry, then capture the guest console.
+    let mut sink = Vec::new();
+    let mut logsink = std::io::sink();
+    let _ = client.pump_events(std::time::Duration::from_secs(2), &mut sink, &mut logsink);
+    let _ = client.pump_events(
+        std::time::Duration::from_millis(800),
+        &mut sink,
+        &mut logsink,
+    );
+
+    let wire = std::sync::Arc::new(std::sync::Mutex::new(client.into_link()));
+    {
+        let wire = std::sync::Arc::clone(&wire);
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let mut stdin = std::io::stdin();
+            let mut b = [0u8; 256];
+            loop {
+                match stdin.read(&mut b) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let Ok(mut g) = wire.lock() else { break };
+                        let mut off = 0;
+                        while off < n {
+                            match g.send(&b[off..n]) {
+                                Ok(0) => break,
+                                Ok(w) => off += w,
+                                Err(gl_link::LinkError::WouldBlock) => {
+                                    std::thread::sleep(std::time::Duration::from_millis(2));
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    // Capture guest console until --timeout (docs/11 §3: the guest's own
+    // output is the verdict source — patterns are matched on it).
+    let deadline = std::time::Instant::now()
+        + if secs == 0 {
+            std::time::Duration::from_secs(u64::MAX / 4)
+        } else {
+            std::time::Duration::from_secs(secs)
+        };
+    let mut buf = [0u8; 512];
+    loop {
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        let res = wire.lock().map(|mut g| g.recv(&mut buf));
+        match res {
+            Ok(Ok(n)) if n > 0 => sink.extend_from_slice(&buf[..n]),
+            Ok(Ok(_)) => break,
+            Ok(Err(gl_link::LinkError::WouldBlock)) => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            _ => break,
+        }
+    }
+
+    let text = String::from_utf8_lossy(&sink).into_owned();
+    let saw_fail = !failpat.is_empty() && text.contains(&failpat);
+    let saw_ok = !success.is_empty() && text.contains(&success);
+    let saw_tampered = text.contains("TAMPERED") || text.contains("state 8");
+    let (code, verdict) = if saw_tampered {
+        (2, "TAMPERED")
+    } else if saw_fail {
+        (1, "FAIL")
+    } else if saw_ok {
+        (0, "PASS")
+    } else {
+        (5, "TIMEOUT")
+    };
+    if json {
+        println!(
+            "{{\"verdict\":\"{verdict}\",\"exit\":{code},\"bytes\":{},\"session_state\":{}}}",
+            sink.len(),
+            st.state
+        );
+    } else {
+        let p = Palette::stdout();
+        let mark = if code == 0 {
+            p.ok_bold(&format!("{SYM_OK} PASS"))
+        } else {
+            format!("{SYM_ERR} {verdict}")
+        };
+        println!("{mark} gl ci · {link} · {} bytes captured", sink.len());
+    }
+    ci_junit(junit.as_deref(), verdict, code, &text);
+    ExitCode::from(code as u8)
+}
+
+/// Emit the CI verdict: JSON summary already printed; JUnit XML on request.
+fn ci_junit(path: Option<&str>, verdict: &str, code: i32, _output: &str) {
+    let Some(p) = path else { return };
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <testsuite name=\"gl-ci\" tests=\"1\" failures=\"{}\">\n  \
+         <testcase name=\"ghostloom-session\" classname=\"gl.ci\">\n    \
+         {}\n  </testcase>\n</testsuite>\n",
+        if code == 0 { 0 } else { 1 },
+        if code == 0 {
+            String::new()
+        } else {
+            format!("<failure message=\"{verdict}\"/>")
+        }
+    );
+    let _ = std::fs::write(p, body);
+}
+
+/// Shared CI exit path: optional JSON line + JUnit, then the code.
+fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> ExitCode {
+    if json {
+        println!(
+            "{{\"verdict\":\"ERROR\",\"exit\":{code},\"error\":\"{}\"}}",
+            session_cmd::json_escape(msg)
+        );
+    } else {
+        eprintln!("{SYM_ERR} gl {cmd}: {msg}");
+    }
+    ci_junit(junit, "ERROR", code, msg);
+    ExitCode::from(code as u8)
 }
 
 /// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
