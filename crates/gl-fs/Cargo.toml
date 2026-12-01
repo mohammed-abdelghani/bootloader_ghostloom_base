@@ -1,0 +1,17 @@
+# Read-only FAT filesystem over `BlockRead` (docs/03 §5 `gl-fs`: FAT read-only,
+# ext4 later — O-13). Host-testable logic (AP-5): FAT12/16/32 BPB, FAT chain
+# walking, 8.3 short-name directory lookup. Long-file-name entries are skipped;
+# files are read through cluster chains without loading whole images.
+[package]
+name = "gl-fs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom filesystem: read-only FAT12/16/32 over BlockRead."
+
+[dependencies]
+gl-hal = { path = "../gl-hal" }
+
+[lints]
+workspace = true
