@@ -382,6 +382,89 @@ pub fn replay_session(dir: &Path, link: &str, timeout_secs: u64) -> Result<Strin
     ))
 }
 
+/// `gl duel A B` — compare two recorded sessions field-by-field plus a
+/// line-level diff of their `events.log` captures (docs/11 §1).
+pub fn duel_sessions(a: &Path, b: &Path) -> Result<String, String> {
+    fn cmp_line(out: &mut String, k: &str, va: &str, vb: &str) {
+        if va == vb {
+            out.push_str(&format!("  = {k}: {va}\n"));
+        } else {
+            out.push_str(&format!("  ! {k}:\n      A: {va}\n      B: {vb}\n"));
+        }
+    }
+    let ia = load_manifest(&manifest_in(a))?;
+    let ib = load_manifest(&manifest_in(b))?;
+    let mut out = String::new();
+    cmp_line(&mut out, "board", &ia.board, &ib.board);
+    cmp_line(&mut out, "exposure", &ia.exposure, &ib.exposure);
+    cmp_line(
+        &mut out,
+        "guard_levels",
+        &ia.guard_levels.join(","),
+        &ib.guard_levels.join(","),
+    );
+    cmp_line(&mut out, "cmdline", &ia.cmdline, &ib.cmdline);
+    cmp_line(
+        &mut out,
+        "outcome",
+        ia.outcome.as_deref().unwrap_or("-"),
+        ib.outcome.as_deref().unwrap_or("-"),
+    );
+    // Images: union of names, sha256 compared.
+    let mut names: Vec<&str> = ia.images.iter().map(|i| i.0.as_str()).collect();
+    for (n, _, _) in &ib.images {
+        if !names.contains(&n.as_str()) {
+            names.push(n);
+        }
+    }
+    names.sort_unstable();
+    for n in names {
+        let fa = ia.images.iter().find(|i| i.0 == n);
+        let fb = ib.images.iter().find(|i| i.0 == n);
+        match (fa, fb) {
+            (Some(x), Some(y)) => cmp_line(
+                &mut out,
+                &format!("image {n}"),
+                &format!("{}B sha256 {}", x.1, &x.2[..12.min(x.2.len())]),
+                &format!("{}B sha256 {}", y.1, &y.2[..12.min(y.2.len())]),
+            ),
+            (Some(x), None) => out.push_str(&format!("  ! image {n}: only in A ({}B)\n", x.1)),
+            (None, Some(y)) => out.push_str(&format!("  ! image {n}: only in B ({}B)\n", y.1)),
+            (None, None) => {}
+        }
+    }
+    // events.log: counts + first differing lines.
+    let ea = std::fs::read_to_string(a.join("events.log")).unwrap_or_default();
+    let eb = std::fs::read_to_string(b.join("events.log")).unwrap_or_default();
+    let la: Vec<&str> = ea.lines().collect();
+    let lb: Vec<&str> = eb.lines().collect();
+    out.push_str(&format!(
+        "  = events.log lines: A={} B={}\n",
+        la.len(),
+        lb.len()
+    ));
+    let mut shown = 0;
+    for (i, (x, y)) in la.iter().zip(lb.iter()).enumerate() {
+        if x != y && shown < 5 {
+            out.push_str(&format!(
+                "  ! events.log:{}:\n      A: {}\n      B: {}\n",
+                i + 1,
+                x,
+                y
+            ));
+            shown += 1;
+        }
+    }
+    if la.len() != lb.len() {
+        out.push_str(&format!(
+            "  ! events.log length differs ({} vs {})\n",
+            la.len(),
+            lb.len()
+        ));
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // `--json` output (docs/11 §1): machine-readable forms of ls/show.
 // ---------------------------------------------------------------------------

@@ -104,6 +104,7 @@ fn main() -> ExitCode {
         Some("session") => cmd_session(&args[1..]),
         Some("console") => cmd_console(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
+        Some("duel") => cmd_duel(&args[1..]),
         _ => usage(),
     }
 }
@@ -1098,6 +1099,32 @@ fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
         Ok(msg) => {
             let p = Palette::stdout();
             println!("{}", p.ok_bold(&format!("{SYM_OK} {msg}")));
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(CMD, &e),
+    }
+}
+
+/// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
+/// sessions plus an events.log diff (docs/11 §1, phase 3).
+fn cmd_duel(args: &[String]) -> ExitCode {
+    const CMD: &str = "duel";
+    let (Some(a), Some(b)) = (args.first(), args.get(1)) else {
+        return fail(CMD, "duel needs two session dirs: gl duel <A> <B>");
+    };
+    let da = session_cmd::session_dir(a);
+    let db = session_cmd::session_dir(b);
+    match session_cmd::duel_sessions(&da, &db) {
+        Ok(diff) => {
+            let p = Palette::stdout();
+            let mut out = String::new();
+            out.push_str(&ui::rule(
+                &p,
+                &format!("duel · {} vs {}", da.display(), db.display()),
+            ));
+            out.push('\n');
+            out.push_str(&diff);
+            println!("{out}");
             ExitCode::SUCCESS
         }
         Err(e) => fail(CMD, &e),
