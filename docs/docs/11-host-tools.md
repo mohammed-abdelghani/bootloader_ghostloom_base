@@ -24,7 +24,9 @@
 | `gl bisect` | بحث آلي (قسم 4) | 4 |
 | `gl promote` | ترقية مراقبة (المستوى 2) | 4 |
 
-الأوامر تقبل `--board`, `--link uart:/dev/ttyUSB0@921600 | usb | tcp:host:port`, `--session-dir`, `--json`. ملف إعداد المشروع `gl.toml` يحمل الافتراضات (اللوحة، وسيلة الاتصال، مسارات الصور).
+الأوامر تقبل `--board`, `--link tcp:host:port | uart:/dev/ttyX@baud | usb[:/dev/ttyACM0|/dev/pts/N]`, `--session-dir`, `--json`. ملف إعداد المشروع `gl.toml` (أو `--config PATH`) يحمل الافتراضات بصيغة `key = "value"` مسطّحة: `board`, `link`, `kernel`, `dtb`, `initrd`, `cmdline`, `exposure`, `timeout` —flags الصريحة تتقدم على الملف.
+
+`--json`: `session ls` يطبع مصفوفة JSON، `session show` كائن JSON، و`run --json` يبث أحداث دورة الحياة (link_up/session_open/upload/session_close/record) كـ JSONL على stderr بينما يبقى stdout للكونسول الخام للضيف. `gl run --record DIR` يكتب حزمة جلسة قابلة لإعادة التشغيل (`manifest.yaml` + `images/<name>`)، و`gl session replay DIR --link SPEC` يعيد تشغيلها على الجهاز (handshake + SESSION_OPEN + رفع + close). سجل Black Box/Timeline على الجهاز ما زال Phase-2.
 
 ## 2. WebConsole
 

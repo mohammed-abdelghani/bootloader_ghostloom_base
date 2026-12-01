@@ -128,3 +128,7 @@
 ## 9. النقل على الهواتف (v0.4)
 
 الوسيلة الأساسية USB (gadget) بمتحكم الهاتف (المرحلة 3). واجهتان محتملتان: CDC-ACM (تُرى كمنفذ تسلسلي، يناسب WebSerial) أو واجهة bulk خاصة بالمُصنِّف (vendor-specific، تناسب WebUSB). الاختيار قرار لاحق (يسجَّل في O-16 بعد التجربة). لا تعتمد GL-Link على بروتوكول fastboot.
+
+**جانب المضيف (`gl --link usb[:path]`):** منفذ CDC-ACM يظهر على Linux كـ `/dev/ttyACM*` — `usb` يختار أول جهاز، و`usb:/dev/ttyACM0` يحدد جهازًا صراحة. المسار نفسه يقبل أي tty (مثل `/dev/pts/N`).
+
+**محاكاة QEMU:** الجهاز كامل (الفيرموير + GL-Link + S8 handoff) يعمل على `xtask qemu --link pty` — السلك التسلسلي يُخرج على PTY ويُفتح من المضيف بـ `--link usb:/dev/pts/N`. الـ PTY مطابق كهربائيًا لكابل USB-serial، فيمرّ نفس الكود والمسار دون عتاد USB حقيقي. محاكي gadget/controller كامل بعتاد افتراضي ينتظر اختيار O-16 وجهاز بدعم USB device controller.
