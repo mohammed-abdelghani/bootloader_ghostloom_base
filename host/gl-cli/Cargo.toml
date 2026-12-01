@@ -19,6 +19,8 @@ gl-profile = { path = "../../crates/gl-profile" }
 gl-bootimg = { path = "../../crates/gl-bootimg" }
 gl-ghost = { path = "../../crates/gl-ghost" }
 gl-diag = { path = "../../crates/gl-diag" }
+gl-core = { path = "../../crates/gl-core" }
+gl-link = { path = "../../crates/gl-link", features = ["std"] }
 
 [lints]
 workspace = true

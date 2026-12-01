@@ -8,12 +8,15 @@
 //! Presentation (docs/11 §6) lives in `ui`: colored banners/rules/kv rows
 //! with symbol+word status; colors drop to plain text on pipes, CI and
 //! `NO_COLOR`. Exit codes and message semantics are unchanged.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use std::process::ExitCode;
 
 mod chaos_cmd;
 mod explain;
+mod link_client;
 mod new_board;
+mod session_cmd;
 mod ui;
 
 use ui::{Palette, SYM_BULLET, SYM_ERR, SYM_OK, SYM_WARN, Sev};
@@ -53,6 +56,26 @@ const COMMANDS: &[(&str, &str)] = &[
         "gl patterns <log.txt> [--patterns <dir>]",
         "يطابق السجل مع مكتبة أنماط الفشل (F-023, docs/09 §5)",
     ),
+    (
+        "gl boot-prep <profile.yaml> --kernel K --dtb D --initrd I --out DIR --cmdline \"...\" [--session HEX]",
+        "يجهّز DTB الضيف وخطة الإقلاع (docs/04 §6 S5–S7)",
+    ),
+    (
+        "gl dry-run <profile.yaml> --kernel K --dtb D --initrd I --cmdline \"...\" [--session HEX]",
+        "يعرض ما سيُفعَّل بلا إقلاع (docs/11 §1)",
+    ),
+    (
+        "gl session ls|show|export <dir>",
+        "إدارة حزم جلسات .ghost محليًا (docs/11 §5)",
+    ),
+    (
+        "gl console --link <spec> [--timeout SECS]",
+        "يربط بـ GL-Link ويعرض الكونسول والسجلات (docs/11 §1)",
+    ),
+    (
+        "gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link <spec>",
+        "يفتح جلسة GL-Link ويرسل الصور ثم يتابع الكونسول",
+    ),
 ];
 
 fn main() -> ExitCode {
@@ -75,6 +98,11 @@ fn main() -> ExitCode {
         Some("chaos-check") if args.len() == 2 => cmd_chaos_check(&args[1]),
         Some("blackbox") if args.len() == 2 => cmd_blackbox(&args[1]),
         Some("patterns") => cmd_patterns(&args[1..]),
+        Some("boot-prep") => cmd_boot_prep(&args[1..]),
+        Some("dry-run") => cmd_dry_run(&args[1..]),
+        Some("session") => cmd_session(&args[1..]),
+        Some("console") => cmd_console(&args[1..]),
+        Some("run") => cmd_run(&args[1..]),
         _ => usage(),
     }
 }
@@ -563,4 +591,619 @@ fn cmd_patterns(args: &[String]) -> ExitCode {
     )));
     println!("{out}");
     ExitCode::FAILURE // matches found = developer attention needed
+}
+
+fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
+}
+
+fn read_file(path: &str, cmd: &str) -> Result<Vec<u8>, ExitCode> {
+    std::fs::read(path).map_err(|e| fail(cmd, &format!("read {path}: {e}")))
+}
+
+fn parse_session(s: &str) -> Result<[u8; 16], String> {
+    if s.len() != 32 {
+        return Err("--session must be 32 hex chars".to_string());
+    }
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16)
+            .map_err(|_| "--session must be hex".to_string())?;
+    }
+    Ok(out)
+}
+
+fn cmd_boot_prep(args: &[String]) -> ExitCode {
+    const CMD: &str = "boot-prep";
+    let path = match args.first() {
+        Some(p) => p.as_str(),
+        None => return fail(CMD, "<profile.yaml> is required"),
+    };
+    let need = |flag: &str| -> Result<&str, ExitCode> {
+        arg_value(args, flag).ok_or_else(|| fail(CMD, &format!("{flag} is required")))
+    };
+    let (kernel_path, dtb_path, initrd_path, out_dir, cmdline) = match (
+        need("--kernel"),
+        need("--dtb"),
+        need("--initrd"),
+        need("--out"),
+        need("--cmdline"),
+    ) {
+        (Ok(k), Ok(d), Ok(i), Ok(o), Ok(c)) => (k, d, i, o, c),
+        _ => return ExitCode::FAILURE,
+    };
+    let session_id = match arg_value(args, "--session") {
+        Some(s) => match parse_session(s) {
+            Ok(id) => id,
+            Err(e) => return fail(CMD, &e),
+        },
+        // Prep placeholder: a real session id arrives with the GL-Link session.
+        None => [0; 16],
+    };
+    let prof = match load(path) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("{path}: {e}")),
+    };
+    let kernel = match read_file(kernel_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let dtb = match read_file(dtb_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let initrd = match read_file(initrd_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let req = gl_core::BootRequest {
+        kernel,
+        dtb,
+        initrd,
+        cmdline: cmdline.to_string(),
+        session_id,
+        ghost_region: None,
+    };
+    let plan = match gl_core::prepare_boot_profile(&prof, req) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("boot prep: {e}")),
+    };
+    if let Err(e) = std::fs::create_dir_all(out_dir) {
+        return fail(CMD, &format!("create {out_dir}: {e}"));
+    }
+    let dtb_out = format!("{out_dir}/guest.dtb");
+    let plan_out = format!("{out_dir}/boot-plan.txt");
+    if let Err(e) = std::fs::write(&dtb_out, &plan.prepared_dtb) {
+        return fail(CMD, &format!("write {dtb_out}: {e}"));
+    }
+    let plan_text = format!(
+        "kernel_addr={:#x}\ndtb_addr={:#x}\ninitrd={:#x}..{:#x}\nenter_el={}\ncmdline={}\nsession={}\nkernel_len={}\ninitrd_len={}\n",
+        plan.kernel_addr,
+        plan.dtb_addr,
+        plan.initrd_start,
+        plan.initrd_end,
+        plan.enter_el.as_str(),
+        plan.cmdline,
+        plan.session_id
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        plan.kernel_len,
+        plan.initrd_len,
+    );
+    if let Err(e) = std::fs::write(&plan_out, plan_text) {
+        return fail(CMD, &format!("write {plan_out}: {e}"));
+    }
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("boot-prep · {path}")));
+    out.push('\n');
+    out.push_str(&ui::step(&p, Sev::Ok, "profile", &p.accent(path)));
+    out.push('\n');
+    out.push_str(&ui::step(
+        &p,
+        Sev::Ok,
+        "kernel",
+        &format!("{kernel_path} @ {:#x}", plan.kernel_addr),
+    ));
+    out.push('\n');
+    out.push_str(&ui::step(
+        &p,
+        Sev::Ok,
+        "dtb",
+        &format!("{dtb_out} ({} bytes)", plan.prepared_dtb.len()),
+    ));
+    out.push('\n');
+    out.push_str(&ui::step(&p, Sev::Ok, "plan", &p.accent(&plan_out)));
+    out.push('\n');
+    out.push_str(&p.ok_bold(&format!("{SYM_OK} S5–S7 prep ready — halt before handoff")));
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+fn cmd_dry_run(args: &[String]) -> ExitCode {
+    const CMD: &str = "dry-run";
+    let path = match args.first() {
+        Some(p) => p.as_str(),
+        None => return fail(CMD, "<profile.yaml> is required"),
+    };
+    let need = |flag: &str| -> Result<&str, ExitCode> {
+        arg_value(args, flag).ok_or_else(|| fail(CMD, &format!("{flag} is required")))
+    };
+    let (kernel_path, dtb_path, initrd_path, cmdline) = match (
+        need("--kernel"),
+        need("--dtb"),
+        need("--initrd"),
+        need("--cmdline"),
+    ) {
+        (Ok(k), Ok(d), Ok(i), Ok(c)) => (k, d, i, c),
+        _ => return ExitCode::FAILURE,
+    };
+    let session_id = match arg_value(args, "--session") {
+        Some(s) => match parse_session(s) {
+            Ok(id) => id,
+            Err(e) => return fail(CMD, &e),
+        },
+        None => [0; 16],
+    };
+    let prof = match load(path) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("{path}: {e}")),
+    };
+    let kernel = match read_file(kernel_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let dtb = match read_file(dtb_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let initrd = match read_file(initrd_path, CMD) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let req = gl_core::BootRequest {
+        kernel,
+        dtb,
+        initrd,
+        cmdline: cmdline.to_string(),
+        session_id,
+        ghost_region: None,
+    };
+    let plan = match gl_core::prepare_boot_profile(&prof, req) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("boot prep: {e}")),
+    };
+    let join =
+        |v: &[gl_profile::GuardLevel]| v.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(",");
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("dry-run · {path}")));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "exposure",
+        &p.accent(prof.ghost.exposure.as_str()),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "guard.levels",
+        &p.accent(&join(&prof.guard.levels)),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "ghost.guard_levels",
+        &p.accent(&join(&prof.ghost.guard_levels)),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "on_full",
+        &p.accent(prof.ghost.on_full.as_str()),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "ram_budget",
+        &format!("{}%", prof.ghost.ram_budget_percent),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "verify_scope",
+        &p.dim(&prof.ghost.verify_scope.join(",")),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "kernel",
+        &format!(
+            "{kernel_path} → {:#x} ({} B)",
+            plan.kernel_addr, plan.kernel_len
+        ),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "dtb",
+        &format!(
+            "{dtb_path} → {:#x} ({} B prepared)",
+            plan.dtb_addr,
+            plan.prepared_dtb.len()
+        ),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "initrd",
+        &format!(
+            "{initrd_path} → {:#x}..{:#x}",
+            plan.initrd_start, plan.initrd_end
+        ),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(&p, "enter_el", &p.accent(plan.enter_el.as_str())));
+    out.push('\n');
+    out.push_str(&ui::kv(&p, "cmdline", &p.dim(&plan.cmdline)));
+    out.push('\n');
+    out.push_str(&p.ok_bold(&format!("{SYM_OK} dry-run — no boot performed")));
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+/// `gl session ls|show|export` — local `.ghost` package management
+/// (docs/11 §1/§5). `replay` is refused loudly until the GL-Link device
+/// session loop exists.
+fn cmd_session(args: &[String]) -> ExitCode {
+    const CMD: &str = "session";
+    // Positional args only: skip "--session-dir" and its value.
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--session-dir" {
+            i += 2;
+            continue;
+        }
+        if args[i].starts_with("--") {
+            i += 1;
+            continue;
+        }
+        pos.push(args[i].as_str());
+        i += 1;
+    }
+    let flag_dir = arg_value(args, "--session-dir");
+    match pos.first().copied() {
+        Some("ls") => {
+            let dir = pos.get(1).copied().or(flag_dir).unwrap_or("sessions");
+            cmd_session_ls(dir)
+        }
+        Some("show") => match pos.get(1) {
+            Some(t) => cmd_session_show(t),
+            None => fail(CMD, "show needs a session dir or manifest.yaml"),
+        },
+        Some("export") => match (pos.get(1), pos.get(2)) {
+            (Some(s), Some(d)) => cmd_session_export(s, d),
+            _ => fail(CMD, "export needs <src> <dst>"),
+        },
+        Some("replay") => fail(
+            CMD,
+            "replay needs the GL-Link device session — not implemented yet",
+        ),
+        _ => fail(
+            CMD,
+            "usage: gl session ls|show|export [dir] (replay pending GL-Link)",
+        ),
+    }
+}
+
+fn cmd_session_ls(dir: &str) -> ExitCode {
+    const CMD: &str = "session";
+    let rows = match session_cmd::list_sessions(std::path::Path::new(dir)) {
+        Ok(r) => r,
+        Err(e) => return fail(CMD, &e),
+    };
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("session ls · {dir}")));
+    out.push('\n');
+    if rows.is_empty() {
+        out.push_str(&p.dim(&format!("{SYM_BULLET} no sessions under '{dir}'\n")));
+    }
+    for r in &rows {
+        if let Some(e) = &r.error {
+            out.push_str(&format!(
+                "  {} {} {}\n",
+                ui::badge(&p, Sev::Warn),
+                p.accent(&r.name),
+                p.dim(&format!("— manifest error: {e}"))
+            ));
+            continue;
+        }
+        let id8: String = r.session_id.chars().take(8).collect();
+        out.push_str(&format!(
+            "  {:<28} {:<10} {:<10} {:<8} {}\n",
+            p.accent(&r.name),
+            p.dim(if id8.is_empty() { "-" } else { &id8 }),
+            p.accent(&r.board),
+            p.dim(&r.exposure),
+            p.dim(&r.created)
+        ));
+        out.push_str(&format!(
+            "      {} {}\n",
+            p.dim("outcome"),
+            if r.outcome.is_empty() {
+                p.dim("—")
+            } else {
+                p.accent(&r.outcome)
+            }
+        ));
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+fn cmd_session_show(target: &str) -> ExitCode {
+    const CMD: &str = "session";
+    let dir = session_cmd::session_dir(target);
+    let info = match session_cmd::load_manifest(&session_cmd::manifest_in(&dir)) {
+        Ok(i) => i,
+        Err(e) => {
+            return fail(
+                CMD,
+                &format!("{}: {e}", session_cmd::manifest_in(&dir).display()),
+            );
+        }
+    };
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("session show · {}", dir.display())));
+    out.push('\n');
+    let kv = |out: &mut String, k: &str, v: &str| {
+        out.push_str(&ui::kv(&p, k, &p.accent(v)));
+        out.push('\n');
+    };
+    kv(&mut out, "session_id", &info.session_id);
+    kv(&mut out, "created", &info.created);
+    kv(&mut out, "board", &info.board);
+    kv(&mut out, "profile_hash", &info.profile_hash);
+    kv(&mut out, "ghostloom_version", &info.ghostloom_version);
+    kv(&mut out, "guard.levels", &info.guard_levels.join(","));
+    kv(&mut out, "exposure", &info.exposure);
+    kv(&mut out, "cmdline", &info.cmdline);
+    if let Some(o) = &info.outcome {
+        kv(&mut out, "outcome", o);
+    }
+    if !info.images.is_empty() {
+        out.push_str(&ui::kv(&p, "images", ""));
+        out.push('\n');
+        for (name, size, sha) in &info.images {
+            out.push_str(&format!(
+                "    {} {} ({} B, sha256 {})\n",
+                p.dim("-"),
+                p.accent(name),
+                size,
+                p.dim(sha)
+            ));
+        }
+    }
+    if !info.pre_verify.is_empty() {
+        out.push_str(&ui::kv(&p, "pre_verify", ""));
+        out.push('\n');
+        for (part, crc) in &info.pre_verify {
+            out.push_str(&format!(
+                "    {} {} {}\n",
+                p.dim("-"),
+                p.accent(part),
+                p.dim(crc)
+            ));
+        }
+    }
+    if let Some((result, details)) = &info.post_verify {
+        out.push_str(&ui::kv(&p, "post_verify", &p.accent(result)));
+        out.push('\n');
+        for d in details {
+            out.push_str(&ui::bullet(&p, d));
+            out.push('\n');
+        }
+    }
+    if !info.timeline.is_empty() {
+        out.push_str(&ui::kv(&p, "timeline_ms", ""));
+        out.push('\n');
+        for (ev, ms) in &info.timeline {
+            out.push_str(&format!(
+                "    {} {}\n",
+                p.accent(ev),
+                p.dim(&ms.to_string())
+            ));
+        }
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+fn cmd_session_export(src: &str, dst: &str) -> ExitCode {
+    const CMD: &str = "session";
+    match session_cmd::export_session(std::path::Path::new(src), std::path::Path::new(dst)) {
+        Ok(n) => {
+            let p = Palette::stdout();
+            let mut out = String::new();
+            out.push_str(&ui::rule(&p, &format!("session export · {src} → {dst}")));
+            out.push('\n');
+            out.push_str(&ui::step(&p, Sev::Ok, "files", &n.to_string()));
+            out.push('\n');
+            out.push_str(&p.ok_bold(&format!("{SYM_OK} exported {n} file(s)")));
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(CMD, &e),
+    }
+}
+
+/// `gl console --link <spec> [--timeout SECS]` — handshake then stream
+/// CONSOLE_DATA/LOG_EVENT/SESSION_* until timeout or remote close
+/// (docs/11 §1). Default timeout 30 s; `--timeout 0` waits forever.
+fn cmd_console(args: &[String]) -> ExitCode {
+    const CMD: &str = "console";
+    let Some(link) = arg_value(args, "--link") else {
+        return fail(
+            CMD,
+            "console needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb>",
+        );
+    };
+    let secs = arg_value(args, "--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(30);
+    let caps =
+        gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
+    let mut client =
+        match link_client::LinkClient::connect(link, caps, std::time::Duration::from_secs(10)) {
+            Ok(c) => c,
+            Err(e) => return fail(CMD, &format!("{link}: {e}")),
+        };
+    let dur = if secs == 0 {
+        std::time::Duration::from_secs(u64::MAX / 4)
+    } else {
+        std::time::Duration::from_secs(secs)
+    };
+    let mut con = std::io::stdout();
+    let mut log = std::io::stderr();
+    match client.pump_events(dur, &mut con, &mut log) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => fail(CMD, &format!("link lost: {e}")),
+    }
+}
+
+/// `gl run <board> --kernel K [--dtb D] [--initrd I] --cmdline "..."
+///   --link <spec> [--exposure m0|m1|m2] [--timeout SECS]`
+/// — handshake, SESSION_OPEN, upload the boot images (FILE_*), then stream
+/// console/log until SESSION_CLOSE or timeout (docs/11 §1, docs/10 §3.1).
+fn cmd_run(args: &[String]) -> ExitCode {
+    const CMD: &str = "run";
+    let board = match args.first() {
+        Some(b) if !b.starts_with("--") => b.as_str(),
+        _ => return fail(CMD, "run needs a board name: gl run <board> ..."),
+    };
+    let Some(link) = arg_value(args, "--link") else {
+        return fail(
+            CMD,
+            "run needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb>",
+        );
+    };
+    let Some(kernel_path) = arg_value(args, "--kernel") else {
+        return fail(CMD, "run needs --kernel <Image>");
+    };
+    let cmdline = arg_value(args, "--cmdline").unwrap_or("");
+    let exposure = match arg_value(args, "--exposure").unwrap_or("m0") {
+        "m0" => gl_link::payload::EXP_M0,
+        "m1" => gl_link::payload::EXP_M1,
+        "m2" => gl_link::payload::EXP_M2,
+        other => return fail(CMD, &format!("bad --exposure '{other}' (want m0|m1|m2)")),
+    };
+    let secs = arg_value(args, "--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(120);
+
+    let kernel = match read_file(kernel_path, CMD) {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+    let dtb = match arg_value(args, "--dtb") {
+        Some(p) => match read_file(p, CMD) {
+            Ok(b) => Some(b),
+            Err(c) => return c,
+        },
+        None => None,
+    };
+    let initrd = match arg_value(args, "--initrd") {
+        Some(p) => match read_file(p, CMD) {
+            Ok(b) => Some(b),
+            Err(c) => return c,
+        },
+        None => None,
+    };
+
+    let caps =
+        gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
+    let mut client =
+        match link_client::LinkClient::connect(link, caps, std::time::Duration::from_secs(10)) {
+            Ok(c) => c,
+            Err(e) => return fail(CMD, &format!("{link}: {e}")),
+        };
+    eprintln!(
+        "link up: mtu={} window={} device={:02x?}",
+        client.link_param.mtu, client.link_param.window, client.hello_ack.device_id
+    );
+
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::banner(&p, &format!("gl run · {board} · {link}")));
+    out.push('\n');
+    out.push_str(&ui::kv(&p, "kernel", &format!("{} B", kernel.len())));
+    if let Some(d) = &dtb {
+        out.push_str(&ui::kv(&p, "dtb", &format!("{} B", d.len())));
+    }
+    if let Some(i) = &initrd {
+        out.push_str(&ui::kv(&p, "initrd", &format!("{} B", i.len())));
+    }
+    out.push_str(&ui::kv(&p, "cmdline", cmdline));
+    println!("{out}");
+
+    let t = std::time::Duration::from_secs(30);
+    let st = match client.open_session(
+        &gl_link::payload::SessionOpen {
+            exposure,
+            // docs/05 §9 defaults (examples/session-manifest.yaml)
+            on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
+            guard_levels: vec![gl_link::payload::GUARD_G0, gl_link::payload::GUARD_G1],
+            verify_scope: vec![b"boot".to_vec()],
+            cmdline: cmdline.as_bytes().to_vec(),
+        },
+        t,
+    ) {
+        Ok(s) => s,
+        Err(e) => return fail(CMD, &format!("SESSION_OPEN: {e}")),
+    };
+    eprintln!(
+        "{} session state={} stage={}",
+        ui::SYM_OK,
+        st.state,
+        st.stage
+    );
+
+    let mut upload = |id: u32, role: u8, data: &[u8]| -> Result<(), link_client::ClientError> {
+        client.upload_file(id, role, data, t)
+    };
+    if let Err(e) = upload(1, gl_link::payload::ROLE_KERNEL, &kernel) {
+        return fail(CMD, &format!("upload kernel: {e}"));
+    }
+    if let Some(d) = &dtb
+        && let Err(e) = upload(2, gl_link::payload::ROLE_DTB, d)
+    {
+        return fail(CMD, &format!("upload dtb: {e}"));
+    }
+    if let Some(i) = &initrd
+        && let Err(e) = upload(3, gl_link::payload::ROLE_INITRD, i)
+    {
+        return fail(CMD, &format!("upload initrd: {e}"));
+    }
+
+    let dur = if secs == 0 {
+        std::time::Duration::from_secs(u64::MAX / 4)
+    } else {
+        std::time::Duration::from_secs(secs)
+    };
+    let mut con = std::io::stdout();
+    let mut log = std::io::stderr();
+    let res = client.pump_events(dur, &mut con, &mut log);
+    // Best-effort close so the device can finalize the session manifest.
+    let _ = client.close_session(gl_link::payload::CLOSE_NORMAL, "host done");
+    match res {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => fail(CMD, &format!("link lost: {e}")),
+    }
 }
