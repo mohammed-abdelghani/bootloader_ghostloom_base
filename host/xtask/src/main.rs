@@ -797,12 +797,15 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let payload = format!("target/{AARCH64_TARGET}/release/payload");
-    // `--link <port>`: serial on TCP for the GL-Link device session (docs/10
-    // §1, docs/11 §1) instead of stdio — attach with `gl console/run --link
-    // tcp:127.0.0.1:<port>`. QEMU stays up for `--link-secs` (default 120).
-    let link_port = arg_value(args, "--link").and_then(|s| s.parse::<u16>().ok());
-    if arg_value(args, "--link").is_some() && link_port.is_none() {
-        eprintln!("xtask qemu: --link needs a TCP port number");
+    // `--link <port|pty>`: serial on TCP (`--link 4444` → attach with
+    // `--link tcp:127.0.0.1:4444`) or a PTY (`--link pty` → QEMU prints the
+    // slave path on stderr; attach with `--link usb:/dev/pts/N` — the USB
+    // gadget simulation, docs/10 §9). QEMU stays up for `--link-secs`.
+    let link_arg = arg_value(args, "--link");
+    let link_port = link_arg.and_then(|s| s.parse::<u16>().ok());
+    let link_pty = link_arg == Some("pty");
+    if link_arg.is_some() && link_port.is_none() && !link_pty {
+        eprintln!("xtask qemu: --link needs a TCP port number or 'pty'");
         return ExitCode::FAILURE;
     }
     // Guest images via QEMU loader devices → the payload runs S5–S7 prep and
@@ -812,8 +815,8 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         .iter()
         .any(|f| arg_value(args, f).is_some());
     let mut qemu = Command::new("qemu-system-aarch64");
-    match link_port {
-        Some(port) => {
+    match (link_port, link_pty) {
+        (Some(port), _) => {
             qemu.args([
                 "-M",
                 "virt",
@@ -831,14 +834,26 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             .arg("-serial")
             .arg(format!("tcp:127.0.0.1:{port},server,nowait"));
         }
-        None => {
+        (None, true) => {
+            // USB-gadget simulation: the serial UART lands on a PTY the host
+            // opens as `usb:/dev/pts/N` (docs/10 §9). stderr stays inherited
+            // so QEMU's "char device redirected to ..." line is visible.
+            qemu.args(qemu_base_args()).arg("-serial").arg("pty");
+        }
+        (None, false) => {
             qemu.args(qemu_base_args());
         }
     }
     qemu.arg("-kernel")
         .arg(&payload)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        // pty mode needs stderr for QEMU's "char device redirected" line;
+        // tcp/stdio modes keep it muted.
+        .stderr(if link_pty {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        });
     if guest_images {
         // Guest image addresses come from the board profile (docs/04 §4) —
         // loading the kernel at the old 0x48000000 collided with QEMU's
@@ -886,17 +901,25 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Some(port) = link_port {
-        // GL-Link mode: serial is on TCP, so the marker capture below sees
-        // nothing — hold QEMU for `--link-secs` while `gl` attaches.
+    if link_port.is_some() || link_pty {
+        // GL-Link mode: serial is on TCP/PTY, so the marker capture below
+        // sees nothing — hold QEMU for `--link-secs` while `gl` attaches.
         let secs = arg_value(args, "--link-secs")
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(120);
-        println!(
-            "xtask qemu: GL-Link serial on tcp://127.0.0.1:{port} — attach with:\n  \
-             gl console --link tcp:127.0.0.1:{port}\n  \
-             gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link tcp:127.0.0.1:{port}"
-        );
+        if let Some(port) = link_port {
+            println!(
+                "xtask qemu: GL-Link serial on tcp://127.0.0.1:{port} — attach with:\n  \
+                 gl console --link tcp:127.0.0.1:{port}\n  \
+                 gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link tcp:127.0.0.1:{port}"
+            );
+        } else {
+            println!(
+                "xtask qemu: GL-Link serial on a PTY (USB gadget simulation) — attach with:\n  \
+                 gl console --link usb:/dev/pts/N\n  \
+                 gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link usb:/dev/pts/N"
+            );
+        }
         std::thread::sleep(Duration::from_secs(secs));
         let _ = child.kill();
         let _ = child.wait();
