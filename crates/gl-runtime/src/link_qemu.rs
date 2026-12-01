@@ -152,6 +152,26 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
             }
         }
     }
+    // Telemetry export (docs/09 §2, docs/11 §5): while the UART is still
+    // ours, stream the Black Box ring as LOG_EVENT frames — this is the
+    // device side of the `.ghost` package (F-093). Records carry their
+    // original timestamps; the host writes them to events.log.
+    if let Some(bb) = crate::blackbox() {
+        let recs = bb.read_all();
+        for r in &recs {
+            // gl-diag levels are Debug=0..Error=3; GL-Link LOG_* are
+            // TRACE=0, DEBUG=1..ERROR=4 — shift by one.
+            let level = (r.level.as_u8() + 1).min(payload::LOG_ERROR);
+            let _ = session.push_log(
+                r.ts_us,
+                r.stage.as_u8(),
+                level,
+                r.text.as_bytes(),
+            );
+        }
+        // Flush the queued LOG_EVENTs before the UART becomes the guest's.
+        let _ = session.poll(&mut uart, console);
+    }
     // S8: ANY session end hands off when the host opened a session — abort,
     // error and transport loss included. Only sha256-verified FILE_END
     // images sit in the slots (RamSink::finished), and guest_handoff refuses

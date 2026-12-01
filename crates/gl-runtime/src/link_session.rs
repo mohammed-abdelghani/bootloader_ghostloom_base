@@ -219,8 +219,15 @@ impl<S: ImageSink> DeviceSession<S> {
     }
 
     fn emit_log(&mut self, stage: u8, level: u8, text: &[u8]) -> R<()> {
+        self.push_log(0, stage, level, text)
+    }
+
+    /// Queue one LOG_EVENT frame (docs/10 §3.1.2). Public so the board link
+    /// runner can stream the Black Box ring after the session ends but
+    /// before the UART becomes the guest's (docs/09 §2, docs/11 §5).
+    pub fn push_log(&mut self, ts_us: u64, stage: u8, level: u8, text: &[u8]) -> R<()> {
         let l = payload::LogEvent {
-            ts_us: 0,
+            ts_us,
             stage,
             level,
             text: text.to_vec(),

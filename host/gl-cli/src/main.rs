@@ -605,6 +605,30 @@ fn read_file(path: &str, cmd: &str) -> Result<Vec<u8>, ExitCode> {
     std::fs::read(path).map_err(|e| fail(cmd, &format!("read {path}: {e}")))
 }
 
+/// Write log lines to stderr and, when `--record` is active, to
+/// `events.log` inside the session package (docs/11 §5).
+struct LogTee<'a> {
+    err: &'a mut dyn std::io::Write,
+    file: Option<std::fs::File>,
+}
+
+impl std::io::Write for LogTee<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.err.write(buf)?;
+        if let Some(f) = &mut self.file {
+            let _ = f.write_all(&buf[..n]);
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.err.flush()?;
+        if let Some(f) = &mut self.file {
+            let _ = f.flush();
+        }
+        Ok(())
+    }
+}
+
 fn parse_session(s: &str) -> Result<[u8; 16], String> {
     if s.len() != 32 {
         return Err("--session must be 32 hex chars".to_string());
@@ -1129,6 +1153,9 @@ fn cmd_run(args: &[String]) -> ExitCode {
     // gl.toml supplies defaults; explicit flags win (docs/11 §1).
     let toml = gltoml::defaults(arg_value(args, "--config"));
     let json = args.iter().any(|a| a == "--json");
+    // `--record DIR`: manifest.yaml + images/ are written after the uploads
+    // verify; events.log captures the device's Black Box LOG_EVENT stream.
+    let record_dir = arg_value(args, "--record").map(str::to_string);
     let board = match args.first() {
         Some(b) if !b.starts_with("--") => b.clone(),
         _ => match toml.get("board") {
@@ -1302,10 +1329,8 @@ fn cmd_run(args: &[String]) -> ExitCode {
         }
     }
 
-    // `--record DIR`: persist a replayable session package (docs/11 §5) —
-    // manifest.yaml + images/<name>. Written after the uploads verify, so a
-    // failed upload never leaves a replayable-looking recording.
-    if let Some(dir) = arg_value(args, "--record") {
+    // `--record DIR` manifest+images are written by write_recording below.
+    if let Some(dir) = &record_dir {
         let manifest =
             session_cmd::manifest_for_run(sid, &board, &exposure_s, &uploaded_names, &cmdline);
         if let Err(e) =
@@ -1322,13 +1347,26 @@ fn cmd_run(args: &[String]) -> ExitCode {
         }
     }
 
+    // Create the package dir up front so events.log can capture the device's
+    // Black Box LOG_EVENT stream (docs/09 §2, docs/11 §5).
+    let evlog = record_dir.as_ref().and_then(|d| {
+        let dir = std::path::Path::new(d);
+        std::fs::create_dir_all(dir).ok()?;
+        std::fs::File::create(dir.join("events.log")).ok()
+    });
+
     let dur = if secs == 0 {
         std::time::Duration::from_secs(u64::MAX / 4)
     } else {
         std::time::Duration::from_secs(secs)
     };
     let mut con = std::io::stdout();
-    let mut log = std::io::stderr();
+    let mut stderr = std::io::stderr();
+    // LOG_EVENT lines go to stderr AND events.log when recording.
+    let mut log = LogTee {
+        err: &mut stderr,
+        file: evlog,
+    };
     // Close right after the uploads: the device hands off to the guest on
     // SESSION_CLOSE (docs/04 §6 S8), so the session's job is done — the UART
     // now carries the kernel's raw console, not GL-Link frames.
@@ -1343,6 +1381,10 @@ fn cmd_run(args: &[String]) -> ExitCode {
     }
     // Drain the device's SESSION_CLOSE reply + any final events first.
     let _ = client.pump_events(std::time::Duration::from_secs(2), &mut con, &mut log);
+    // The device queues its Black Box LOG_EVENT export BEHIND the close
+    // reply — pump_events early-returns on SESSION_CLOSE, so drain once
+    // more or the telemetry never reaches events.log (docs/09 §2).
+    let _ = client.pump_events(std::time::Duration::from_millis(800), &mut con, &mut log);
     // Raw passthrough until --timeout: post-handoff bytes are guest UART.
     // stdin forwards too — the kernel's console=ttyAMA0 reads the same UART.
     let link = std::sync::Arc::new(std::sync::Mutex::new(client.into_link()));
