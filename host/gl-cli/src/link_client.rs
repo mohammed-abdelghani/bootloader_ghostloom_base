@@ -287,6 +287,13 @@ impl LinkClient {
         self.flush()
     }
 
+    /// Consume the client and return the raw transport. Used after
+    /// `SESSION_CLOSE`: the device hands off to the guest (docs/04 §6 S8) and
+    /// the UART carries the kernel's raw console — no longer GL-Link frames.
+    pub fn into_link(self) -> Box<dyn ByteLink> {
+        self.link
+    }
+
     /// Upload `data` as GL-Link file `id`/`role`: `FILE_BEGIN` (with the
     /// SHA-256 digest, docs/10 §3.1.2) → stop-and-wait `FILE_CHUNK`s sized to
     /// the negotiated MTU → `FILE_END`. Any `FILE_NAK` aborts with

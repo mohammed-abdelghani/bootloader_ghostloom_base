@@ -1201,11 +1201,35 @@ fn cmd_run(args: &[String]) -> ExitCode {
     };
     let mut con = std::io::stdout();
     let mut log = std::io::stderr();
-    let res = client.pump_events(dur, &mut con, &mut log);
-    // Best-effort close so the device can finalize the session manifest.
-    let _ = client.close_session(gl_link::payload::CLOSE_NORMAL, "host done");
-    match res {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(e) => fail(CMD, &format!("link lost: {e}")),
+    // Close right after the uploads: the device hands off to the guest on
+    // SESSION_CLOSE (docs/04 §6 S8), so the session's job is done — the UART
+    // now carries the kernel's raw console, not GL-Link frames.
+    if let Err(e) = client.close_session(gl_link::payload::CLOSE_NORMAL, "images staged") {
+        return fail(CMD, &format!("SESSION_CLOSE: {e}"));
     }
+    // Drain the device's SESSION_CLOSE reply + any final events first.
+    let _ = client.pump_events(std::time::Duration::from_secs(2), &mut con, &mut log);
+    // Raw passthrough until --timeout: post-handoff bytes are guest UART.
+    let mut link = client.into_link();
+    let deadline = std::time::Instant::now() + dur;
+    let mut buf = [0u8; 512];
+    loop {
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        match link.recv(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                use std::io::Write as _;
+                if con.write_all(&buf[..n]).is_err() || con.flush().is_err() {
+                    break;
+                }
+            }
+            Err(gl_link::LinkError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(_) => break,
+        }
+    }
+    ExitCode::SUCCESS
 }
