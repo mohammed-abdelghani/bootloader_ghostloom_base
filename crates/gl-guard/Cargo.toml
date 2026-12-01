@@ -10,6 +10,8 @@ description = "GhostLoom guard: Pre/Post Verify (G0) with first-difference repor
 
 [dependencies]
 gl-hal = { path = "../gl-hal" }
+gl-fdt = { path = "../gl-fdt" }
+gl-profile = { path = "../gl-profile", default-features = false }
 
 [lints]
 workspace = true

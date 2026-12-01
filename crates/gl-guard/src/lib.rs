@@ -11,6 +11,8 @@
 #![no_std]
 extern crate alloc;
 
+pub mod dtb;
 pub mod verify;
 
+pub use dtb::{DtbRulesError, apply_dtb_rules};
 pub use verify::{Verifier, VerifyOutcome, VerifyPlan, VerifyRange};
