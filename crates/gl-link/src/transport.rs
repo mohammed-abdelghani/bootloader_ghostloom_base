@@ -100,7 +100,11 @@ impl UartLink {
             let mut buf = [0u8; 256];
             loop {
                 match f.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
+                    // VMIN=0/VTIME=0 (stty above) makes read() poll: Ok(0)
+                    // means "no data yet", NOT eof — keep polling or the
+                    // queue starves and every handshake times out.
+                    Ok(0) => std::thread::sleep(std::time::Duration::from_millis(1)),
+                    Err(_) => break,
                     Ok(n) => {
                         if let Ok(mut q) = sink.lock() {
                             q.extend(&buf[..n]);
@@ -139,13 +143,44 @@ impl ByteLink for UartLink {
     }
 }
 
-/// Parse a `--link` spec (docs/11 §1): `tcp:host:port`, `uart:/dev/ttyX@baud`,
-/// or `usb` (not yet — returns a clear error).
+/// Resolve a `usb` spec to a tty path (docs/10 §9, docs/11 §1):
+/// `usb` → first `/dev/ttyACM*` (CDC-ACM); `usb:/dev/ttyACM0` (or any explicit
+/// path, e.g. `/dev/pts/N`) → that device. A PTY is electrically identical
+/// to a USB-serial cable, which is how the QEMU simulation works
+/// (`-serial pty` + `usb:/dev/pts/N`).
+fn usb_path(spec: &str) -> Result<String, String> {
+    if let Some(path) = spec.strip_prefix("usb:") {
+        if Path::new(path).exists() {
+            return Ok(path.to_string());
+        }
+        return Err(format!("usb device not found: {path}"));
+    }
+    let mut candidates: Vec<String> = std::fs::read_dir("/dev")
+        .map_err(|e| format!("read /dev: {e}"))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("ttyACM"))
+        .collect();
+    candidates.sort();
+    candidates
+        .first()
+        .map(|n| format!("/dev/{n}"))
+        .ok_or_else(|| "usb: no /dev/ttyACM* device found".to_string())
+}
+
+/// Parse a `--link` spec (docs/11 §1): `tcp:host:port`,
+/// `uart:/dev/ttyX@baud`, or `usb[:/dev/ttyACM0|/dev/pts/N]`.
 pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink + Send>, String> {
     if let Some(addr) = spec.strip_prefix("tcp:") {
         return TcpLink::connect(addr)
             .map(|l| Box::new(l) as Box<dyn ByteLink + Send>)
             .map_err(|e| format!("tcp:{addr}: {e}"));
+    }
+    if spec == "usb" || spec.starts_with("usb:") {
+        // CDC-ACM is a fixed-function byte stream — the baud is ignored by
+        // the device class; 115200 is only the termios placeholder.
+        let path = usb_path(spec)?;
+        return UartLink::open(&path, 115200).map(|l| Box::new(l) as Box<dyn ByteLink + Send>);
     }
     if let Some(rest) = spec.strip_prefix("uart:") {
         let (path, baud) = rest
@@ -157,11 +192,8 @@ pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink + Send>, String> {
         }
         return Err(format!("uart device not found: {path}"));
     }
-    if spec == "usb" {
-        return Err("usb link transport lands with the USB phase (docs/11 §1)".to_string());
-    }
     Err(format!(
-        "unknown --link spec: {spec} (want tcp:host:port|uart:/dev/ttyX@baud|usb)"
+        "unknown --link spec: {spec} (want tcp:host:port|uart:/dev/ttyX@baud|usb[:path])"
     ))
 }
 
@@ -206,7 +238,14 @@ mod tests {
     #[test]
     fn open_link_rejects_unknown() {
         assert!(open_link("bogus").is_err());
-        assert!(open_link("usb").is_err());
+        assert!(open_link("usb:/nonexistent").is_err());
         assert!(open_link("uart:/nonexistent@115200").is_err());
+    }
+
+    #[test]
+    fn usb_path_explicit() {
+        // Explicit path must exist; bare `usb` resolves only when a
+        // /dev/ttyACM* device is present (host-dependent, not asserted).
+        assert!(usb_path("usb:/nonexistent").is_err());
     }
 }
