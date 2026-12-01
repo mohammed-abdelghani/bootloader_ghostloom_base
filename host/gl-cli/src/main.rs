@@ -1156,6 +1156,8 @@ fn cmd_run(args: &[String]) -> ExitCode {
     let t = std::time::Duration::from_secs(30);
     let st = match client.open_session(
         &gl_link::payload::SessionOpen {
+            // Host-assigned UUIDv4 (docs/05 §4) — echoed into the guest DTB.
+            session_id: link_client::session_id_entropy(),
             exposure,
             // docs/05 §9 defaults (examples/session-manifest.yaml)
             on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,

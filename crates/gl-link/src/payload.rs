@@ -365,9 +365,12 @@ pub const GUARD_G1: u8 = 1;
 pub const GUARD_G2: u8 = 2;
 pub const GUARD_G3: u8 = 3;
 
-/// `SESSION_OPEN` (host→device): exposure/on_full/guard_levels/verify_scope/cmdline.
+/// `SESSION_OPEN` (host→device): session_id/exposure/on_full/guard_levels/
+/// verify_scope/cmdline. `session_id` is the host-assigned UUIDv4 (docs/05 §4)
+/// — the device echoes it into the `ghostloom,session` DTB node at handoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionOpen {
+    pub session_id: [u8; 16],
     pub exposure: u8,
     pub on_full: u8,
     pub guard_levels: Vec<u8>,
@@ -375,11 +378,11 @@ pub struct SessionOpen {
     pub cmdline: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (SESSION_OPEN payload)
+// spec: 10-link §3.1.2 (SESSION_OPEN payload, protocol v2)
 impl SessionOpen {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(
-            7 + self.cmdline.len()
+            21 + self.cmdline.len()
                 + self.guard_levels.len()
                 + self.verify_scope.iter().map(|s| s.len() + 1).sum::<usize>(),
         );
@@ -388,6 +391,7 @@ impl SessionOpen {
         out.push(0); // reserved
         out.push(self.guard_levels.len() as u8);
         out.push(self.verify_scope.len() as u8);
+        out.extend_from_slice(&self.session_id);
         push_str16(&mut out, &self.cmdline);
         out.extend_from_slice(&self.guard_levels);
         for s in &self.verify_scope {
@@ -403,6 +407,8 @@ impl SessionOpen {
         let _reserved = c.u8()?;
         let guard_count = c.u8()? as usize;
         let verify_count = c.u8()? as usize;
+        let mut session_id = [0u8; 16];
+        session_id.copy_from_slice(c.bytes(16)?);
         let cmdline = c.str16()?.to_vec();
         let guard_levels = c.bytes(guard_count)?.to_vec();
         let mut verify_scope = Vec::with_capacity(verify_count);
@@ -411,6 +417,7 @@ impl SessionOpen {
         }
         c.done()?;
         Ok(Self {
+            session_id,
             exposure,
             on_full,
             guard_levels,
@@ -789,6 +796,7 @@ mod tests {
     #[test]
     fn session_open_roundtrip() {
         let m = SessionOpen {
+            session_id: [0x11; 16],
             exposure: EXP_M1,
             on_full: ONFULL_COMPRESS,
             guard_levels: [GUARD_G1, GUARD_G3].to_vec(),

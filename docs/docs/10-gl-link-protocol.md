@@ -77,13 +77,15 @@
 
 السلاسل: `str16` = `len:u16` + bytes، `str8` = `len:u8` + bytes (الأقصر — لنطاقات `verify_scope`). التنفيذ في `gl-link::payload`.
 
-**`SESSION_OPEN` (م→ج):** `exposure:u8 | on_full:u8 | reserved:u8 | guard_count:u8 | verify_count:u8 | cmdline:str16 | guard_levels[u8]* | verify_scope:str8*`.
+**`SESSION_OPEN` (م→ج):** `exposure:u8 | on_full:u8 | reserved:u8 | guard_count:u8 | verify_count:u8 | session_id[16] | cmdline:str16 | guard_levels[u8]* | verify_scope:str8*`.
+- `session_id`: معرّف الجلسة الذي يولّده المضيف (UUIDv4، docs/05 §4) — يردّده الجهاز في عقدة `ghostloom,session` بالـ DTB عند التسليم. أُضيف في **protocol v2** (ADR-0021 rev).
 - `exposure`: `0=M0, 1=M1, 2=M2`؛ `on_full`: `0=snapshot-abort, 1=enospc, 2=compress, 3=spill-remote`؛ `guard_levels`: `0=G0 … 3=G3` (نفس ترتيب `gl_profile`).
 
 **`SESSION_STATE` (ج→م):** `state:u8 | stage:u8 | ts_ms:u64 | detail:str16`.
 - `state`: `0=INIT,1=ARMED,2=RUNNING,3=CRASHED,4=EXITED,5=FULL,6=VERIFY,7=CLEAN,8=TAMPERED,9=ABORT`؛ `stage`: `0=none, 1..7=S1..S7`.
 
 **`SESSION_CLOSE` (كلاهما):** `reason:u8 | text:str16`؛ `reason`: `0=normal,1=abort,2=error,3=timeout`.
+- على الجهاز (docs/04 §6): نهاية الجلسة بأي سبب — بما فيه سقوط الرابط — تؤدي إلى محاولة التسليم S8 **إذا** وُجدت صورة kernel مكتملة ومتحقق منها (sha256) في `image_addrs.kernel`؛ صورة جزئية أو غائبة ⇒ ركن آمن. المقاطع غير المكتملة تُمحى عند `FILE_BEGIN` فلا يمكن أن تبدو صالحة.
 
 **`FILE_BEGIN` (م→ج):** `id:u32 | role:u8 | size:u64 | sha256[32]`؛ `role`: `0=kernel,1=dtb,2=initrd,3=profile,4=overlay,5=bundle`.
 **`FILE_CHUNK` (م→ج):** `id:u32 | offset:u64 | data` (الباقي حتى نهاية الحمولة).
@@ -115,6 +117,9 @@
 ## 7. الإصدارات والتوافق
 
 يرسل المضيف `ver` الأقصى ويختار الجهاز الأدنى المشترك في `HELLO_ACK`. الرسائل المجهولة على القنوات غير الأساسية تُهمل؛ على control يُرد بـ `ERROR(ENOTSUP)`.
+
+- **v1:** الحمولات كما في ADR-0021 الأولى.
+- **v2:** `SESSION_OPEN` يحمل `session_id[16]` (ADR-0021 rev) — تغيير غير متوافق، version bump إلى 2.
 
 ## 8. أكواد الأخطاء المقترحة
 

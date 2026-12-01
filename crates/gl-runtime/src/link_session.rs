@@ -520,6 +520,7 @@ mod tests {
             &mut host_seq,
             MsgType::SessionOpen,
             SessionOpen {
+                session_id: [0x22; 16],
                 exposure: payload::EXP_M1,
                 on_full: payload::ONFULL_ENOSPC,
                 guard_levels: vec![payload::GUARD_G1],

@@ -58,6 +58,34 @@ impl core::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
+/// 16 bytes of host entropy for the session id (UUIDv4 via
+/// `gl_core::SessionId::from_entropy` semantics — version/variant bits are
+/// set by the caller path that needs a `SessionId`; the wire carries raw
+/// bytes). `/dev/urandom` first, time+pid hash as fallback.
+pub fn session_id_entropy() -> [u8; 16] {
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let mut b = [0u8; 16];
+        if f.read_exact(&mut b).is_ok() {
+            return b;
+        }
+    }
+    let mut h = gl_core::Sha256::new();
+    h.update(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .to_le_bytes()
+            .as_slice(),
+    );
+    h.update(std::process::id().to_le_bytes().as_slice());
+    let d = h.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&d[..16]);
+    gl_core::SessionId::from_entropy(b).to_bytes()
+}
+
 type R<T> = Result<T, ClientError>;
 
 fn now_ms() -> u64 {
@@ -581,6 +609,7 @@ mod tests {
         let st = client
             .open_session(
                 &SessionOpen {
+                    session_id: [0x33; 16],
                     exposure: payload::EXP_M1,
                     on_full: payload::ONFULL_ENOSPC,
                     guard_levels: vec![payload::GUARD_G1],

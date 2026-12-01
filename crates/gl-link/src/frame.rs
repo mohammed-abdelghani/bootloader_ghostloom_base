@@ -6,7 +6,8 @@ use crate::crc32c::crc32c;
 use alloc::vec::Vec;
 
 /// Protocol version carried in every frame `ver` field.
-pub const PROTOCOL_VERSION: u8 = 1;
+/// v2 (ADR-0021 rev): `SESSION_OPEN` carries the host-assigned `session_id`.
+pub const PROTOCOL_VERSION: u8 = 2;
 
 /// Default payload MTU before negotiation (docs/10 §1).
 pub const MTU_DEFAULT: usize = 1024;
