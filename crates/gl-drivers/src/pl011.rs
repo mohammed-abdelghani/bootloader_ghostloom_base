@@ -8,12 +8,16 @@
 
 use crate::allowlist::Allowlist;
 use crate::mmio::{read_u32, write_u32};
-use gl_hal::Console;
+use gl_hal::{ByteLink, Console, LinkError};
 
 const DR: u64 = 0x00; // data register
 const FR: u64 = 0x18; // flag register
 const FR_TXFF: u32 = 1 << 5; // transmit FIFO full
 const FR_RXFE: u32 = 1 << 4; // receive FIFO empty
+
+/// Advisory GL-Link payload MTU default (docs/10 §1). The UART itself is a
+/// byte stream; this only reports the protocol default to the link layer.
+const LINK_MTU: usize = 1024;
 
 /// PL011 console over an allowlisted MMIO range.
 pub struct Pl011Uart {
@@ -66,5 +70,47 @@ impl Console for Pl011Uart {
             n += 1;
         }
         n
+    }
+}
+
+// spec: 08-hal §2 (ByteLink) + 10-link §1 (GL-Link runs over any byte stream)
+impl ByteLink for Pl011Uart {
+    /// Write while the TX FIFO has room; returns the accepted byte count
+    /// (0 when the FIFO is full — the caller retries, INV-11 bounded waits).
+    fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError> {
+        let mut n = 0usize;
+        for &b in bytes {
+            let full = unsafe { read_u32(self.fr(), &self.allow) } & FR_TXFF != 0;
+            if full {
+                break;
+            }
+            unsafe { write_u32(self.dr(), b as u32, &self.allow) };
+            n += 1;
+        }
+        Ok(n)
+    }
+
+    /// Drain the RX FIFO; `WouldBlock` when nothing is available (docs/10 §4
+    /// polling model — the link layer resynchronizes on the next `0x00`).
+    fn recv(&mut self, buf: &mut [u8]) -> Result<usize, LinkError> {
+        let mut n = 0usize;
+        while n < buf.len() {
+            let empty = unsafe { read_u32(self.fr(), &self.allow) } & FR_RXFE != 0;
+            if empty {
+                break;
+            }
+            let c = unsafe { read_u32(self.dr(), &self.allow) };
+            buf[n] = (c & 0xFF) as u8;
+            n += 1;
+        }
+        if n == 0 {
+            Err(LinkError::WouldBlock)
+        } else {
+            Ok(n)
+        }
+    }
+
+    fn mtu(&self) -> usize {
+        LINK_MTU
     }
 }
