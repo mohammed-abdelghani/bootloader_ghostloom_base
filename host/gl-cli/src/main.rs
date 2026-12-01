@@ -14,6 +14,7 @@ use std::process::ExitCode;
 
 mod chaos_cmd;
 mod explain;
+mod gltoml;
 mod link_client;
 mod new_board;
 mod session_cmd;
@@ -877,36 +878,41 @@ fn cmd_session(args: &[String]) -> ExitCode {
         i += 1;
     }
     let flag_dir = arg_value(args, "--session-dir");
+    let json = args.iter().any(|a| a == "--json");
     match pos.first().copied() {
         Some("ls") => {
             let dir = pos.get(1).copied().or(flag_dir).unwrap_or("sessions");
-            cmd_session_ls(dir)
+            cmd_session_ls(dir, json)
         }
         Some("show") => match pos.get(1) {
-            Some(t) => cmd_session_show(t),
+            Some(t) => cmd_session_show(t, json),
             None => fail(CMD, "show needs a session dir or manifest.yaml"),
         },
         Some("export") => match (pos.get(1), pos.get(2)) {
             (Some(s), Some(d)) => cmd_session_export(s, d),
             _ => fail(CMD, "export needs <src> <dst>"),
         },
-        Some("replay") => fail(
-            CMD,
-            "replay needs the GL-Link device session — not implemented yet",
-        ),
+        Some("replay") => match pos.get(1) {
+            Some(dir) => cmd_session_replay(dir, args),
+            None => fail(CMD, "replay needs a recorded session dir"),
+        },
         _ => fail(
             CMD,
-            "usage: gl session ls|show|export [dir] (replay pending GL-Link)",
+            "usage: gl session ls|show|export|replay [dir] [--link SPEC]",
         ),
     }
 }
 
-fn cmd_session_ls(dir: &str) -> ExitCode {
+fn cmd_session_ls(dir: &str, json: bool) -> ExitCode {
     const CMD: &str = "session";
     let rows = match session_cmd::list_sessions(std::path::Path::new(dir)) {
         Ok(r) => r,
         Err(e) => return fail(CMD, &e),
     };
+    if json {
+        println!("{}", session_cmd::rows_json(&rows));
+        return ExitCode::SUCCESS;
+    }
     let p = Palette::stdout();
     let mut out = String::new();
     out.push_str(&ui::rule(&p, &format!("session ls · {dir}")));
@@ -947,7 +953,7 @@ fn cmd_session_ls(dir: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_session_show(target: &str) -> ExitCode {
+fn cmd_session_show(target: &str, json: bool) -> ExitCode {
     const CMD: &str = "session";
     let dir = session_cmd::session_dir(target);
     let info = match session_cmd::load_manifest(&session_cmd::manifest_in(&dir)) {
@@ -959,6 +965,10 @@ fn cmd_session_show(target: &str) -> ExitCode {
             );
         }
     };
+    if json {
+        println!("{}", session_cmd::info_json(&info));
+        return ExitCode::SUCCESS;
+    }
     let p = Palette::stdout();
     let mut out = String::new();
     out.push_str(&ui::rule(&p, &format!("session show · {}", dir.display())));
@@ -1044,24 +1054,56 @@ fn cmd_session_export(src: &str, dst: &str) -> ExitCode {
     }
 }
 
-/// `gl console --link <spec> [--timeout SECS]` — handshake then stream
-/// CONSOLE_DATA/LOG_EVENT/SESSION_* until timeout or remote close
-/// (docs/11 §1). Default timeout 30 s; `--timeout 0` waits forever.
-fn cmd_console(args: &[String]) -> ExitCode {
-    const CMD: &str = "console";
+/// `gl session replay <dir> --link <spec> [--timeout SECS]` — re-run a
+/// recorded session (`gl run --record DIR`) on a device: handshake,
+/// SESSION_OPEN with the manifest's cmdline/exposure/guards, upload the
+/// recorded images, SESSION_CLOSE (docs/11 §5).
+fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
+    const CMD: &str = "session";
     let Some(link) = arg_value(args, "--link") else {
         return fail(
             CMD,
-            "console needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb>",
+            "replay needs --link <tcp:host:port|uart:...|usb[:path]>",
         );
     };
     let secs = arg_value(args, "--timeout")
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(30);
+    let d = session_cmd::session_dir(dir);
+    match session_cmd::replay_session(&d, link, secs) {
+        Ok(msg) => {
+            let p = Palette::stdout();
+            println!("{}", p.ok_bold(&format!("{SYM_OK} {msg}")));
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(CMD, &e),
+    }
+}
+
+/// `gl console --link <spec> [--timeout SECS]` — handshake then stream
+/// CONSOLE_DATA/LOG_EVENT/SESSION_* until timeout or remote close
+/// (docs/11 §1). Default timeout 30 s; `--timeout 0` waits forever.
+fn cmd_console(args: &[String]) -> ExitCode {
+    const CMD: &str = "console";
+    // gl.toml supplies defaults; explicit flags win (docs/11 §1).
+    let toml = gltoml::defaults(arg_value(args, "--config"));
+    let link = arg_value(args, "--link")
+        .map(str::to_string)
+        .or_else(|| toml.get("link").cloned());
+    let Some(link) = link else {
+        return fail(
+            CMD,
+            "console needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb[:path]>",
+        );
+    };
+    let secs = arg_value(args, "--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| toml.get("timeout").and_then(|s| s.parse().ok()))
+        .unwrap_or(30);
     let caps =
         gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
     let mut client =
-        match link_client::LinkClient::connect(link, caps, std::time::Duration::from_secs(10)) {
+        match link_client::LinkClient::connect(&link, caps, std::time::Duration::from_secs(10)) {
             Ok(c) => c,
             Err(e) => return fail(CMD, &format!("{link}: {e}")),
         };
@@ -1084,21 +1126,40 @@ fn cmd_console(args: &[String]) -> ExitCode {
 /// console/log until SESSION_CLOSE or timeout (docs/11 §1, docs/10 §3.1).
 fn cmd_run(args: &[String]) -> ExitCode {
     const CMD: &str = "run";
+    // gl.toml supplies defaults; explicit flags win (docs/11 §1).
+    let toml = gltoml::defaults(arg_value(args, "--config"));
+    let json = args.iter().any(|a| a == "--json");
     let board = match args.first() {
-        Some(b) if !b.starts_with("--") => b.as_str(),
-        _ => return fail(CMD, "run needs a board name: gl run <board> ..."),
+        Some(b) if !b.starts_with("--") => b.clone(),
+        _ => match toml.get("board") {
+            Some(b) => b.clone(),
+            None => return fail(CMD, "run needs a board name: gl run <board> ..."),
+        },
     };
-    let Some(link) = arg_value(args, "--link") else {
+    let link = arg_value(args, "--link")
+        .map(str::to_string)
+        .or_else(|| toml.get("link").cloned());
+    let Some(link) = link else {
         return fail(
             CMD,
-            "run needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb>",
+            "run needs --link <tcp:host:port|uart:/dev/ttyX@baud|usb[:path]>",
         );
     };
-    let Some(kernel_path) = arg_value(args, "--kernel") else {
+    let kernel_path = arg_value(args, "--kernel")
+        .map(str::to_string)
+        .or_else(|| toml.get("kernel").cloned());
+    let Some(kernel_path) = kernel_path else {
         return fail(CMD, "run needs --kernel <Image>");
     };
-    let cmdline = arg_value(args, "--cmdline").unwrap_or("");
-    let exposure = match arg_value(args, "--exposure").unwrap_or("m0") {
+    let cmdline = arg_value(args, "--cmdline")
+        .map(str::to_string)
+        .or_else(|| toml.get("cmdline").cloned())
+        .unwrap_or_default();
+    let exposure_s = arg_value(args, "--exposure")
+        .map(str::to_string)
+        .or_else(|| toml.get("exposure").cloned())
+        .unwrap_or_else(|| "m0".to_string());
+    let exposure = match exposure_s.to_ascii_lowercase().as_str() {
         "m0" => gl_link::payload::EXP_M0,
         "m1" => gl_link::payload::EXP_M1,
         "m2" => gl_link::payload::EXP_M2,
@@ -1106,38 +1167,49 @@ fn cmd_run(args: &[String]) -> ExitCode {
     };
     let secs = arg_value(args, "--timeout")
         .and_then(|s| s.parse::<u64>().ok())
+        .or_else(|| toml.get("timeout").and_then(|s| s.parse().ok()))
         .unwrap_or(120);
 
-    let kernel = match read_file(kernel_path, CMD) {
+    let kernel = match read_file(&kernel_path, CMD) {
         Ok(b) => b,
         Err(c) => return c,
     };
-    let dtb = match arg_value(args, "--dtb") {
-        Some(p) => match read_file(p, CMD) {
-            Ok(b) => Some(b),
-            Err(c) => return c,
-        },
-        None => None,
+    let opt_file = |flag: &str, key: &str| -> Result<Option<Vec<u8>>, ExitCode> {
+        match arg_value(args, flag)
+            .map(str::to_string)
+            .or_else(|| toml.get(key).cloned())
+        {
+            Some(p) => read_file(&p, CMD).map(Some),
+            None => Ok(None),
+        }
     };
-    let initrd = match arg_value(args, "--initrd") {
-        Some(p) => match read_file(p, CMD) {
-            Ok(b) => Some(b),
-            Err(c) => return c,
-        },
-        None => None,
+    let dtb = match opt_file("--dtb", "dtb") {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+    let initrd = match opt_file("--initrd", "initrd") {
+        Ok(b) => b,
+        Err(c) => return c,
     };
 
     let caps =
         gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
     let mut client =
-        match link_client::LinkClient::connect(link, caps, std::time::Duration::from_secs(10)) {
+        match link_client::LinkClient::connect(&link, caps, std::time::Duration::from_secs(10)) {
             Ok(c) => c,
             Err(e) => return fail(CMD, &format!("{link}: {e}")),
         };
-    eprintln!(
-        "link up: mtu={} window={} device={:02x?}",
-        client.link_param.mtu, client.link_param.window, client.hello_ack.device_id
-    );
+    if json {
+        eprintln!(
+            "{{\"event\":\"link_up\",\"mtu\":{},\"window\":{},\"device\":\"{:02x?}\"}}",
+            client.link_param.mtu, client.link_param.window, client.hello_ack.device_id
+        );
+    } else {
+        eprintln!(
+            "link up: mtu={} window={} device={:02x?}",
+            client.link_param.mtu, client.link_param.window, client.hello_ack.device_id
+        );
+    }
 
     let p = Palette::stdout();
     let mut out = String::new();
@@ -1150,14 +1222,17 @@ fn cmd_run(args: &[String]) -> ExitCode {
     if let Some(i) = &initrd {
         out.push_str(&ui::kv(&p, "initrd", &format!("{} B", i.len())));
     }
-    out.push_str(&ui::kv(&p, "cmdline", cmdline));
+    out.push_str(&ui::kv(&p, "cmdline", &cmdline));
     println!("{out}");
 
     let t = std::time::Duration::from_secs(30);
+    // UUIDv4 with version/variant bits — the same bytes go on the wire
+    // (SESSION_OPEN.session_id → ghostloom,session DTB node) and into any
+    // --record manifest, so wire id == recorded id.
+    let sid = gl_core::SessionId::from_entropy(link_client::session_id_entropy()).to_bytes();
     let st = match client.open_session(
         &gl_link::payload::SessionOpen {
-            // Host-assigned UUIDv4 (docs/05 §4) — echoed into the guest DTB.
-            session_id: link_client::session_id_entropy(),
+            session_id: sid,
             exposure,
             // docs/05 §9 defaults (examples/session-manifest.yaml)
             on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
@@ -1170,28 +1245,81 @@ fn cmd_run(args: &[String]) -> ExitCode {
         Ok(s) => s,
         Err(e) => return fail(CMD, &format!("SESSION_OPEN: {e}")),
     };
-    eprintln!(
-        "{} session state={} stage={}",
-        ui::SYM_OK,
-        st.state,
-        st.stage
-    );
+    if json {
+        eprintln!(
+            "{{\"event\":\"session_open\",\"state\":{},\"stage\":{}}}",
+            st.state, st.stage
+        );
+    } else {
+        eprintln!(
+            "{} session state={} stage={}",
+            ui::SYM_OK,
+            st.state,
+            st.stage
+        );
+    }
 
     let mut upload = |id: u32, role: u8, data: &[u8]| -> Result<(), link_client::ClientError> {
         client.upload_file(id, role, data, t)
     };
+    let mut uploaded_names: Vec<(&str, &[u8])> = Vec::new();
     if let Err(e) = upload(1, gl_link::payload::ROLE_KERNEL, &kernel) {
         return fail(CMD, &format!("upload kernel: {e}"));
+    }
+    uploaded_names.push(("kernel", kernel.as_slice()));
+    if json {
+        eprintln!(
+            "{{\"event\":\"upload\",\"name\":\"kernel\",\"bytes\":{}}}",
+            kernel.len()
+        );
     }
     if let Some(d) = &dtb
         && let Err(e) = upload(2, gl_link::payload::ROLE_DTB, d)
     {
         return fail(CMD, &format!("upload dtb: {e}"));
     }
+    if let Some(d) = &dtb {
+        uploaded_names.push(("dtb", d.as_slice()));
+        if json {
+            eprintln!(
+                "{{\"event\":\"upload\",\"name\":\"dtb\",\"bytes\":{}}}",
+                d.len()
+            );
+        }
+    }
     if let Some(i) = &initrd
         && let Err(e) = upload(3, gl_link::payload::ROLE_INITRD, i)
     {
         return fail(CMD, &format!("upload initrd: {e}"));
+    }
+    if let Some(i) = &initrd {
+        uploaded_names.push(("initrd", i.as_slice()));
+        if json {
+            eprintln!(
+                "{{\"event\":\"upload\",\"name\":\"initrd\",\"bytes\":{}}}",
+                i.len()
+            );
+        }
+    }
+
+    // `--record DIR`: persist a replayable session package (docs/11 §5) —
+    // manifest.yaml + images/<name>. Written after the uploads verify, so a
+    // failed upload never leaves a replayable-looking recording.
+    if let Some(dir) = arg_value(args, "--record") {
+        let manifest =
+            session_cmd::manifest_for_run(sid, &board, &exposure_s, &uploaded_names, &cmdline);
+        if let Err(e) =
+            session_cmd::write_recording(std::path::Path::new(dir), &manifest, &uploaded_names)
+        {
+            eprintln!("{} record {dir}: {e}", ui::SYM_WARN);
+        } else if json {
+            eprintln!(
+                "{{\"event\":\"record\",\"dir\":\"{}\"}}",
+                session_cmd::json_escape(dir)
+            );
+        } else {
+            eprintln!("{} recorded session → {dir}", ui::SYM_OK);
+        }
     }
 
     let dur = if secs == 0 {
@@ -1206,6 +1334,12 @@ fn cmd_run(args: &[String]) -> ExitCode {
     // now carries the kernel's raw console, not GL-Link frames.
     if let Err(e) = client.close_session(gl_link::payload::CLOSE_NORMAL, "images staged") {
         return fail(CMD, &format!("SESSION_CLOSE: {e}"));
+    }
+    if json {
+        eprintln!(
+            "{{\"event\":\"session_close\",\"reason\":{}}}",
+            gl_link::payload::CLOSE_NORMAL
+        );
     }
     // Drain the device's SESSION_CLOSE reply + any final events first.
     let _ = client.pump_events(std::time::Duration::from_secs(2), &mut con, &mut log);

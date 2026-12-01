@@ -232,6 +232,269 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<usize, String> {
     Ok(count)
 }
 
+// ---------------------------------------------------------------------------
+// Session recording + replay (docs/11 §5 `.ghost` subset, host-side).
+//
+// A recording is a directory with `manifest.yaml` + `images/<name>` — the
+// replayable content of a `gl run` session. Device-side Black Box / Timeline
+// capture is Phase-2 firmware work; until then the recording holds exactly
+// what the host uploaded, which is what replay needs.
+// ---------------------------------------------------------------------------
+
+/// Write a replayable recording into `dir`: `manifest.yaml` plus each image
+/// under `images/<name>`. `manifest_yaml` is produced by the caller via
+/// `gl_core::SessionManifest::to_yaml`.
+pub fn write_recording(
+    dir: &Path,
+    manifest_yaml: &str,
+    images: &[(&str, &[u8])],
+) -> Result<(), String> {
+    let img_dir = dir.join("images");
+    std::fs::create_dir_all(&img_dir).map_err(|e| format!("create {}: {e}", img_dir.display()))?;
+    for (name, data) in images {
+        let p = img_dir.join(name);
+        std::fs::write(&p, data).map_err(|e| format!("write {}: {e}", p.display()))?;
+    }
+    let mpath = manifest_in(dir);
+    std::fs::write(&mpath, manifest_yaml).map_err(|e| format!("write {}: {e}", mpath.display()))?;
+    Ok(())
+}
+
+/// Build the `manifest.yaml` text for a just-run session.
+pub fn manifest_for_run(
+    session_id: [u8; 16],
+    board: &str,
+    exposure: &str,
+    images: &[(&str, &[u8])],
+    cmdline: &str,
+) -> String {
+    use std::collections::BTreeMap;
+    let sid = gl_core::SessionId::from_entropy(session_id);
+    let exp = match exposure.to_ascii_lowercase().as_str() {
+        "m1" => gl_profile::Exposure::M1,
+        "m2" => gl_profile::Exposure::M2,
+        _ => gl_profile::Exposure::M0,
+    };
+    let mut m = gl_core::SessionManifest::new(sid, exp);
+    m.created = std::process::Command::new("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    m.board = board.to_string();
+    m.guard_levels = vec![gl_profile::GuardLevel::G0, gl_profile::GuardLevel::G1];
+    m.cmdline = cmdline.to_string();
+    let mut digests = BTreeMap::new();
+    for (name, data) in images {
+        digests.insert(
+            (*name).to_string(),
+            gl_core::manifest::ImageDigest {
+                sha256: gl_core::sha256_hex(data),
+                size: data.len() as u64,
+            },
+        );
+    }
+    m.images = digests;
+    m.to_yaml()
+}
+
+/// Role for a recorded image name (`kernel`/`dtb`/`initrd`).
+fn role_of(name: &str) -> Option<u8> {
+    match name {
+        "kernel" => Some(gl_link::payload::ROLE_KERNEL),
+        "dtb" => Some(gl_link::payload::ROLE_DTB),
+        "initrd" => Some(gl_link::payload::ROLE_INITRD),
+        _ => None,
+    }
+}
+
+/// Replay a recorded session onto a device: handshake → SESSION_OPEN →
+/// upload the recorded images → SESSION_CLOSE. Returns a summary line.
+pub fn replay_session(dir: &Path, link: &str, timeout_secs: u64) -> Result<String, String> {
+    let info = load_manifest(&manifest_in(dir))?;
+    let t = std::time::Duration::from_secs(30);
+    let caps =
+        gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
+    let mut client = crate::link_client::LinkClient::connect(link, caps, t)
+        .map_err(|e| format!("{link}: {e}"))?;
+
+    let exposure = match info.exposure.to_ascii_lowercase().as_str() {
+        "m1" => gl_link::payload::EXP_M1,
+        "m2" => gl_link::payload::EXP_M2,
+        _ => gl_link::payload::EXP_M0,
+    };
+    let guards: Vec<u8> = info
+        .guard_levels
+        .iter()
+        .filter_map(|g| match g.to_ascii_uppercase().as_str() {
+            "G0" => Some(gl_link::payload::GUARD_G0),
+            "G1" => Some(gl_link::payload::GUARD_G1),
+            "G2" => Some(gl_link::payload::GUARD_G2),
+            "G3" => Some(gl_link::payload::GUARD_G3),
+            _ => None,
+        })
+        .collect();
+    let guards = if guards.is_empty() {
+        vec![gl_link::payload::GUARD_G0, gl_link::payload::GUARD_G1]
+    } else {
+        guards
+    };
+    client
+        .open_session(
+            &gl_link::payload::SessionOpen {
+                // A replay is a NEW session — fresh UUIDv4, not the recorded
+                // one (docs/05 §4: ids are unique per session).
+                session_id: crate::link_client::session_id_entropy(),
+                exposure,
+                on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
+                guard_levels: guards,
+                verify_scope: vec![b"boot".to_vec()],
+                cmdline: info.cmdline.clone().into_bytes(),
+            },
+            t,
+        )
+        .map_err(|e| format!("SESSION_OPEN: {e}"))?;
+
+    // Upload in canonical role order; only names the manifest recorded.
+    let mut uploaded = 0usize;
+    for name in ["kernel", "dtb", "initrd"] {
+        let Some(role) = role_of(name) else { continue };
+        let path = dir.join("images").join(name);
+        if !path.exists() {
+            continue;
+        }
+        let data = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        client
+            .upload_file(uploaded as u32 + 1, role, &data, t)
+            .map_err(|e| format!("upload {name}: {e}"))?;
+        uploaded += 1;
+    }
+    client
+        .close_session(gl_link::payload::CLOSE_NORMAL, "replay")
+        .map_err(|e| format!("SESSION_CLOSE: {e}"))?;
+    let _ = timeout_secs; // replay is upload-only; console streaming is `gl run`'s job
+    Ok(format!(
+        "replayed {} image(s) from {}",
+        uploaded,
+        dir.display()
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// `--json` output (docs/11 §1): machine-readable forms of ls/show.
+// ---------------------------------------------------------------------------
+
+pub fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// JSON array of session rows for `gl session ls --json`.
+pub fn rows_json(rows: &[SessionRow]) -> String {
+    let items: Vec<String> = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "{{\"name\":\"{}\",\"session_id\":\"{}\",\"board\":\"{}\",\
+                 \"exposure\":\"{}\",\"outcome\":\"{}\",\"created\":\"{}\",\"error\":{}}}",
+                json_escape(&r.name),
+                json_escape(&r.session_id),
+                json_escape(&r.board),
+                json_escape(&r.exposure),
+                json_escape(&r.outcome),
+                json_escape(&r.created),
+                match &r.error {
+                    Some(e) => format!("\"{}\"", json_escape(e)),
+                    None => "null".to_string(),
+                }
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+/// JSON object for `gl session show --json`.
+pub fn info_json(info: &ManifestInfo) -> String {
+    let images: Vec<String> = info
+        .images
+        .iter()
+        .map(|(n, s, h)| {
+            format!(
+                "{{\"name\":\"{}\",\"size\":{},\"sha256\":\"{}\"}}",
+                json_escape(n),
+                s,
+                json_escape(h)
+            )
+        })
+        .collect();
+    let pv: Vec<String> = info
+        .pre_verify
+        .iter()
+        .map(|(p, c)| {
+            format!(
+                "{{\"partition\":\"{}\",\"crc32c\":\"{}\"}}",
+                json_escape(p),
+                json_escape(c)
+            )
+        })
+        .collect();
+    let tl: Vec<String> = info
+        .timeline
+        .iter()
+        .map(|(k, v)| format!("{{\"event\":\"{}\",\"ms\":{}}}", json_escape(k), v))
+        .collect();
+    let post = match &info.post_verify {
+        Some((r, d)) => format!(
+            "{{\"result\":\"{}\",\"details\":[{}]}}",
+            json_escape(r),
+            d.iter()
+                .map(|x| format!("\"{}\"", json_escape(x)))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        None => "null".to_string(),
+    };
+    format!(
+        "{{\"session_id\":\"{}\",\"created\":\"{}\",\"board\":\"{}\",\
+         \"profile_hash\":\"{}\",\"ghostloom_version\":\"{}\",\"guard_levels\":[{}],\
+         \"exposure\":\"{}\",\"images\":[{}],\"cmdline\":\"{}\",\"pre_verify\":[{}],\
+         \"post_verify\":{},\"outcome\":{},\"timeline_ms\":[{}]}}",
+        json_escape(&info.session_id),
+        json_escape(&info.created),
+        json_escape(&info.board),
+        json_escape(&info.profile_hash),
+        json_escape(&info.ghostloom_version),
+        info.guard_levels
+            .iter()
+            .map(|g| format!("\"{}\"", json_escape(g)))
+            .collect::<Vec<_>>()
+            .join(","),
+        json_escape(&info.exposure),
+        images.join(","),
+        json_escape(&info.cmdline),
+        pv.join(","),
+        post,
+        match &info.outcome {
+            Some(o) => format!("\"{}\"", json_escape(o)),
+            None => "null".to_string(),
+        },
+        tl.join(",")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
