@@ -52,3 +52,35 @@ impl HandoffPlan {
         self.enter_el.as_str()
     }
 }
+
+/// Jump to the guest kernel (docs/04 §4.4): x0 = DTB, x1–x3 = 0, interrupts
+/// masked, then `br` to the Image entry. Never returns.
+///
+/// Preconditions (caller's job): images placed per docs/04 §4.1–4.3, MMU
+/// off, caches coherent to PoC. On QEMU the payload path keeps MMU/D-cache/
+/// I-cache off from entry (profile `entry.mmu_on_entry: disabled`), so the
+/// staged bytes are already visible — no `dc cvac` sweep is needed there.
+#[cfg(target_arch = "aarch64")]
+pub fn jump_to_kernel(entry: u64, dtb: u64) -> ! {
+    // SAFETY: single core, pre-handoff (AP-7); the branch target and DTB
+    // pointer are board/profile-placed RAM validated by gl_loader::preflight
+    // + check_dtb. Register contract per docs/04 §4.4.
+    unsafe {
+        core::arch::asm!(
+            "msr daifset, #0xf",
+            "mov x1, #0",
+            "mov x2, #0",
+            "mov x3, #0",
+            "br {entry}",
+            entry = in(reg) entry,
+            in("x0") dtb,
+            options(noreturn),
+        )
+    }
+}
+
+/// Host-check fallback: spin forever (never runs — host builds only link it).
+#[cfg(not(target_arch = "aarch64"))]
+pub fn jump_to_kernel(_entry: u64, _dtb: u64) -> ! {
+    safe_halt()
+}

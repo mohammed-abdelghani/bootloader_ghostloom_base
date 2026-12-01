@@ -36,13 +36,23 @@ fn slot(role: u8) -> Option<(u64, u64)> {
 
 /// Image sink writing straight into guest RAM at `image_addrs`.
 pub struct RamSink {
-    /// role → (base, bytes_received) for open files.
-    open: Vec<(u32, u8, u64, u64)>,
+    /// (id, role, base, bytes_received, expected_size) for open files.
+    open: Vec<(u32, u8, u64, u64, u64)>,
+    /// (role, base, size) for files whose FILE_END verified — the S8 input.
+    done: Vec<(u8, u64, u64)>,
 }
 
 impl RamSink {
     pub fn new() -> Self {
-        Self { open: Vec::new() }
+        Self {
+            open: Vec::new(),
+            done: Vec::new(),
+        }
+    }
+
+    /// Link-staged files that passed sha256, as (role, base, size).
+    pub fn finished(&self) -> &[(u8, u64, u64)] {
+        &self.done
     }
 }
 
@@ -54,15 +64,15 @@ impl ImageSink for RamSink {
         if size > cap {
             return Err((crate::link_session::NAK_TOO_BIG, "image exceeds slot"));
         }
-        self.open.push((id, role, base, 0));
+        self.open.push((id, role, base, 0, size));
         Ok(())
     }
 
     fn write(&mut self, id: u32, offset: u64, data: &[u8]) -> Result<u64, (u8, &'static str)> {
-        let Some(entry) = self.open.iter_mut().find(|(i, _, _, _)| *i == id) else {
+        let Some(entry) = self.open.iter_mut().find(|(i, _, _, _, _)| *i == id) else {
             return Err((crate::link_session::NAK_BAD_OFFSET, "unknown file id"));
         };
-        let (_, _, base, received) = entry;
+        let (_, _, base, received, _) = entry;
         if offset != *received {
             return Err((crate::link_session::NAK_BAD_OFFSET, "offset gap"));
         }
@@ -77,8 +87,9 @@ impl ImageSink for RamSink {
     }
 
     fn end(&mut self, id: u32) -> Result<(), (u8, &'static str)> {
-        if let Some(pos) = self.open.iter().position(|(i, _, _, _)| *i == id) {
-            self.open.remove(pos);
+        if let Some(pos) = self.open.iter().position(|(i, _, _, _, _)| *i == id) {
+            let (_, role, base, _, size) = self.open.remove(pos);
+            self.done.push((role, base, size));
             Ok(())
         } else {
             Err((crate::link_session::NAK_BAD_OFFSET, "unknown file id"))
@@ -101,8 +112,10 @@ fn device_info() -> gl_link::handshake::DeviceInfo {
     }
 }
 
-/// Run the GL-Link session until close/error, then return.
-// spec: 10-link §3.1 (device side) + 04-boot §6 (S3 link session)
+/// Run the GL-Link session until close/error, then — on a normal close —
+/// attempt the S8 guest handoff (docs/04 §4). Returns only when no handoff
+/// happened (transport error, abort close, or a refused preflight).
+// spec: 10-link §3.1 (device side) + 04-boot §6 (S3 session → S8 handoff)
 pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     let base = crate::arch::early_console_base();
     if base == 0 {
@@ -110,11 +123,15 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     }
     let allow = gl_drivers::Allowlist::single(gl_drivers::AllowedRange { base, size: 0x1000 });
     let mut uart = gl_drivers::Pl011Uart::inherited(base, allow);
-    let mut session = DeviceSession::new(device_info(), RamSink::new());
+    let info = device_info();
+    let mut session = DeviceSession::new(info, RamSink::new());
     // Poll forever: the session ends on SESSION_CLOSE or a transport error.
     loop {
         if session.is_done() {
-            return;
+            // The SESSION_CLOSE reply was only queued on the Done transition
+            // — one more poll flushes it before the UART becomes the guest's.
+            let _ = session.poll(&mut uart, console);
+            break;
         }
         match session.poll(&mut uart, console) {
             Ok(()) => {}
@@ -126,5 +143,13 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
                 return;
             }
         }
+    }
+    // S8: only a normal close hands off — abort/error closes and dead links
+    // park with the staged images untouched (docs/04 §6, fail-open INV-11).
+    if session.close_reason() == Some(payload::CLOSE_NORMAL)
+        && let Some(open) = session.session.clone()
+    {
+        let finished = session.sink().finished().to_vec();
+        crate::handoff_qemu::guest_handoff(console, &info.device_id, &open, &finished);
     }
 }

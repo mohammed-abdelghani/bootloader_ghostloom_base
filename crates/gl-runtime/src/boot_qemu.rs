@@ -104,25 +104,11 @@ fn print_plan(console: &mut dyn gl_hal::Console, plan: &BootPlan) {
     );
 }
 
-/// Run S5 preflight + S7 DTB prep when guest images are present; otherwise
-/// report and let the caller park (fail-open, INV-11). Returns the plan so
-/// the GL-Link session can stage uploaded images against it.
-// spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready) + 07-profile §4
-pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
-    let kaddr = board_qemu::IMAGE_KERNEL_ADDR;
+pub(crate) fn kernel_at(kaddr: u64) -> Option<(&'static [u8], gl_loader::ImageHeader)> {
     // SAFETY: `kaddr` is a board-declared RAM address inside the first RAM
     // region; the 64-byte Image header is always mapped.
     let header = unsafe { crate::arch::slice_at(kaddr, KERNEL_HEADER_LEN) };
-    let image = match gl_loader::parse_image(header) {
-        Ok(h) => h,
-        Err(_) => {
-            emit(
-                console,
-                format_args!("S5: no guest kernel at image_addrs.kernel — safe halt"),
-            );
-            return None;
-        }
-    };
+    let image = gl_loader::parse_image(header).ok()?;
     let klen = if image.image_size > 0 {
         (image.image_size as usize).min(KERNEL_SPAN_MAX)
     } else {
@@ -133,28 +119,42 @@ pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
     // SAFETY: `kaddr` is inside the first RAM region and `klen` is bounded by
     // KERNEL_SPAN_MAX, far below the 1 GiB region end.
     let kernel = unsafe { crate::arch::slice_at(kaddr, klen) };
+    Some((kernel, image))
+}
 
-    // DTB source: an explicit --dtb loader image wins; otherwise QEMU's
-    // generated DTB at MEASURED_DTB_ADDR is the machine description.
+/// Guest DTB source: an explicit --dtb / link-uploaded image at IMAGE_DTB_ADDR
+/// wins; otherwise QEMU's generated DTB at MEASURED_DTB_ADDR is the machine
+/// description. Returns (address, bytes).
+pub(crate) fn dtb_source() -> Option<(u64, &'static [u8])> {
     let daddr = if has_fdt(board_qemu::IMAGE_DTB_ADDR) {
         board_qemu::IMAGE_DTB_ADDR
     } else if has_fdt(board_qemu::MEASURED_DTB_ADDR) {
         board_qemu::MEASURED_DTB_ADDR
     } else {
-        emit(console, format_args!("S5: no guest DTB — safe halt"));
         return None;
     };
     let dlen = dtb_len(daddr);
     // SAFETY: `daddr` passed `has_fdt`; `dlen` is the FDT totalsize clamped to
     // DTB_MAX, inside the first RAM region.
     let dtb = unsafe { crate::arch::slice_at(daddr, dlen) };
+    Some((daddr, dtb))
+}
 
+/// S5 preflight + S7 DTB prep on already-placed image slices; prints the plan.
+pub(crate) fn prep(
+    console: &mut dyn gl_hal::Console,
+    kernel: &[u8],
+    dtb: &[u8],
+    initrd: &[u8],
+    cmdline: &str,
+    session_id: [u8; 16],
+) -> Option<BootPlan> {
     let inputs = BootInputs {
         kernel,
         dtb,
-        initrd: &[],
-        cmdline: board_qemu::GUEST_CMDLINE,
-        session_id: [0; 16],
+        initrd,
+        cmdline,
+        session_id,
         ghost_region: None,
     };
     match prepare_boot_ram(&memory(), &dtb_rules(), El::El1, &inputs) {
@@ -167,4 +167,30 @@ pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
             None
         }
     }
+}
+
+/// Run S5 preflight + S7 DTB prep when guest images are present; otherwise
+/// report and let the caller park (fail-open, INV-11). Returns the plan so
+/// the GL-Link session can stage uploaded images against it.
+// spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready) + 07-profile §4
+pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
+    let Some((kernel, _image)) = kernel_at(board_qemu::IMAGE_KERNEL_ADDR) else {
+        emit(
+            console,
+            format_args!("S5: no guest kernel at image_addrs.kernel — safe halt"),
+        );
+        return None;
+    };
+    let Some((_daddr, dtb)) = dtb_source() else {
+        emit(console, format_args!("S5: no guest DTB — safe halt"));
+        return None;
+    };
+    prep(
+        console,
+        kernel,
+        dtb,
+        &[],
+        board_qemu::GUEST_CMDLINE,
+        [0; 16],
+    )
 }

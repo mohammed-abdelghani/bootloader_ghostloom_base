@@ -18,6 +18,8 @@ pub mod boot_qemu;
 pub mod bump;
 pub mod handoff;
 #[cfg(feature = "board-qemu")]
+pub mod handoff_qemu;
+#[cfg(feature = "board-qemu")]
 pub mod link_qemu;
 pub mod link_session;
 pub mod mmu;

@@ -66,6 +66,8 @@ pub struct DeviceSession<S: ImageSink> {
     files: Vec<RxFile>,
     /// The accepted SESSION_OPEN (cmdline/exposure/guards for S5–S7).
     pub session: Option<SessionOpen>,
+    /// SESSION_CLOSE reason (docs/10 §3.1.2); `None` until the peer closes.
+    close_reason: Option<u8>,
 }
 
 /// Why `poll` failed (transport/decode only — protocol naks are replies).
@@ -122,11 +124,22 @@ impl<S: ImageSink> DeviceSession<S> {
             sink,
             files: Vec::new(),
             session: None,
+            close_reason: None,
         }
     }
 
     pub fn is_done(&self) -> bool {
         self.phase == Phase::Done
+    }
+
+    /// The SESSION_CLOSE reason once the session ended; `None` while open.
+    pub fn close_reason(&self) -> Option<u8> {
+        self.close_reason
+    }
+
+    /// The image sink (staged files) for post-session handoff prep.
+    pub fn sink(&self) -> &S {
+        &self.sink
     }
 
     /// One poll step: flush queued frames, drive the handshake or the
@@ -248,6 +261,7 @@ impl<S: ImageSink> DeviceSession<S> {
             (Phase::Open, MsgType::ConsoleData) => {}
             (_, MsgType::SessionClose) => {
                 let c = SessionClose::decode(&f.payload)?;
+                self.close_reason = Some(c.reason);
                 let reply = SessionClose {
                     reason: payload::CLOSE_NORMAL,
                     text: c.text.clone(),
