@@ -240,6 +240,27 @@ impl DeviceHandshake {
         self.flush(link)
     }
 
+    /// Restart for a NEW peer `HELLO` whose frame the caller's session
+    /// decoder already consumed — [`Self::poll`] never sees those bytes, so
+    /// the session layer forwards the decoded hello here. Resets the
+    /// negotiation state, queues `HELLO_ACK`, and awaits `LINK_PARAM`.
+    /// Used for `gl console` reconnects before `SESSION_OPEN` (docs/10 §4).
+    pub fn accept_hello(&mut self, hello: &Hello) -> R<()> {
+        let info = self.info;
+        *self = Self::new(info, device_link());
+        let ack = HelloAck {
+            ver: hello.max_ver.min(PROTOCOL_VERSION),
+            device_id: self.info.device_id,
+            profile_hash: self.info.profile_hash,
+            maturity: self.info.maturity,
+            caps: self.info.caps & hello.caps,
+            mtu: self.link.mtu,
+        };
+        self.queue(MsgType::HelloAck, ack.encode())?;
+        self.state = DeviceState::AwaitLinkParam;
+        Ok(())
+    }
+
     fn handle(&mut self, msg: MsgType, payload: &[u8]) -> R<()> {
         match msg {
             MsgType::Hello => {

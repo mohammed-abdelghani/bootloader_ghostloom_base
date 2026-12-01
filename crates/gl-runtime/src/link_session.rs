@@ -15,8 +15,8 @@ use gl_link::frame::{Decoder, Frame, FrameError, MTU_DEFAULT};
 use gl_link::handshake::{DeviceHandshake, DeviceInfo, HandshakeError, device_link};
 use gl_link::msgs::MsgType;
 use gl_link::payload::{
-    self, Counter, FileAck, FileBegin, FileChunk, FileEnd, FileNak, PayloadError, SessionClose,
-    SessionOpen, SessionStateMsg,
+    self, Counter, FileAck, FileBegin, FileChunk, FileEnd, FileNak, Hello, PayloadError,
+    SessionClose, SessionOpen, SessionStateMsg,
 };
 
 /// `FILE_NAK` reason codes (docs/10 §3.1.2 leaves `reason` implementation-
@@ -243,6 +243,18 @@ impl<S: ImageSink> DeviceSession<S> {
             None => return Ok(()),
         };
         match (self.phase, msg) {
+            (Phase::AwaitOpen, MsgType::Hello) => {
+                // Reconnect before SESSION_OPEN (e.g. a dropped `gl
+                // console`): the session decoder ate the frame, so feed the
+                // decoded hello to a fresh handshake and go back to
+                // Handshake (docs/10 §4 resync).
+                let h = Hello::decode(&f.payload)?;
+                self.hs.accept_hello(&h)?;
+                self.phase = Phase::Handshake;
+                self.session = None;
+                self.files.clear();
+                self.close_reason = None;
+            }
             (Phase::AwaitOpen, MsgType::SessionOpen) => {
                 let req = SessionOpen::decode(&f.payload)?;
                 self.session = Some(req);
@@ -642,5 +654,88 @@ mod tests {
         hl.rx.append(&mut dl.tx);
         let frames = take_frames(&mut hl, &mut host_dec);
         assert!(frames.iter().any(|f| f.type_ == MsgType::SessionClose.id()));
+    }
+
+    /// A fresh HELLO before SESSION_OPEN restarts the handshake so a dropped
+    /// `gl console` can reconnect (docs/10 §4 resync).
+    #[test]
+    fn reconnect_before_session_open() {
+        let mut dev = DeviceSession::new(info(), VecSink::default());
+        let hello = payload::Hello {
+            max_ver: gl_link::PROTOCOL_VERSION,
+            caps: CAP_CONSOLE | CAP_FILE | CAP_SESSION,
+            nonce: [5; 16],
+        };
+        let mut host = HostHandshake::new(
+            hello.clone(),
+            payload::LinkParam {
+                baud: payload::LINK_KEEP,
+                mtu: 0,
+                window: 0,
+            },
+            0,
+        )
+        .unwrap();
+        let mut dl = QueueLink::new();
+        let mut hl = QueueLink::new();
+        let mut con = NullConsole;
+        let mut host_seq = 100u16;
+        let mut host_dec = Decoder::new(MTU_DEFAULT * 2);
+
+        for _ in 0..32 {
+            pump_pair(&mut dev, &mut host, &mut dl, &mut hl, &mut con);
+            if host.result().is_some() && dev.phase == Phase::AwaitOpen {
+                break;
+            }
+        }
+        assert_eq!(dev.phase, Phase::AwaitOpen);
+
+        // New client: raw HELLO frame (session decoder consumes it).
+        host_send(&mut hl, &mut host_seq, MsgType::Hello, hello.encode());
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        assert_eq!(dev.phase, Phase::Handshake);
+        hl.rx.append(&mut dl.tx);
+        let frames = take_frames(&mut hl, &mut host_dec);
+        assert!(frames.iter().any(|f| f.type_ == MsgType::HelloAck.id()));
+
+        // LINK_PARAM completes the new handshake → AwaitOpen again.
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::LinkParam,
+            payload::LinkParam {
+                baud: payload::LINK_KEEP,
+                mtu: 0,
+                window: 0,
+            }
+            .encode(),
+        );
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        assert_eq!(dev.phase, Phase::AwaitOpen);
+
+        // And the session still opens normally afterwards.
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::SessionOpen,
+            SessionOpen {
+                session_id: [9; 16],
+                exposure: payload::EXP_M0,
+                on_full: payload::ONFULL_SNAPSHOT_ABORT,
+                guard_levels: vec![],
+                verify_scope: vec![],
+                cmdline: b"".to_vec(),
+            }
+            .encode(),
+        );
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        assert_eq!(dev.phase, Phase::Open);
     }
 }
