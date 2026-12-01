@@ -159,3 +159,12 @@
 | F-091 | قاعدة تسمية مستودع التخصيص | المطور الذي يخصص GhostLoom لجهازه يسمي مستودعه `bootloader_ghostloom_<manufacturer>_<codename>` (docs/docs/21)؛ `gl new-board` يقترح الاسم ويولد build.prop ابتدائيًا | 0 (توثيق + أداة) | 21, 08 §5 |
 
 **ملاحظة القبول:** قرار المالك 2026-11-15 — التسمية قاعدة توثيقية لمستودعات التخصيص (ليست للمخرجات ولا المستودع الرئيسي)، وbuild.prop مصدر host-side وليس بديلًا عن الـ Profile.
+
+## USB gadget/controller ووسائل الربط (v0.4.5 — بطلب المالك 2026-12-02)
+
+| ID | الميزة | الوصف | المرحلة | المرجع |
+|---|---|---|---|---|
+| F-092 | USB gadget/controller على الجهاز | firmware يقدّم GL-Link كجهاز USB (CDC-ACM أو vendor bulk — قرار O-16) عبر متحكم USB device في الـ SoC؛ محاكاة QEMU الحالية عبر PTY (`xtask qemu --link pty` + `usb:/dev/pts/N`) تغطي جانب المضيف والمسار كاملاً، والتحقق من الـ gadget الحقيقي مؤجل لاختيار O-16 ولوحة بدعم USB device controller | 3 | 09, 10 §9 |
+| F-093 | جلسات مسجلة قابلة لإعادة التشغيل | `gl run --record DIR` يكتب manifest.yaml + images/<name> (sha256) و`gl session replay` يعيد تشغيلها على الجهاز؛ التقاط Black Box/Timeline على الجهاز يبقى Phase-2 | 0 (host) / 2 (جهاز) | 11 §5 |
+
+**حالة التنفيذ:** F-092 — جانب المضيف منفَّذ (`usb:` transport + محاكاة PTY موثقة في docs/10 §9)؛ gadget/controller الحقيقي لم يُنفَّذ بعد — يحتاج قرار O-16 وعتادًا. F-093 — النواة على المضيف منفَّذة ومُتحقق منها e2e؛ التقاط الجهاز Phase-2.
