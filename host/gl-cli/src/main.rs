@@ -106,6 +106,7 @@ fn main() -> ExitCode {
         Some("run") => cmd_run(&args[1..]),
         Some("duel") => cmd_duel(&args[1..]),
         Some("ci") => cmd_ci(&args[1..]),
+        Some("install-plan") => cmd_install_plan(&args[1..]),
         _ => usage(),
     }
 }
@@ -1341,6 +1342,212 @@ fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> 
     }
     ci_junit(junit, "ERROR", code, msg);
     ExitCode::from(code as u8)
+}
+
+/// `gl install-plan <profile.yaml> --image IMG [--partition boot]
+///   [--locked] [--part-size BYTES] [--stock-sha256 HEX] [--backup PATH]
+///   [--battery N] [--yes] [--json]` — the seven mandatory pre-install
+///   safety checks of docs/18 §8, evaluated host-side against the Profile
+///   plus device facts supplied as flags (real device probing lands with
+///   the install transport). Exit 0 = all checks pass, 1 = any refusal.
+fn cmd_install_plan(args: &[String]) -> ExitCode {
+    const CMD: &str = "install-plan";
+    let path = match args.first() {
+        Some(p) if !p.starts_with("--") => p.as_str(),
+        _ => return fail(CMD, "install-plan needs <profile.yaml>"),
+    };
+    let image = match arg_value(args, "--image") {
+        Some(p) => match read_file(p, CMD) {
+            Ok(b) => b,
+            Err(c) => return c,
+        },
+        None => return fail(CMD, "install-plan needs --image <file>"),
+    };
+    let prof = match load(path) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("{path}: {e}")),
+    };
+    let part = arg_value(args, "--partition").unwrap_or("boot").to_string();
+    let locked = args.iter().any(|a| a == "--locked");
+    let part_size = arg_value(args, "--part-size").and_then(|s| s.parse::<u64>().ok());
+    let stock_sha = arg_value(args, "--stock-sha256").map(str::to_string);
+    let backup = arg_value(args, "--backup").map(str::to_string);
+    let battery = arg_value(args, "--battery").and_then(|s| s.parse::<u8>().ok());
+    let confirmed = args.iter().any(|a| a == "--yes");
+    let json = args.iter().any(|a| a == "--json");
+
+    // Built-in deny list (docs/18 §8.2) merged with the profile's.
+    const DENIED: &[&str] = &[
+        "xbl", "abl", "aboot", "lk", "preloader", "modem", "persist", "efs",
+    ];
+    let allowed: Vec<String> = prof
+        .install
+        .as_ref()
+        .map(|i| i.allowed_partitions.clone())
+        .unwrap_or_default();
+    let allowed = if allowed.is_empty() {
+        vec!["boot".into(), "init_boot".into(), "recovery".into()]
+    } else {
+        allowed
+    };
+    let mut denied: Vec<String> = DENIED.iter().map(|s| s.to_string()).collect();
+    if let Some(i) = &prof.install {
+        denied.extend(i.forbidden_partitions.clone());
+    }
+
+    let mut checks: Vec<(&'static str, &'static str, String)> = Vec::new();
+    // 1. unlocked bootloader
+    checks.push((
+        "unlocked",
+        if locked { "FAIL" } else { "PASS" },
+        if locked {
+            "device is locked — install refused (docs/18 §8.1)".into()
+        } else {
+            "bootloader unlocked".into()
+        },
+    ));
+    // 2. partition allow/deny
+    let in_deny = denied.iter().any(|d| d == &part);
+    let in_allow = allowed.iter().any(|a| a == &part);
+    checks.push((
+        "partition-scope",
+        if in_deny || !in_allow { "FAIL" } else { "PASS" },
+        format!("{part}: {}", if in_deny { "deny-listed" } else if in_allow { "allowed" } else { "not in allowed_partitions" }),
+    ));
+    // 3. size fits (needs --part-size from the device)
+    match part_size {
+        Some(sz) if image.len() as u64 <= sz => checks.push((
+            "image-size",
+            "PASS",
+            format!("{} B <= partition {} B", image.len(), sz),
+        )),
+        Some(sz) => checks.push((
+            "image-size",
+            "FAIL",
+            format!("{} B > partition {} B", image.len(), sz),
+        )),
+        None => checks.push((
+            "image-size",
+            "SKIP",
+            "no --part-size: partition size is a device fact (docs/18 §8.3)".into(),
+        )),
+    }
+    // 4. stock hash (only when the profile pins known_stock_hashes)
+    let known = prof
+        .install
+        .as_ref()
+        .map(|i| i.known_stock_hashes.clone())
+        .unwrap_or_default();
+    if known.is_empty() {
+        checks.push(("stock-hash", "SKIP", "no known_stock_hashes in profile".into()));
+    } else {
+        match stock_sha {
+            Some(h) if known.iter().any(|k| k.eq_ignore_ascii_case(&h)) => checks.push((
+                "stock-hash",
+                "PASS",
+                format!("stock sha256 {h} matches known_stock_hashes"),
+            )),
+            Some(h) => checks.push((
+                "stock-hash",
+                "FAIL",
+                format!("stock sha256 {h} not in known_stock_hashes"),
+            )),
+            None => checks.push((
+                "stock-hash",
+                "FAIL",
+                "profile pins known_stock_hashes — --stock-sha256 required".into(),
+            )),
+        }
+    }
+    // 5. backup ready
+    let backup_ok = backup
+        .as_ref()
+        .map(|p| std::path::Path::new(p).exists())
+        .unwrap_or(false);
+    checks.push((
+        "backup",
+        if backup_ok { "PASS" } else { "FAIL" },
+        if backup_ok {
+            format!("backup present: {}", backup.unwrap())
+        } else {
+            "no --backup <existing file> — original image must be restorable (docs/18 §8.5)".into()
+        },
+    ));
+    // 6. battery
+    let min_batt = prof.install.as_ref().and_then(|i| i.min_battery_percent);
+    match (min_batt, battery) {
+        (Some(min), Some(b)) if b >= min => checks.push((
+            "battery",
+            "PASS",
+            format!("{b}% >= required {min}%"),
+        )),
+        (Some(min), Some(b)) => checks.push((
+            "battery",
+            "FAIL",
+            format!("{b}% < required {min}%"),
+        )),
+        (Some(min), None) => checks.push((
+            "battery",
+            "SKIP",
+            format!("profile requires >= {min}% — pass --battery from the device"),
+        )),
+        (None, _) => checks.push(("battery", "SKIP", "no min_battery_percent in profile".into())),
+    }
+    // 7. explicit confirmation
+    checks.push((
+        "confirm",
+        if confirmed { "PASS" } else { "FAIL" },
+        if confirmed {
+            "--yes given".into()
+        } else {
+            "explicit --yes required (docs/18 §8.7)".into()
+        },
+    ));
+
+    let failed = checks.iter().any(|(_, s, _)| *s == "FAIL");
+    if json {
+        let items: Vec<String> = checks
+            .iter()
+            .map(|(n, s, d)| {
+                format!(
+                    "{{\"check\":\"{n}\",\"status\":\"{s}\",\"detail\":\"{}\"}}",
+                    session_cmd::json_escape(d)
+                )
+            })
+            .collect();
+        println!(
+            "{{\"verdict\":\"{}\",\"partition\":\"{}\",\"checks\":[{}]}}",
+            if failed { "REFUSE" } else { "PASS" },
+            part,
+            items.join(",")
+        );
+    } else {
+        let p = Palette::stdout();
+        let mut out = String::new();
+        out.push_str(&ui::rule(&p, "install-plan · docs/18 §8"));
+        out.push('\n');
+        for (n, s, d) in &checks {
+            let mark = match *s {
+                "PASS" => ui::badge(&p, Sev::Ok),
+                "FAIL" => ui::badge(&p, Sev::Error),
+                _ => ui::badge(&p, Sev::Warn),
+            };
+            out.push_str(&format!("  {mark} {n:<15} {d}\n"));
+        }
+        out.push('\n');
+        let verdict = if failed {
+            p.bold(&format!("{SYM_ERR} REFUSE — resolve FAIL checks before install"))
+        } else {
+            p.ok_bold(&format!("{SYM_OK} PASS — all mandatory checks green"))
+        };
+        out.push_str(&verdict);
+        println!("{out}");
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 /// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
