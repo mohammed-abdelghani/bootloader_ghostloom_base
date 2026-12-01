@@ -162,12 +162,7 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
             // gl-diag levels are Debug=0..Error=3; GL-Link LOG_* are
             // TRACE=0, DEBUG=1..ERROR=4 — shift by one.
             let level = (r.level.as_u8() + 1).min(payload::LOG_ERROR);
-            let _ = session.push_log(
-                r.ts_us,
-                r.stage.as_u8(),
-                level,
-                r.text.as_bytes(),
-            );
+            let _ = session.push_log(r.ts_us, r.stage.as_u8(), level, r.text.as_bytes());
         }
         // Flush the queued LOG_EVENTs before the UART becomes the guest's.
         let _ = session.poll(&mut uart, console);
