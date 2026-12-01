@@ -55,6 +55,46 @@
 `HELLO=0x01, HELLO_ACK=0x02, PING=0x03, PONG=0x04, LINK_PARAM=0x05, SESSION_OPEN=0x10, SESSION_STATE=0x11, SESSION_CLOSE=0x12, ERROR=0x13, CONSOLE_DATA=0x20, LOG_EVENT=0x21, FILE_BEGIN=0x30, FILE_CHUNK=0x31, FILE_END=0x32, FILE_ACK=0x33, FILE_NAK=0x34, TRACE_RECORD=0x40, DEBUG_PACKET=0x50`.
 **أكواد الأخطاء (§8) بترتيب الجدول:** `EPROTO=1 … ETIMEOUT=9`.
 
+### 3.1 ترميز حمولات رسائل التحكم (مثبَّت — ADR-0021)
+
+كل الحقول متعددة البايت **little-endian** (مثل ترويسة الإطار §1). الحمولات أدناه هي التخطيط الوحيد المعتمد على السلك؛ التنفيذ في `gl-link::payload`.
+
+**`HELLO` (م→ج، 21 بايت):** `max_ver:u8 | caps:u32 | nonce[16]`.
+**`HELLO_ACK` (ج→م، 56 بايت):** `ver:u8 | device_id[16] | profile_hash[32] | maturity:u8 | caps:u32 | mtu:u16`.
+- `device_id` معرّف UUIDv4 للجهاز (نفس تنسيق SessionId)؛ `profile_hash` = SHA-256 لـ `profile.glp` النشط.
+- `maturity`: `0=experimental, 1=tested, 2=verified` (نفس ترتيب `gl_profile::Maturity`).
+- `caps` بتات: `bit0 console, bit1 file, bit2 trace, bit3 debug, bit4 auth, bit5 session`.
+
+**`PING`/`PONG` (كلاهما، 4 بايت):** `counter:u32` — يُردّ بنفس القيمة.
+
+**`LINK_PARAM` (كلاهما، 8 بايت):** `baud:u32 | mtu:u16 | window:u16`.
+- القيمة `0` في أي حقل تعني «أبقِ الحالي». بعد تبادل الاتجاهين: `baud` يجب أن يتطابق إن اقترحه الطرفان، و`mtu`/`window` الفعّالان = الأصغر بين المقترحين (0 = بلا حد من ذلك الطرف).
+- `mtu` هنا حد أقصى للحمولة قبل الضغط؛ `window` = عدد الإطارات غير المؤكدة في نقل الملفات (§4).
+
+**`ERROR` (كلاهما، متغير):** `code:u8` (جدول §8) + `text` UTF-8 حتى نهاية الحمولة. كود غير معروف يُرفض محليًا ولا يُنشئ ردًا.
+
+### 3.2 ترميز حمولات الجلسة والملفات (مثبَّت — ADR-0021)
+
+السلاسل: `str16` = `len:u16` + bytes، `str8` = `len:u8` + bytes (الأقصر — لنطاقات `verify_scope`). التنفيذ في `gl-link::payload`.
+
+**`SESSION_OPEN` (م→ج):** `exposure:u8 | on_full:u8 | reserved:u8 | guard_count:u8 | verify_count:u8 | cmdline:str16 | guard_levels[u8]* | verify_scope:str8*`.
+- `exposure`: `0=M0, 1=M1, 2=M2`؛ `on_full`: `0=snapshot-abort, 1=enospc, 2=compress, 3=spill-remote`؛ `guard_levels`: `0=G0 … 3=G3` (نفس ترتيب `gl_profile`).
+
+**`SESSION_STATE` (ج→م):** `state:u8 | stage:u8 | ts_ms:u64 | detail:str16`.
+- `state`: `0=INIT,1=ARMED,2=RUNNING,3=CRASHED,4=EXITED,5=FULL,6=VERIFY,7=CLEAN,8=TAMPERED,9=ABORT`؛ `stage`: `0=none, 1..7=S1..S7`.
+
+**`SESSION_CLOSE` (كلاهما):** `reason:u8 | text:str16`؛ `reason`: `0=normal,1=abort,2=error,3=timeout`.
+
+**`FILE_BEGIN` (م→ج):** `id:u32 | role:u8 | size:u64 | sha256[32]`؛ `role`: `0=kernel,1=dtb,2=initrd,3=profile,4=overlay,5=bundle`.
+**`FILE_CHUNK` (م→ج):** `id:u32 | offset:u64 | data` (الباقي حتى نهاية الحمولة).
+**`FILE_END` (م→ج):** `id:u32`.
+**`FILE_ACK` (ج→م):** `id:u32 | next_offset:u64`.
+**`FILE_NAK` (ج→م):** `id:u32 | reason:u8 | text:str16`.
+
+**`LOG_EVENT` (ج→م):** `ts_us:u64 | stage:u8 | level:u8 | text:str16`؛ `level`: `0=trace,1=debug,2=info,3=warn,4=error`.
+
+`CONSOLE_DATA`/`TRACE_RECORD`/`DEBUG_PACKET` حمولات خام تُمرَّر كما هي (console = بايتات، trace = دفعة سجلات I/O، debug = حزمة gdb-remote) — لا تخطيط داخلي في v1.
+
 ## 4. الموثوقية
 
 - `seq` لكل اتجاه؛ التكرارات تُهمل.

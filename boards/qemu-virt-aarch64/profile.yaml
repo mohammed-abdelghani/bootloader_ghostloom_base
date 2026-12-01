@@ -10,9 +10,10 @@ entry:
   # - Entry at EL1, x0 = DTB pointer (0x48000000), x1-x3 = 0, MMU/caches off
   #   (SCTLR 0xc50838: M/C/I clear), DAIF masked (0x3c0), CPACR.FPEN=0 —
   #   hence the soft-float firmware target (no NEON/FP codegen, PT-2).
-  # - The ELF -kernel path loads by p_vaddr but passes x0 = 0; firmware bins
-  #   fall back to the board's measured DTB address (MEASURED_DTB_ADDR) so S2
-  #   memory discovery works there too.
+  # - The ELF -kernel path loads by p_vaddr, passes x0 = 0, and writes NO
+  #   DTB at all (MEASURED 2026-12-01: full-RAM scan found no FDT magic) —
+  #   `cargo xtask qemu` stages the machine DTB via a loader device at
+  #   MEASURED_DTB_ADDR, and firmware bins fall back to that address for S2.
   load_addr: 0x40080000      # measured (Image path with text_offset 0x80000)
   el: EL1                    # measured
   dtb_in_x0: true            # measured (Image path; ELF path passes x0 = 0)
@@ -43,7 +44,12 @@ ghost:
 guard:
   levels: [G0, G1]
   dtb_rules:
-    disable_nodes: ["/virtio_mmio@a003e00"]
+    # Empty on purpose: the vblk0 virtio-mmio node only exists in the DTB
+    # when the device is actually instantiated (not in the base CI machine —
+    # qemu_base_args adds no virtio devices). Re-add with the verified
+    # /soc/virtio_mmio@… path once storage lands; a rule for an absent node
+    # fails G1 loudly (gl-guard keeps missing-node semantics strict).
+    disable_nodes: []
 risk_map:
   forbidden: []
   forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"

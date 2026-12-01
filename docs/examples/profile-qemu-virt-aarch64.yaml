@@ -30,7 +30,9 @@ ghost:
 guard:
   levels: [G0, G1]
   dtb_rules:
-    disable_nodes: ["/virtio_mmio@a003e00"]
+    # Empty: no virtio-mmio device is instantiated on the base QEMU machine,
+    # so there is no storage node to disable (see boards/…/profile.yaml).
+    disable_nodes: []
 risk_map:
   forbidden: []
   forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"
