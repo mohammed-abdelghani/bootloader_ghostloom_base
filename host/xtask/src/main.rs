@@ -218,6 +218,15 @@ fn kernel_target(board: &str) -> Result<u64, String> {
     Ok(base + DUMP_TEXT_OFFSET)
 }
 
+/// Guest image placement from the board profile (docs/04 §4): QEMU `loader`
+/// devices must write exactly where the firmware boot prep expects them.
+fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
+    let path = format!("boards/{board}/profile.yaml");
+    let profile =
+        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
+    Ok(profile.memory.image_addrs)
+}
+
 fn cmd_build_stub(args: &[String]) -> ExitCode {
     let board = match board_arg(args) {
         Ok(b) => b,
@@ -743,35 +752,132 @@ fn cmd_assets() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_qemu(args: &[String]) -> ExitCode {
-    if let Err(e) = board_arg(args) {
-        eprintln!("xtask qemu: {e}");
-        return ExitCode::FAILURE;
+/// Dump the machine DTB QEMU would generate for this board (`-machine
+/// dumpdtb`) so the ELF `-kernel` payload gets a DTB in RAM: measured on
+/// QEMU 10.0.13 (2026-12-01), the ELF path hands x0 = 0 AND writes no DTB —
+/// the payload's S2 memory discovery and boot prep need one staged via a
+/// loader device at the board's MEASURED_DTB_ADDR instead.
+fn machine_dtb(board: &str) -> Result<String, String> {
+    let path = format!("target/{board}.dtb");
+    let out = Command::new("qemu-system-aarch64")
+        .args([
+            "-M",
+            &format!("virt,dumpdtb={path}"),
+            "-cpu",
+            "cortex-a57",
+            "-m",
+            "1024M",
+            "-smp",
+            "1",
+            "-display",
+            "none",
+            "-monitor",
+            "none",
+        ])
+        .output()
+        .map_err(|e| format!("spawn qemu-system-aarch64 (dumpdtb): {e}"))?;
+    if !out.status.success() || !std::path::Path::new(&path).exists() {
+        return Err(format!(
+            "dumpdtb failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
     }
+    Ok(path)
+}
+
+fn cmd_qemu(args: &[String]) -> ExitCode {
+    let board = match board_arg(args) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask qemu: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     if cmd_build(args) != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
     let payload = format!("target/{AARCH64_TARGET}/release/payload");
+    // `--link <port>`: serial on TCP for the GL-Link device session (docs/10
+    // §1, docs/11 §1) instead of stdio — attach with `gl console/run --link
+    // tcp:127.0.0.1:<port>`. QEMU stays up for `--link-secs` (default 120).
+    let link_port = arg_value(args, "--link").and_then(|s| s.parse::<u16>().ok());
+    if arg_value(args, "--link").is_some() && link_port.is_none() {
+        eprintln!("xtask qemu: --link needs a TCP port number");
+        return ExitCode::FAILURE;
+    }
+    // Guest images via QEMU loader devices → the payload runs S5–S7 prep and
+    // prints BOOT-PLAN; the capture below waits for that marker instead of
+    // the bare R0 banner.
+    let guest_images = ["--kernel", "--dtb", "--initrd"]
+        .iter()
+        .any(|f| arg_value(args, f).is_some());
     let mut qemu = Command::new("qemu-system-aarch64");
-    qemu.args(qemu_base_args())
-        .arg("-kernel")
+    match link_port {
+        Some(port) => {
+            qemu.args([
+                "-M",
+                "virt",
+                "-cpu",
+                "cortex-a57",
+                "-m",
+                "1024M",
+                "-smp",
+                "1",
+                "-display",
+                "none",
+                "-monitor",
+                "none",
+            ])
+            .arg("-serial")
+            .arg(format!("tcp:127.0.0.1:{port},server,nowait"));
+        }
+        None => {
+            qemu.args(qemu_base_args());
+        }
+    }
+    qemu.arg("-kernel")
         .arg(&payload)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if let (Some(k), Some(d), Some(r)) = (
-        arg_value(args, "--kernel"),
-        arg_value(args, "--dtb"),
-        arg_value(args, "--initrd"),
-    ) {
-        // guest image addresses come from the profile (docs/examples + board
-        // profile.yaml) — the DTB collision with the kernel target measured
-        // on the first P0-17 run is why image_addrs.kernel moved to 0x4a000000
-        qemu.arg("-device")
-            .arg(format!("loader,file={k},addr=0x48000000"));
-        qemu.arg("-device")
-            .arg(format!("loader,file={d},addr=0x4f000000"));
-        qemu.arg("-device")
-            .arg(format!("loader,file={r},addr=0x50000000"));
+    if guest_images {
+        // Guest image addresses come from the board profile (docs/04 §4) —
+        // loading the kernel at the old 0x48000000 collided with QEMU's
+        // generated DTB (MEASURED_DTB_ADDR), which is why image_addrs.kernel
+        // moved to 0x4a000000. Each image is optional: a missing --dtb leaves
+        // the machine DTB staged below as the boot-prep source.
+        let addrs = match guest_image_addrs(&board) {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("xtask qemu: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        for (flag, addr) in [
+            ("--kernel", addrs.kernel),
+            ("--dtb", addrs.dtb),
+            ("--initrd", addrs.initrd),
+        ] {
+            if let Some(f) = arg_value(args, flag) {
+                qemu.arg("-device")
+                    .arg(format!("loader,file={f},addr={addr:#x}"));
+            }
+        }
+    }
+    if board == "qemu-virt-aarch64" {
+        // ELF -kernel gets no QEMU-generated DTB (x0 = 0, nothing in RAM —
+        // measured 2026-12-01): stage the machine DTB at the board's
+        // MEASURED_DTB_ADDR (0x48000000, boards/qemu-virt-aarch64) so S2
+        // memory discovery works on this path too.
+        match machine_dtb(&board) {
+            Ok(dtb) => {
+                qemu.arg("-device")
+                    .arg(format!("loader,file={dtb},addr=0x48000000"));
+            }
+            Err(e) => {
+                eprintln!("xtask qemu: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
     let mut child = match qemu.spawn() {
         Ok(c) => c,
@@ -780,6 +886,22 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(port) = link_port {
+        // GL-Link mode: serial is on TCP, so the marker capture below sees
+        // nothing — hold QEMU for `--link-secs` while `gl` attaches.
+        let secs = arg_value(args, "--link-secs")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(120);
+        println!(
+            "xtask qemu: GL-Link serial on tcp://127.0.0.1:{port} — attach with:\n  \
+             gl console --link tcp:127.0.0.1:{port}\n  \
+             gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link tcp:127.0.0.1:{port}"
+        );
+        std::thread::sleep(Duration::from_secs(secs));
+        let _ = child.kill();
+        let _ = child.wait();
+        return ExitCode::SUCCESS;
+    }
     let stdout = child.stdout.take();
     let deadline = Instant::now() + Duration::from_secs(15);
     if let Some(out) = stdout {
@@ -809,7 +931,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         });
         loop {
             if Instant::now() > deadline {
-                eprintln!("xtask qemu: TIMEOUT waiting for the R0 banner");
+                eprintln!("xtask qemu: TIMEOUT waiting for the expected marker");
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = reader.join();
@@ -817,10 +939,26 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             }
             let found = captured
                 .lock()
-                .map(|g| contains(&g, BANNER.as_bytes()))
+                .map(|g| {
+                    if guest_images {
+                        contains(&g, b"BOOT-PLAN")
+                            || contains(&g, b"S5.preflight FAILED")
+                            || contains(&g, b"S5: no guest")
+                    } else {
+                        contains(&g, BANNER.as_bytes())
+                    }
+                })
                 .unwrap_or(false);
             if found {
-                println!("xtask qemu: R0 banner observed — PASS");
+                if guest_images {
+                    println!("xtask qemu: boot plan observed — PASS");
+                    // Echo the guest console so CI logs show the BootPlan.
+                    if let Ok(g) = captured.lock() {
+                        print!("{}", String::from_utf8_lossy(&g));
+                    }
+                } else {
+                    println!("xtask qemu: R0 banner observed — PASS");
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = reader.join();

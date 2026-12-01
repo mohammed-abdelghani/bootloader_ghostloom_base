@@ -13,14 +13,13 @@
 /// payload print through this base.
 pub const EARLY_CONSOLE_BASE: u64 = 0x0900_0000;
 
-/// QEMU's generated DTB address (`-machine virt`, MEASURED on QEMU 10.0.13,
-/// P0-17: the PT-2 dump saw `x0 = 0x48000000` on the raw/Image path).
-/// MEASURED AGAIN (2026-11-14, P0-13): booting an ELF directly via `-kernel`
-/// does NOT hand the DTB over in x0 (the payload read x0 = 0) — QEMU still
-/// places the DTB at this address, so firmware bins that need it on the ELF
-/// path fall back to it. Board fact on purpose (INV-6): the DTB placement is
-/// a property of this machine, declared here and in profile.yaml, never in
-/// core crates.
+/// Machine-DTB staging address for the ELF `-kernel` path. MEASURED on the
+/// raw/Image path (P0-17: the PT-2 dump saw `x0 = 0x48000000`); MEASURED
+/// AGAIN (2026-12-01): the ELF path passes x0 = 0 AND writes no DTB, so
+/// `cargo xtask qemu` stages the machine DTB here via a loader device and
+/// firmware bins fall back to it for S2. Board fact on purpose (INV-6): the
+/// DTB placement is a property of this machine, declared here and in
+/// profile.yaml, never in core crates.
 pub const MEASURED_DTB_ADDR: u64 = 0x4800_0000;
 
 const PL011_RANGE: gl_drivers::AllowedRange = gl_drivers::AllowedRange {
@@ -41,3 +40,23 @@ pub fn allowlist() -> gl_drivers::Allowlist {
 /// R1 verification compares the DTB against these values (docs/08 §6 R1).
 pub const RAM_BASE: u64 = 0x4000_0000; // MEASURED (QEMU 10.0.13)
 pub const RAM_SIZE: u64 = 0x4000_0000; // 1 GiB
+
+/// Guest image placement mirrors profile.yaml `memory.image_addrs` (docs/04
+/// §4): the firmware boot prep reads the images the QEMU `loader` devices
+/// wrote here, and `cargo xtask qemu --kernel/--dtb/--initrd` writes them at
+/// exactly these addresses.
+pub const IMAGE_KERNEL_ADDR: u64 = 0x4a00_0000;
+pub const IMAGE_DTB_ADDR: u64 = 0x4f00_0000;
+pub const IMAGE_INITRD_ADDR: u64 = 0x5000_0000;
+
+/// Default guest cmdline for base bring-up: the QEMU profile has no
+/// `handoff.cmdline_presets` yet, so the board carries the console preset the
+/// dump guest already uses. The GL-Link session supplies the real one (S5).
+pub const GUEST_CMDLINE: &str = "console=ttyAMA0";
+
+/// Guard G1 `disable_nodes` mirror of profile.yaml `guard.dtb_rules`: the
+/// firmware cannot parse YAML before the session is up, so the board package
+/// carries the same hardware fact. Empty on the base machine — no
+/// virtio-mmio device is instantiated, so the DTB has no storage node to
+/// disable. Keep in sync with profile.yaml.
+pub const G1_DISABLE_NODES: &[&str] = &[];

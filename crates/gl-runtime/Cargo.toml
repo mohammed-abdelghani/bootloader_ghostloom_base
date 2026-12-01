@@ -26,6 +26,13 @@ gl-diag = { path = "../gl-diag", default-features = false }
 # the production payload graph stays unchanged; allowed for gl-runtime by
 # docs/13 §4 (the session host arms the guards from S5).
 gl-guard = { path = "../gl-guard", optional = true }
+# Boot-path prep (docs/04 §6 S5–S7): preflight + guest-DTB preparation on the
+# board-qemu payload. Allowed for gl-runtime by docs/13 §4.
+gl-core = { path = "../gl-core" }
+gl-loader = { path = "../gl-loader" }
+# GL-Link device session (docs/10 §3.1): handshake + SESSION_OPEN/FILE_*/
+# CONSOLE over the profile UART. Allowed for gl-runtime by docs/13 §4.
+gl-link = { path = "../gl-link" }
 board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
 
 [features]

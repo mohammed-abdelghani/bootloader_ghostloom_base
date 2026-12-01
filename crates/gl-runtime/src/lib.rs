@@ -9,11 +9,17 @@
 
 #![no_std]
 #![allow(dead_code)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 extern crate alloc;
 
 pub mod arch;
+#[cfg(feature = "board-qemu")]
+pub mod boot_qemu;
 pub mod bump;
 pub mod handoff;
+#[cfg(feature = "board-qemu")]
+pub mod link_qemu;
+pub mod link_session;
 pub mod mmu;
 pub mod panic;
 
@@ -174,6 +180,17 @@ pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
             }
         } else {
             console.write(b"S2: no DTB pointer (entry.dtb_in_x0=false?)\r\n");
+        }
+
+        // S5–S7 prep on QEMU: guest images sit at the profile image_addrs
+        // (loader devices); run preflight + DTB prep and print the BootPlan.
+        // Then the GL-Link device session (S3 on the wire): handshake,
+        // SESSION_OPEN, FILE_* staging into the same image slots, console —
+        // it runs even without loader images because the host uploads them.
+        #[cfg(feature = "board-qemu")]
+        {
+            let plan = boot_qemu::try_guest_boot(&mut console);
+            link_qemu::run_link_session(&mut console, plan.as_ref());
         }
 
         // The main session loop (S3–S7) arrives with gl-core; for P0-08 the

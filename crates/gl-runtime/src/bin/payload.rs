@@ -7,9 +7,9 @@
 
 /// Board wiring: set the early console from the board package, then enter the
 /// runtime main. The board selection is a cargo feature per board (docs/13 §6).
-/// Where the handover left x0 = 0 (QEMU's ELF `-kernel` path — profile.yaml
-/// entry notes), the board's measured DTB address is used so S2 memory
-/// discovery works headless too (same wiring as the mmu-bench bin).
+/// Where the handover left x0 = 0 (QEMU's ELF `-kernel` path writes no DTB
+/// at all — MEASURED 2026-12-01), the board's staged-DTB address is used so
+/// S2 memory discovery works headless too (same wiring as the mmu-bench bin).
 #[unsafe(no_mangle)]
 pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
     #[cfg(feature = "board-qemu")]
