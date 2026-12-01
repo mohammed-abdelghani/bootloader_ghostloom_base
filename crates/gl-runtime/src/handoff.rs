@@ -53,15 +53,10 @@ impl HandoffPlan {
     }
 }
 
-/// Jump to the guest kernel (docs/04 §4.4): x0 = DTB, x1–x3 = 0, interrupts
+/// Same-EL guest jump (docs/04 §4.4): x0 = DTB, x1–x3 = 0, interrupts
 /// masked, then `br` to the Image entry. Never returns.
-///
-/// Preconditions (caller's job): images placed per docs/04 §4.1–4.3, MMU
-/// off, caches coherent to PoC. On QEMU the payload path keeps MMU/D-cache/
-/// I-cache off from entry (profile `entry.mmu_on_entry: disabled`), so the
-/// staged bytes are already visible — no `dc cvac` sweep is needed there.
 #[cfg(target_arch = "aarch64")]
-pub fn jump_to_kernel(entry: u64, dtb: u64) -> ! {
+fn jump_same_el(entry: u64, dtb: u64) -> ! {
     // SAFETY: single core, pre-handoff (AP-7); the branch target and DTB
     // pointer are board/profile-placed RAM validated by gl_loader::preflight
     // + check_dtb. Register contract per docs/04 §4.4.
@@ -79,8 +74,57 @@ pub fn jump_to_kernel(entry: u64, dtb: u64) -> ! {
     }
 }
 
-/// Host-check fallback: spin forever (never runs — host builds only link it).
+/// EL2 → EL1 guest jump: same register contract, but the level change goes
+/// through `eret` with a fabricated SPSR_EL2 (EL1h, AArch64, DAIF masked)
+/// and HCR_EL2.RW=1 so EL1 runs AArch64 (docs/04 §4 item 5). Never returns.
+#[cfg(target_arch = "aarch64")]
+fn drop_el2_to_el1(entry: u64, dtb: u64) -> ! {
+    // SAFETY: single core, pre-handoff (AP-7); ELR/SPSR writes target only
+    // the exception-return state consumed by `eret` — no live context is
+    // preserved because the payload never returns.
+    unsafe {
+        core::arch::asm!(
+            "msr daifset, #0xf",
+            "mov x1, #0",
+            "mov x2, #0",
+            "mov x3, #0",
+            "mov x9, #0x3c5", // SPSR: M=EL1h, DAIF masked, M[4]=0 (AArch64)
+            "msr spsr_el2, x9",
+            "msr elr_el2, {entry}",
+            "mrs x9, hcr_el2",
+            "orr x9, x9, #(1 << 31)", // HCR_EL2.RW: lower EL is AArch64
+            "msr hcr_el2, x9",
+            "isb",
+            "eret",
+            entry = in(reg) entry,
+            in("x0") dtb,
+            // x9 is scratch; `noreturn` forbids output operands and no
+            // caller state survives the jump anyway.
+            options(noreturn),
+        )
+    }
+}
+
+/// Jump to the guest kernel at `target` EL (docs/04 §4). Supported
+/// transitions: same-EL (`br`) and EL2→EL1 (`eret`); anything else is
+/// refused — going UP a level is impossible without the higher EL's firmware.
+///
+/// Preconditions (caller's job): images placed per docs/04 §4.1–4.3, MMU off,
+/// caches coherent to PoC. On QEMU the payload path keeps MMU/D-cache/
+/// I-cache off from entry (profile `entry.mmu_on_entry: disabled`), so the
+/// staged bytes are already visible — no `dc cvac` sweep is needed there.
+#[cfg(target_arch = "aarch64")]
+pub fn jump_to_guest(entry: u64, dtb: u64, target: El) -> Result<(), &'static str> {
+    let cur = crate::mmu::read_state().el;
+    match (cur, target) {
+        (1, El::El1) | (2, El::El2) => jump_same_el(entry, dtb),
+        (2, El::El1) => drop_el2_to_el1(entry, dtb),
+        _ => Err("unsupported EL transition for guest entry"),
+    }
+}
+
+/// Host-check fallback (never runs): refuse every transition.
 #[cfg(not(target_arch = "aarch64"))]
-pub fn jump_to_kernel(_entry: u64, _dtb: u64) -> ! {
-    safe_halt()
+pub fn jump_to_guest(_entry: u64, _dtb: u64, _target: El) -> Result<(), &'static str> {
+    Err("no aarch64 target")
 }

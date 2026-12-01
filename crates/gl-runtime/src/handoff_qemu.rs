@@ -24,27 +24,12 @@ fn emit(console: &mut dyn gl_hal::Console, args: core::fmt::Arguments<'_>) {
     console.write(s.as_bytes());
 }
 
-/// Provisional session id: sha256("gl-session" ‖ device_id ‖ cmdline)[..16].
-/// docs/05 §4 passes the id to the guest via the `ghostloom,session` DTB node;
-/// the wire has no explicit id field yet (provisional, INV-10).
-fn session_id(device_id: &[u8; 16], cmdline: &str) -> [u8; 16] {
-    let mut h = gl_core::Sha256::new();
-    h.update(b"gl-session\0");
-    h.update(device_id);
-    h.update(cmdline.as_bytes());
-    let d = h.finalize();
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&d[..16]);
-    id
-}
-
 /// Attempt the S8 handoff. On success this never returns (the kernel owns
 /// the machine); on any refusal it prints the reason and returns so the
 /// caller can park safely.
 // spec: 04-boot §4 (guest handoff) + §6 (S6.images_loaded → S7.handoff → S8)
 pub fn guest_handoff(
     console: &mut dyn gl_hal::Console,
-    device_id: &[u8; 16],
     open: &SessionOpen,
     finished: &[(u8, u64, u64)],
 ) {
@@ -78,17 +63,9 @@ pub fn guest_handoff(
         })
         .unwrap_or(&[]);
 
-    let sid = session_id(device_id, cmdline);
-    let Some(plan) = boot_qemu::prep(console, kernel, dtb, initrd, cmdline, sid) else {
+    let Some(plan) = boot_qemu::prep(console, kernel, dtb, initrd, cmdline, open.session_id) else {
         return;
     };
-    if plan.enter_el != gl_profile::El::El1 {
-        emit(
-            console,
-            format_args!("S8: enter_el {:?} unsupported on this path", plan.enter_el),
-        );
-        return;
-    }
 
     // Stage the prepared DTB (chosen/initrd/reserved/session + G1 rules).
     // `dtb`/`kernel` borrows ended with `prep`; `plan.dtb_addr` is the
@@ -115,5 +92,12 @@ pub fn guest_handoff(
             plan.enter_el,
         ),
     );
-    handoff::jump_to_kernel(plan.kernel_addr + image.text_offset, plan.dtb_addr);
+    // EL1→EL1 branches; EL2→EL1 drops via eret; anything else refuses.
+    if let Err(e) = handoff::jump_to_guest(
+        plan.kernel_addr + image.text_offset,
+        plan.dtb_addr,
+        plan.enter_el,
+    ) {
+        emit(console, format_args!("S8: {e}"));
+    }
 }

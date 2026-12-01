@@ -64,6 +64,14 @@ impl ImageSink for RamSink {
         if size > cap {
             return Err((crate::link_session::NAK_TOO_BIG, "image exceeds slot"));
         }
+        // Zero the slot up front: if the link dies mid-upload the header is
+        // gone, so kernel_at/dtb_source refuse the partial image instead of
+        // booting a truncated one (sha256 only covers FILE_END'd files).
+        // SAFETY: `base` is a board-declared RAM slot and `size <= cap` was
+        // checked above; single core, pre-handoff (AP-7).
+        unsafe {
+            core::ptr::write_bytes(base as *mut u8, 0, size as usize);
+        }
         self.open.push((id, role, base, 0, size));
         Ok(())
     }
@@ -140,16 +148,17 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
                 let _ = write!(s, "S3.link session ended: {e}");
                 s.push_str("\r\n");
                 console.write(s.as_bytes());
-                return;
+                break;
             }
         }
     }
-    // S8: only a normal close hands off — abort/error closes and dead links
-    // park with the staged images untouched (docs/04 §6, fail-open INV-11).
-    if session.close_reason() == Some(payload::CLOSE_NORMAL)
-        && let Some(open) = session.session.clone()
-    {
+    // S8: ANY session end hands off when the host opened a session — abort,
+    // error and transport loss included. Only sha256-verified FILE_END
+    // images sit in the slots (RamSink::finished), and guest_handoff refuses
+    // cleanly when no valid kernel is staged, so a dead link cannot boot a
+    // half-written image; it just parks (fail-open, INV-11).
+    if let Some(open) = session.session.clone() {
         let finished = session.sink().finished().to_vec();
-        crate::handoff_qemu::guest_handoff(console, &info.device_id, &open, &finished);
+        crate::handoff_qemu::guest_handoff(console, &open, &finished);
     }
 }
