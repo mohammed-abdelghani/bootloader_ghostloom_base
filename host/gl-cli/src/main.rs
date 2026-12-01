@@ -1210,25 +1210,58 @@ fn cmd_run(args: &[String]) -> ExitCode {
     // Drain the device's SESSION_CLOSE reply + any final events first.
     let _ = client.pump_events(std::time::Duration::from_secs(2), &mut con, &mut log);
     // Raw passthrough until --timeout: post-handoff bytes are guest UART.
-    let mut link = client.into_link();
+    // stdin forwards too — the kernel's console=ttyAMA0 reads the same UART.
+    let link = std::sync::Arc::new(std::sync::Mutex::new(client.into_link()));
+    {
+        let link = std::sync::Arc::clone(&link);
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            // Give the device a moment to finish the handoff jump — bytes
+            // sent earlier are eaten by the session's final poll, not the
+            // guest.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let mut stdin = std::io::stdin();
+            let mut b = [0u8; 256];
+            loop {
+                match stdin.read(&mut b) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let Ok(mut g) = link.lock() else { break };
+                        let mut off = 0;
+                        while off < n {
+                            match g.send(&b[off..n]) {
+                                Ok(0) => break,
+                                Ok(w) => off += w,
+                                Err(gl_link::LinkError::WouldBlock) => {
+                                    std::thread::sleep(std::time::Duration::from_millis(2));
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
     let deadline = std::time::Instant::now() + dur;
     let mut buf = [0u8; 512];
     loop {
         if std::time::Instant::now() >= deadline {
             break;
         }
-        match link.recv(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
+        let res = link.lock().map(|mut g| g.recv(&mut buf));
+        match res {
+            Ok(Ok(n)) if n > 0 => {
                 use std::io::Write as _;
                 if con.write_all(&buf[..n]).is_err() || con.flush().is_err() {
                     break;
                 }
             }
-            Err(gl_link::LinkError::WouldBlock) => {
+            Ok(Ok(_)) => break, // EOF
+            Ok(Err(gl_link::LinkError::WouldBlock)) => {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
-            Err(_) => break,
+            _ => break, // lock poisoned / link dead
         }
     }
     ExitCode::SUCCESS

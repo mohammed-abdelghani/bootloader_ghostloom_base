@@ -141,10 +141,10 @@ impl ByteLink for UartLink {
 
 /// Parse a `--link` spec (docs/11 §1): `tcp:host:port`, `uart:/dev/ttyX@baud`,
 /// or `usb` (not yet — returns a clear error).
-pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink>, String> {
+pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink + Send>, String> {
     if let Some(addr) = spec.strip_prefix("tcp:") {
         return TcpLink::connect(addr)
-            .map(|l| Box::new(l) as Box<dyn ByteLink>)
+            .map(|l| Box::new(l) as Box<dyn ByteLink + Send>)
             .map_err(|e| format!("tcp:{addr}: {e}"));
     }
     if let Some(rest) = spec.strip_prefix("uart:") {
@@ -153,7 +153,7 @@ pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink>, String> {
             .ok_or_else(|| format!("uart spec needs @baud: {spec}"))?;
         let baud: u32 = baud.parse().map_err(|_| format!("bad baud in {spec}"))?;
         if Path::new(path).exists() {
-            return UartLink::open(path, baud).map(|l| Box::new(l) as Box<dyn ByteLink>);
+            return UartLink::open(path, baud).map(|l| Box::new(l) as Box<dyn ByteLink + Send>);
         }
         return Err(format!("uart device not found: {path}"));
     }

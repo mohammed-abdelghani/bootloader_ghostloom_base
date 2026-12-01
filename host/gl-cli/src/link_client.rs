@@ -118,7 +118,7 @@ fn level_name(level: u8) -> &'static str {
 
 /// A connected, handshaken GL-Link session (docs/10 §3.1).
 pub struct LinkClient {
-    link: Box<dyn ByteLink>,
+    link: Box<dyn ByteLink + Send>,
     dec: Decoder,
     /// Frames decoded but not yet consumed by `transact`/`pump_events`.
     ready: VecDeque<Frame>,
@@ -290,7 +290,7 @@ impl LinkClient {
     /// Consume the client and return the raw transport. Used after
     /// `SESSION_CLOSE`: the device hands off to the guest (docs/04 §6 S8) and
     /// the UART carries the kernel's raw console — no longer GL-Link frames.
-    pub fn into_link(self) -> Box<dyn ByteLink> {
+    pub fn into_link(self) -> Box<dyn ByteLink + Send> {
         self.link
     }
 
