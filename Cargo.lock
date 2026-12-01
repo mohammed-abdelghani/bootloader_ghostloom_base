@@ -11,8 +11,20 @@ name = "gl-cli"
 version = "0.1.0"
 dependencies = [
  "gl-bootimg",
+ "gl-core",
  "gl-diag",
  "gl-ghost",
+ "gl-link",
+ "gl-profile",
+]
+
+[[package]]
+name = "gl-core"
+version = "0.1.0"
+dependencies = [
+ "gl-fdt",
+ "gl-guard",
+ "gl-loader",
  "gl-profile",
 ]
 
@@ -36,6 +48,13 @@ name = "gl-fdt"
 version = "0.1.0"
 
 [[package]]
+name = "gl-fs"
+version = "0.1.0"
+dependencies = [
+ "gl-hal",
+]
+
+[[package]]
 name = "gl-ghost"
 version = "0.1.0"
 dependencies = [
@@ -46,7 +65,9 @@ dependencies = [
 name = "gl-guard"
 version = "0.1.0"
 dependencies = [
+ "gl-fdt",
  "gl-hal",
+ "gl-profile",
 ]
 
 [[package]]
@@ -75,11 +96,14 @@ version = "0.1.0"
 name = "gl-runtime"
 version = "0.1.0"
 dependencies = [
+ "gl-core",
  "gl-diag",
  "gl-drivers",
  "gl-fdt",
  "gl-guard",
  "gl-hal",
+ "gl-link",
+ "gl-loader",
  "gl-profile",
  "qemu-virt-aarch64-board",
 ]

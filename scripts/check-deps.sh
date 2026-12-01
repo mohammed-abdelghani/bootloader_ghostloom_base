@@ -33,7 +33,7 @@ check_toml() {
     board)   allowed="gl-hal gl-drivers" ;;
     host)
       case "$name" in
-        gl-cli) allowed="gl-profile gl-bootimg gl-link gl-ghost gl-diag" ;;
+        gl-cli) allowed="gl-profile gl-bootimg gl-link gl-ghost gl-diag gl-core" ;;
         *)      allowed="gl-link gl-profile" ;;
       esac
       ;;
