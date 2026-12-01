@@ -1,0 +1,19 @@
+# GhostLoom core (docs/03 §4): sessions, manifest, state machine.
+# First increment covers docs/05 §7 session lifecycle + docs/11 §5 manifest;
+# GL-Link command handling and boot-path integration land in later batches.
+[package]
+name = "gl-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom core: session lifecycle state machine and session manifest."
+
+[dependencies]
+gl-fdt = { path = "../gl-fdt" }
+gl-guard = { path = "../gl-guard" }
+gl-loader = { path = "../gl-loader" }
+gl-profile = { path = "../gl-profile", default-features = false }
+
+[lints]
+workspace = true
