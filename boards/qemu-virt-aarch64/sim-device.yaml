@@ -1,0 +1,16 @@
+# Host-side simulator description for qemu-virt-aarch64 (ADR-0025).
+# Data-only: xtask qemu/conformance read this instead of hard-coding flags.
+kind: qemu
+qemu:
+  binary: qemu-system-aarch64
+  machine: virt
+  cpu: cortex-a57
+  memory: 1024M
+  smp: "1"
+  payload: elf
+  # ELF -kernel gets no QEMU-generated DTB (x0 = 0, MEASURED 2026-12-01):
+  # stage the machine DTB at this address (BSP facts.staged_dtb mirror).
+  staged_dtb_addr: 0x48000000
+  dumpdtb: true
+  ghost_backing_addr: 0x60000000
+  extra_args: []

@@ -37,13 +37,19 @@ gl-link = { path = "../gl-link" }
 # engine over a RAM backing. Allowed for gl-runtime by docs/13 §4.
 gl-ghost = { path = "../gl-ghost" }
 board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
+board_riscv64 = { path = "../../boards/qemu-riscv64-virt", package = "qemu-riscv64-virt-board", optional = true }
 
 [features]
 default = []
-# Payload for the QEMU CI reference board (docs/13 §6)
-board-qemu = ["dep:board_qemu", "guard"]
+# Payload for a device: `board-<device-dir-name>` selects the board package
+# (ADR-0022 — `--device <name>` in xtask maps to this feature). The QEMU
+# reference board also pulls `guard` (EL2 stage-2/GRM/Ghost services).
+board-qemu-virt-aarch64 = ["dep:board_qemu", "guard"]
+# Backwards-compatible alias (P0-17 scripts/CI used `board-qemu`).
+board-qemu = ["board-qemu-virt-aarch64"]
+board-qemu-riscv64-virt = ["dep:board_riscv64"]
 # Guard G3/GRM stage-2 bring-up (docs/06 §4): EL2 entry → stage-2 tables →
-# drop to EL1h. Allowed for gl-runtime by docs/13 §4.
+# drop to EL1h. aarch64-only services; other arches degrade gracefully.
 guard = ["dep:gl-guard"]
 # Gate for the aarch64 firmware bin: `required-features` keeps it out of host
 # builds (`cargo check/clippy --all-targets`, `cargo test`) — found 2026-11-14

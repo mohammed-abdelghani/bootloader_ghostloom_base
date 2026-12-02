@@ -18,6 +18,9 @@
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
+mod conformance;
+mod sim;
+
 const COMMANDS: &[(&str, &str)] = &[
     ("build", "build the payload image for a board (P0-08/09)"),
     (
@@ -36,9 +39,13 @@ const COMMANDS: &[(&str, &str)] = &[
         "assets",
         "rebuild binary assets within size budgets (P0-18)",
     ),
+    (
+        "conformance",
+        "run the C-01…C-11 device conformance suite (--device <name> or all boards) (ADR-0025)",
+    ),
 ];
 
-const BANNER: &str = "GhostLoom payload up (P0-08)";
+const BANNER: &str = "GhostLoom payload up";
 const DUMP_END: &str = "GLB-DUMP-END";
 const GLB_MODE_MARKER: &str = "GLB-MODE-ENTERED";
 /// Markers the stub suite waits for (either ends the capture).
@@ -86,6 +93,7 @@ fn main() -> ExitCode {
         Some("ui-sim") => cmd_ui_sim(&args[1..]),
         Some("build-stub") => cmd_build_stub(&args[1..]),
         Some("assets") => cmd_assets(),
+        Some("conformance") => conformance::run(&args[1..]),
         Some(other) => {
             eprintln!("xtask: unknown command '{other}' — try `cargo xtask help`.");
             ExitCode::FAILURE
@@ -107,11 +115,43 @@ fn board_arg(args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Firmware target triple per device arch (profile `device.arch`).
+fn device_target(board: &str) -> Result<&'static str, String> {
+    let path = format!("boards/{board}/profile.yaml");
+    let profile =
+        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
+    match profile.device.arch.as_str() {
+        "aarch64" => Ok(AARCH64_TARGET),
+        "riscv64" => Ok("riscv64gc-unknown-none-elf"),
+        other => Err(format!("{path}: no firmware target for arch '{other}'")),
+    }
+}
+
+/// Compile `profile.yaml` → `profile.glp` next to it (the firmware embeds
+/// the .glp — ADR-0022). Always regenerated: the file is a build artifact
+/// committed for host-side `cargo check`, kept honest by this step.
+fn gen_profile_glp(board: &str) -> Result<(), String> {
+    let dir = format!("boards/{board}");
+    let yaml = format!("{dir}/profile.yaml");
+    let out = format!("{dir}/profile.glp");
+    let profile =
+        gl_profile::Profile::from_yaml_file(&yaml).map_err(|e| format!("load {yaml}: {e}"))?;
+    let findings = gl_profile::lint_profile(&profile);
+    if !gl_profile::is_clean(&findings) {
+        return Err(format!("{yaml}: lint findings — fix before building"));
+    }
+    let blob = gl_profile::glp::encode(&profile).map_err(|e| format!("encode {yaml}: {e}"))?;
+    std::fs::write(&out, &blob).map_err(|e| format!("write {out}: {e}"))?;
+    println!("xtask: profile.glp {} bytes → {out}", blob.len());
+    Ok(())
+}
+
 fn run_cargo_build(
     bin_pkg: &str,
     bin: &str,
     features: &str,
     link_script: &str,
+    target: &str,
 ) -> Result<(), String> {
     // Cargo's fingerprint does not include the linker script passed via
     // RUSTFLAGS: editing boards/<board>/*.ld alone leaves a stale binary
@@ -140,7 +180,7 @@ fn run_cargo_build(
             "--bin",
             bin,
             "--target",
-            AARCH64_TARGET,
+            target,
             "--release",
             "--features",
             features,
@@ -213,16 +253,26 @@ fn cmd_build(args: &[String]) -> ExitCode {
         }
     };
     println!("xtask build: board={board}");
-    let features = if board == "qemu-virt-aarch64" {
-        "board-qemu,firmware"
-    } else {
-        "firmware"
+    if let Err(e) = gen_profile_glp(&board) {
+        eprintln!("xtask build: {e}");
+        return ExitCode::FAILURE;
+    }
+    let target = match device_target(&board) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("xtask build: {e}");
+            return ExitCode::FAILURE;
+        }
     };
+    // `board-<device-dir>` selects the BSP package (ADR-0022); `firmware`
+    // gates the no_std bins.
+    let features = format!("board-{board},firmware");
     match run_cargo_build(
         "gl-runtime",
         "payload",
-        features,
+        &features,
         &format!("boards/{board}/linker.ld"),
+        target,
     ) {
         Ok(()) => {
             println!("xtask build: OK");
@@ -244,6 +294,14 @@ fn kernel_target(board: &str) -> Result<u64, String> {
     let kernel = profile.memory.image_addrs.kernel;
     let base = kernel.next_multiple_of(PLACEMENT_ALIGN);
     Ok(base + DUMP_TEXT_OFFSET)
+}
+
+/// Profile `entry.load_addr` — where a raw `payload: bin` image is loaded.
+fn entry_load_addr(board: &str) -> Result<u64, String> {
+    let path = format!("boards/{board}/profile.yaml");
+    let profile =
+        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
+    Ok(profile.entry.load_addr)
 }
 
 /// Guest image placement from the board profile (docs/04 §4): QEMU `loader`
@@ -466,7 +524,7 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
         ),
     ];
     for (pkg, bin, feat, script) in steps {
-        if let Err(e) = run_cargo_build(pkg, bin, feat, &script) {
+        if let Err(e) = run_cargo_build(pkg, bin, feat, &script, AARCH64_TARGET) {
             eprintln!("xtask build-stub: FAILED: {e}");
             return ExitCode::FAILURE;
         }
@@ -755,6 +813,7 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
         "mmu-bench",
         features,
         &format!("boards/{board}/linker.ld"),
+        AARCH64_TARGET,
     ) {
         eprintln!("xtask qemu --mmu-bench: FAILED: {e}");
         return ExitCode::FAILURE;
@@ -973,25 +1032,25 @@ fn cmd_assets() -> ExitCode {
 /// QEMU 10.0.13 (2026-12-01), the ELF path hands x0 = 0 AND writes no DTB —
 /// the payload's S2 memory discovery and boot prep need one staged via a
 /// loader device at the board's MEASURED_DTB_ADDR instead.
-fn machine_dtb(board: &str) -> Result<String, String> {
+fn machine_dtb(spec: &sim::SimSpec, board: &str) -> Result<String, String> {
     let path = format!("target/{board}.dtb");
-    let out = Command::new("qemu-system-aarch64")
+    let out = Command::new(&spec.qemu_binary)
         .args([
             "-M",
-            &format!("virt,dumpdtb={path}"),
+            &format!("{},dumpdtb={path}", spec.machine),
             "-cpu",
-            "cortex-a57",
+            &spec.cpu,
             "-m",
-            "1024M",
+            &spec.memory,
             "-smp",
-            "1",
+            &spec.smp,
             "-display",
             "none",
             "-monitor",
             "none",
         ])
         .output()
-        .map_err(|e| format!("spawn qemu-system-aarch64 (dumpdtb): {e}"))?;
+        .map_err(|e| format!("spawn {} (dumpdtb): {e}", spec.qemu_binary))?;
     if !out.status.success() || !std::path::Path::new(&path).exists() {
         return Err(format!(
             "dumpdtb failed: {}",
@@ -1041,7 +1100,31 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     if cmd_build(args) != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
-    let payload = format!("target/{AARCH64_TARGET}/release/payload");
+    // Device/simulator description (ADR-0025): emulator binary, machine
+    // args, payload format and staged addresses are data, not code.
+    let spec = match sim::load(&board) {
+        Ok(Some(s)) if s.kind == "qemu" => s,
+        Ok(Some(_)) => {
+            eprintln!("xtask qemu: {board} is a software-sim device — use gl-simdev");
+            return ExitCode::FAILURE;
+        }
+        Ok(None) => {
+            eprintln!("xtask qemu: {board} has no sim-device.yaml — nothing to run");
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("xtask qemu: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let target = match device_target(&board) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("xtask qemu: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let payload = format!("target/{target}/release/payload");
     // `--link <port|pty>`: serial on TCP (`--link 4444` → attach with
     // `--link tcp:127.0.0.1:4444`) or a PTY (`--link pty` → QEMU prints the
     // slave path on stderr; attach with `--link usb:/dev/pts/N` — the USB
@@ -1058,49 +1141,71 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     // the bare R0 banner.
     // `--el2`: enter the payload at EL2h (`-machine virt,virtualization=on`)
     // so the G3/GRM stage-2 path (docs/06 §4) runs — the payload installs
-    // stage-2 translation and drops to EL1h itself.
+    // stage-2 translation and drops to EL1h itself. aarch64-only feature.
     let el2 = args.iter().any(|a| a == "--el2");
+    if el2 && board != "qemu-virt-aarch64" {
+        eprintln!("xtask qemu: --el2 is only supported on qemu-virt-aarch64");
+        return ExitCode::FAILURE;
+    }
     let machine = if el2 {
         "virt,virtualization=on"
     } else {
-        "virt"
+        spec.machine.as_str()
     };
     let guest_images = ["--kernel", "--dtb", "--initrd"]
         .iter()
         .any(|f| arg_value(args, f).is_some());
-    let mut qemu = Command::new("qemu-system-aarch64");
+    let mut qemu = Command::new(&spec.qemu_binary);
+    let base_args = |display_none: bool| -> Vec<String> {
+        let mut v = vec![
+            "-M".to_string(),
+            machine.to_string(),
+            "-cpu".to_string(),
+            spec.cpu.clone(),
+            "-m".to_string(),
+            spec.memory.clone(),
+            "-smp".to_string(),
+            spec.smp.clone(),
+        ];
+        if display_none {
+            v.push("-display".to_string());
+            v.push("none".to_string());
+            v.push("-monitor".to_string());
+            v.push("none".to_string());
+        } else {
+            v.push("-nographic".to_string());
+        }
+        v.extend(spec.extra_args.iter().cloned());
+        v
+    };
     match (link_port, link_pty) {
         (Some(port), _) => {
-            qemu.args([
-                "-M",
-                machine,
-                "-cpu",
-                "cortex-a57",
-                "-m",
-                "1024M",
-                "-smp",
-                "1",
-                "-display",
-                "none",
-                "-monitor",
-                "none",
-            ])
-            .arg("-serial")
-            .arg(format!("tcp:127.0.0.1:{port},server,nowait"));
+            qemu.args(base_args(true))
+                .arg("-serial")
+                .arg(format!("tcp:127.0.0.1:{port},server,nowait"));
         }
         (None, true) => {
             // USB-gadget simulation: the serial UART lands on a PTY the host
             // opens as `usb:/dev/pts/N` (docs/10 §9). stderr stays inherited
             // so QEMU's "char device redirected to ..." line is visible.
-            qemu.args(qemu_base_args(machine)).arg("-serial").arg("pty");
+            qemu.args(base_args(true)).arg("-serial").arg("pty");
         }
         (None, false) => {
-            qemu.args(qemu_base_args(machine));
+            qemu.args(base_args(false));
         }
     }
-    qemu.arg("-kernel")
-        .arg(&payload)
-        .stdout(Stdio::piped())
+    match spec.payload {
+        sim::PayloadFmt::Elf => {
+            qemu.arg("-kernel").arg(&payload);
+        }
+        sim::PayloadFmt::Bin => {
+            // Raw image at the profile entry.load_addr.
+            let load = entry_load_addr(&board).unwrap_or(0);
+            qemu.arg("-device")
+                .arg(format!("loader,file={payload},addr={load:#x}"));
+        }
+    }
+    qemu.stdout(Stdio::piped())
         // pty mode needs stderr for QEMU's "char device redirected" line;
         // tcp/stdio modes keep it muted.
         .stderr(if link_pty {
@@ -1132,15 +1237,18 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             }
         }
     }
-    if board == "qemu-virt-aarch64" {
-        // ELF -kernel gets no QEMU-generated DTB (x0 = 0, nothing in RAM —
-        // measured 2026-12-01): stage the machine DTB at the board's
-        // MEASURED_DTB_ADDR (0x48000000, boards/qemu-virt-aarch64) so S2
-        // memory discovery works on this path too.
-        match machine_dtb(&board) {
+    if let Some(dtb_addr) = spec.staged_dtb_addr {
+        // The payload handover gives no DTB pointer on this path (measured on
+        // aarch64 ELF -kernel): stage the machine DTB at the sim spec's
+        // address so S2 memory discovery works headless too.
+        if !spec.dumpdtb {
+            eprintln!("xtask qemu: sim-device.yaml sets staged_dtb_addr but dumpdtb: false");
+            return ExitCode::FAILURE;
+        }
+        match machine_dtb(&spec, &board) {
             Ok(dtb) => {
                 qemu.arg("-device")
-                    .arg(format!("loader,file={dtb},addr=0x48000000"));
+                    .arg(format!("loader,file={dtb},addr={dtb_addr:#x}"));
             }
             Err(e) => {
                 eprintln!("xtask qemu: {e}");
@@ -1150,14 +1258,17 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     }
     if el2 {
         // Ghost-blk backing store (docs/05 M2): a deterministic 2 MiB image —
-        // page i filled with u32 i — loaded at the board's
-        // GHOST_BACKING_BASE (0x60000000, mirrored here like the DTB addr).
-        // The stage-2 map hides it from the guest; the GRM Ghost Layer
-        // serves reads from it until a write shadows the block.
+        // page i filled with u32 i — loaded at the sim spec's
+        // ghost_backing_addr. The stage-2 map hides it from the guest; the
+        // GRM Ghost Layer serves reads from it until a write shadows it.
+        let Some(backing_addr) = spec.ghost_backing_addr else {
+            eprintln!("xtask qemu: --el2 needs ghost_backing_addr in sim-device.yaml");
+            return ExitCode::FAILURE;
+        };
         match ghost_backing() {
             Ok(path) => {
                 qemu.arg("-device")
-                    .arg(format!("loader,file={path},addr=0x60000000"));
+                    .arg(format!("loader,file={path},addr={backing_addr:#x}"));
             }
             Err(e) => {
                 eprintln!("xtask qemu: {e}");
@@ -1168,7 +1279,10 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     let mut child = match qemu.spawn() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("xtask qemu: spawn qemu-system-aarch64: {e} (is it installed?)");
+            eprintln!(
+                "xtask qemu: spawn {}: {e} (is it installed?)",
+                spec.qemu_binary
+            );
             return ExitCode::FAILURE;
         }
     };

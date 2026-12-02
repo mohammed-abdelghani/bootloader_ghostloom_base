@@ -22,6 +22,7 @@ extern crate alloc;
 
 #[cfg(feature = "alloc")]
 pub mod board;
+pub mod device;
 pub mod error;
 pub mod hal;
 pub mod stub;
@@ -29,10 +30,11 @@ pub mod touch;
 
 #[cfg(feature = "alloc")]
 pub use board::{BoardError, BoardServices, StorageId};
+pub use device::{BspFacts, DeviceCaps, GhostFacts, RamDesc};
 pub use error::{BlkError, FbError, LinkError, SensorError};
 pub use hal::{
-    ByteLink, Console, FbInfo, Framebuffer, KeyInput, Keys, MemRegion, MemRegionKind, MemoryMap,
-    PixelFormat, Rect, Reset, Sensor, SensorKind, Timer,
+    ByteLink, Clock, Console, FbInfo, Framebuffer, IrqController, KeyInput, Keys, MemRegion,
+    MemRegionKind, MemoryMap, PixelFormat, Rect, Reset, Rng, Sensor, SensorKind, Timer, Watchdog,
 };
 pub use stub::{StubFramebuffer, StubKeyInput};
 pub use touch::{TouchAction, TouchEvent, TouchInput};

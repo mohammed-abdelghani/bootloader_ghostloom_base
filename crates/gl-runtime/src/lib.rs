@@ -1,11 +1,15 @@
-//! GhostLoom firmware runtime (docs/04 S1–S2 skeleton, P0-08).
+//! GhostLoom firmware runtime (docs/03 §5, ADR-0022).
 //!
-//! Scope: arch entry, early console (R0 banner), DTB memory discovery (R1),
-//! bump heap, panic handler (INV-5). The session machinery (S3–S7) lands with
-//! gl-core/gl-guard in later phases.
+//! Device-agnostic core: the boot flow, session machinery and console are
+//! driven entirely by the Device Profile (`.glp`, embedded by the board
+//! package) plus `BspFacts` — no board constants in this crate (INV-6).
+//! Arch- and machine-specific services (aarch64 stage-2/GRM/Ghost-blk,
+//! guest handoff) are `cfg`-gated and read the same context, so a device
+//! without those capabilities simply never runs them.
 //!
-//! Entry contract (docs/04 §2): interrupts masked, other cores parked, DTB in
-//! x0 (profile `entry.dtb_in_x0`), MMU/cache state not assumed.
+//! Entry contract (docs/04 §2): interrupts masked, other cores parked, DTB
+//! pointer in the arch register (`entry.dtb_in_x0`), MMU/cache state not
+//! assumed.
 
 #![no_std]
 #![allow(dead_code)]
@@ -13,23 +17,24 @@
 extern crate alloc;
 
 pub mod arch;
-#[cfg(feature = "board-qemu")]
-pub mod boot_qemu;
+pub mod boot;
 pub mod bump;
-#[cfg(feature = "board-qemu")]
-pub mod ghost_qemu;
-#[cfg(feature = "board-qemu")]
-pub mod grm_qemu;
+// aarch64-only services: stage-2 translation, GRM monitor, Ghost-blk and
+// the guest jump. Other architectures get graceful degradation — the boot
+// flow simply parks after the link session (DeviceCaps has no EL2/ghost).
+#[cfg(target_arch = "aarch64")]
+pub mod ghost;
+#[cfg(all(target_arch = "aarch64", feature = "guard"))]
+pub mod grm;
+#[cfg(target_arch = "aarch64")]
+pub mod guest_handoff;
 pub mod handoff;
-#[cfg(feature = "board-qemu")]
-pub mod handoff_qemu;
-#[cfg(feature = "board-qemu")]
-pub mod link_qemu;
+pub mod link;
 pub mod link_session;
 pub mod mmu;
 pub mod panic;
-#[cfg(feature = "board-qemu")]
-pub mod stage2_qemu;
+#[cfg(all(target_arch = "aarch64", feature = "guard"))]
+pub mod stage2;
 
 use bump::GlobalBump;
 use core::cell::UnsafeCell;
@@ -67,11 +72,12 @@ pub fn heap_window(regions: &[(u64, u64)], heap_floor: u64) -> Option<(u64, u64)
 }
 
 /// Bootstrap heap (S2): a static payload region backing the FIRST
-/// allocations, before the real heap window is known — the DTB parse itself
-/// allocates (gl-fdt builds an owned tree), and the parse is what tells us
-/// where the real heap goes. `init_heap` later replaces this region (bump
-/// semantics: fresh start, no per-allocation free — allocations from the
-/// bootstrap stay valid because the static is never unmapped).
+/// allocations, before the real heap window is known — the device-profile
+/// decode and the DTB parse itself allocate (gl-fdt builds an owned tree),
+/// and both run before the memory map tells us where the real heap goes.
+/// `init_heap` later replaces this region (bump semantics: fresh start, no
+/// per-allocation free — allocations from the bootstrap stay valid because
+/// the static is never unmapped).
 pub const BOOTSTRAP_HEAP_SIZE: usize = 256 * 1024;
 
 #[repr(align(8))]
@@ -80,7 +86,8 @@ struct BootstrapHeap([u64; BOOTSTRAP_HEAP_SIZE / 8]);
 static mut BOOTSTRAP_HEAP: BootstrapHeap = BootstrapHeap([0; BOOTSTRAP_HEAP_SIZE / 8]);
 
 /// Install the bootstrap heap (S2 entry, before any allocation — e.g.
-/// before the DTB parse). Later `init_heap` replaces it.
+/// before the profile decode and the DTB parse). Later `init_heap` replaces
+/// it.
 pub fn init_bootstrap_heap() {
     // Single core, pre-handoff (AP-7); the region is payload-static RAM and
     // only the allocator touches it after this. (Creating the raw pointer is
@@ -118,17 +125,89 @@ pub fn blackbox() -> Option<&'static mut gl_diag::BlackBox> {
 }
 
 /// Boot banner required by bring-up degree R0 (docs/08 §6).
-pub const BANNER: &str = "GhostLoom payload up (P0-08) — inherit, don't init\r\n";
+pub const BANNER: &str = "GhostLoom payload up — inherit, don't init\r\n";
 
-/// The firmware entry point, called by boot.S with x0 = DTB pointer.
-/// SAFETY: called once from boot.S per the profile `entry` contract;
-/// interrupts masked; other cores parked; DTB pointer valid or zero.
+/// The decoded Device Profile + BSP facts for this firmware build — the
+/// single source of device description the whole runtime reads (ADR-0022).
+/// Installed once by [`gl_runtime_kmain`] after the bootstrap heap is up
+/// (profile decode allocates) and before any device service runs.
+pub struct DeviceCtx {
+    /// Decoded `.glp` profile embedded by the board package.
+    pub profile: gl_profile::Profile,
+    /// BSP-declared facts with no profile schema field (staged DTB, guest
+    /// cmdline fallback, ghost/GRM windows).
+    pub facts: gl_hal::BspFacts,
+    /// The raw `.glp` bytes — hashed for the GL-Link `DeviceInfo` identity.
+    pub profile_glb: &'static [u8],
+}
+
+static mut CTX: Option<DeviceCtx> = None;
+
+/// The device context. Panics before [`init_device`] installs it — every
+/// caller runs strictly after S2 init (single core, AP-7).
+pub fn ctx() -> &'static DeviceCtx {
+    match try_ctx() {
+        Some(c) => c,
+        None => panic!("gl-runtime: device context used before init"),
+    }
+}
+
+/// `None` before the context is installed (panic path, host tests).
+pub fn try_ctx() -> Option<&'static DeviceCtx> {
+    // SAFETY: CTX is written exactly once in gl_runtime_kmain before any
+    // ctx() caller exists; single core, pre-handoff (AP-7) — no concurrent
+    // access is possible.
+    unsafe { (*core::ptr::addr_of_mut!(CTX)).as_ref() }
+}
+
+/// S2 device init shared by every firmware entry (payload, benches):
+/// bootstrap heap → `.glp` decode → publish [`DeviceCtx`]. A decode failure
+/// means a corrupted build artifact (the .glp is CRC-checked) — fail safe.
+///
+/// # Panics
+/// On profile decode failure (no console exists yet — it is built FROM the
+/// profile — so the panic is silent on the wire by design; the Black Box
+/// still records it for the next boot).
+pub fn init_device(profile_glb: &'static [u8], facts: gl_hal::BspFacts) {
+    init_bootstrap_heap();
+    let profile = match gl_profile::glp::decode(profile_glb) {
+        Ok(p) => p,
+        Err(_e) => panic!("gl-runtime: device profile decode failed"),
+    };
+    // SAFETY: single core, pre-handoff; CTX is written once, here, before
+    // any code path can call ctx().
+    unsafe {
+        *core::ptr::addr_of_mut!(CTX) = Some(DeviceCtx {
+            profile,
+            facts,
+            profile_glb,
+        });
+    }
+}
+
+/// The firmware entry point. Called by the arch boot assembly with the DTB
+/// pointer per the profile `entry` contract; `profile_glb`/`facts` come from
+/// the board package selected at build time (`--device <name>`).
+///
+/// Called once from the firmware bin's asm-called `gl_runtime_kmain` wrapper
+/// (the bin is the `extern "C"` entry; this is the Rust-side body — plain
+/// `fn`, not `extern "C"`, because `BspFacts`/slices are not FFI-safe).
+///
 /// # Safety
 ///
-/// Called once from boot.S; see the entry contract above.
-pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
+/// Called exactly once from the board's asm entry before any Rust code
+/// runs; `profile_glb` must be the `.glp` blob embedded by the board
+/// package and `facts` its matching `BspFacts` (ADR-0022).
+pub unsafe fn gl_runtime_kmain(
+    dtb_ptr: u64,
+    profile_glb: &'static [u8],
+    facts: gl_hal::BspFacts,
+) -> ! {
     unsafe {
-        // S2/R0: console first, then the Black Box (docs/09 §2: starts at S1).
+        init_device(profile_glb, facts);
+
+        // S2/R0: console first (built from the decoded profile — console
+        // kind/base/allowlist are all profile data), then the Black Box.
         let mut console = arch::early_console();
         console.write(BANNER.as_bytes());
         init_blackbox([0; 16]);
@@ -142,9 +221,14 @@ pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
         }
 
         // R1: parse the previous stage's DTB for the memory map. The parse
-        // allocates (gl-fdt's owned tree), so the bootstrap heap goes up
+        // allocates (gl-fdt's owned tree), so the bootstrap heap went up
         // FIRST and the real window replaces it once the DTB told us where.
-        init_bootstrap_heap();
+        // ELF-style handovers pass x0 = 0: fall back to the BSP's staged
+        // machine DTB (facts.staged_dtb, 0 = none).
+        let mut dtb_ptr = dtb_ptr;
+        if dtb_ptr == 0 {
+            dtb_ptr = facts.staged_dtb;
+        }
         if dtb_ptr != 0 {
             match gl_fdt::DeviceTree::parse(arch::slice_at(dtb_ptr, 1 << 20)) {
                 Ok(tree) => {
@@ -163,10 +247,12 @@ pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
                         init_heap(heap_base, heap_size);
                     }
                     // G3/GRM (docs/06 §4): EL2h entry → stage-2 identity map
-                    // + drop to EL1h. No-op at EL1; runs before any session
-                    // state so the whole boot + guest run translated.
-                    #[cfg(feature = "board-qemu")]
-                    stage2_qemu::install_if_el2(&mut console, &regions);
+                    // + drop to EL1h. aarch64 + `guard` feature only; reads
+                    // the ghost/GRM windows from the device context. No-op at
+                    // EL1; runs before any session state so the whole boot +
+                    // guest run translated.
+                    #[cfg(all(target_arch = "aarch64", feature = "guard"))]
+                    stage2::install_if_el2(&mut console, &regions);
                     let mut line = alloc::vec::Vec::new();
                     {
                         use core::fmt::Write as _;
@@ -192,22 +278,20 @@ pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
                 }
             }
         } else {
-            console.write(b"S2: no DTB pointer (entry.dtb_in_x0=false?)\r\n");
+            console.write(b"S2: no DTB pointer (entry.dtb_in_x0=false, no staged DTB)\r\n");
         }
 
-        // S5–S7 prep on QEMU: guest images sit at the profile image_addrs
-        // (loader devices); run preflight + DTB prep and print the BootPlan.
+        // S5–S7 prep: guest images sit at the profile image_addrs (loader
+        // devices); run preflight + DTB prep and print the BootPlan.
         // Then the GL-Link device session (S3 on the wire): handshake,
         // SESSION_OPEN, FILE_* staging into the same image slots, console —
         // it runs even without loader images because the host uploads them.
-        #[cfg(feature = "board-qemu")]
-        {
-            let plan = boot_qemu::try_guest_boot(&mut console);
-            link_qemu::run_link_session(&mut console, plan.as_ref());
-        }
+        // Both steps are fully profile-driven (ADR-0022).
+        let plan = boot::try_guest_boot(&mut console);
+        link::run_link_session(&mut console, plan.as_ref());
 
-        // The main session loop (S3–S7) arrives with gl-core; for P0-08 the
-        // payload parks safely after R0 (docs/08 §6: banner printed = R0 pass).
+        // The main session loop (S3–S7) arrives with gl-core; for now the
+        // payload parks safely after the link session (docs/08 §6).
         handoff::safe_halt()
     }
 }

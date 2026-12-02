@@ -1,0 +1,14 @@
+# Host-side simulator description for qemu-riscv64-virt (ADR-0025, Device B).
+# QEMU riscv64 -kernel provides the FDT in a1 itself — no staged DTB needed
+# (UNVERIFIED until first boot; if the handover differs, boot.S/profile are
+# the fix points).
+kind: qemu
+qemu:
+  binary: qemu-system-riscv64
+  machine: virt
+  cpu: rv64
+  memory: 128M
+  smp: "1"
+  payload: elf
+  dumpdtb: true
+  extra_args: []

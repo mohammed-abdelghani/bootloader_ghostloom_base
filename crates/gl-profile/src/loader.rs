@@ -403,12 +403,19 @@ fn parse_link(m: &VMap, path: &str) -> R<LinkCfg> {
 }
 
 fn parse_capabilities(m: &VMap, path: &str) -> R<Capabilities> {
+    // The five original fields are required; the ADR-0023 service flags are
+    // optional (default false) so older profiles stay valid (schema stays
+    // additive — profile_version is unchanged).
     Ok(Capabilities {
         dram_retention: req_bool(m, "dram_retention", path)?,
         el2_available: req_bool(m, "el2_available", path)?,
         wp_temporary: req_bool(m, "wp_temporary", path)?,
         usb_gadget: req_bool(m, "usb_gadget", path)?,
         iommu: req_bool(m, "iommu", path)?,
+        watchdog: get_bool(m, "watchdog", path)?.unwrap_or(false),
+        rng: get_bool(m, "rng", path)?.unwrap_or(false),
+        clock: get_bool(m, "clock", path)?.unwrap_or(false),
+        irq: get_bool(m, "irq", path)?.unwrap_or(false),
     })
 }
 

@@ -352,6 +352,14 @@ pub struct Capabilities {
     pub wp_temporary: bool,
     pub usb_gadget: bool,
     pub iommu: bool,
+    /// Watchdog keep-alive peripheral (ADR-0023; optional, default false).
+    pub watchdog: bool,
+    /// Cryptographic RNG peripheral (ADR-0023; optional, default false).
+    pub rng: bool,
+    /// Readable clock-frequency source (ADR-0023; optional, default false).
+    pub clock: bool,
+    /// Programmable interrupt controller (ADR-0023; optional, default false).
+    pub irq: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

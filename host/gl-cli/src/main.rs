@@ -13,6 +13,7 @@
 use std::process::ExitCode;
 
 mod chaos_cmd;
+mod device_new;
 mod explain;
 mod gltoml;
 mod link_client;
@@ -44,6 +45,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "gl new-board <vendor>-<board>",
         "يهيكل Board Package جديد من القالب (docs/08 §5)",
+    ),
+    (
+        "gl device new <name> [--kind software|qemu]",
+        "يهيكل جهاز جديد: profile + sim-device + conformance (ADR-0025)",
     ),
     (
         "gl chaos-check <chaos.yaml>",
@@ -96,6 +101,7 @@ fn main() -> ExitCode {
         Some("image-info") if args.len() >= 2 => image_info(&args[1]),
         Some("explain") => cmd_explain(args.get(1).map(String::as_str)),
         Some("new-board") if args.len() == 2 => cmd_new_board(&args[1]),
+        Some("device") if args.len() >= 3 && args[1] == "new" => cmd_device_new(&args[2..]),
         Some("chaos-check") if args.len() == 2 => cmd_chaos_check(&args[1]),
         Some("blackbox") if args.len() == 2 => cmd_blackbox(&args[1]),
         Some("patterns") => cmd_patterns(&args[1..]),
@@ -394,6 +400,49 @@ fn cmd_new_board(name: &str) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => fail("new-board", &e),
+    }
+}
+
+/// `gl device new <name> [--kind software|qemu]` (ADR-0025): scaffold a
+/// device — profile + simulator description + conformance overrides, and
+/// for `--kind qemu` the firmware BSP skeleton too.
+fn cmd_device_new(args: &[String]) -> ExitCode {
+    const CMD: &str = "device new";
+    let Some(name) = args.first() else {
+        return fail(CMD, "device new needs a name: gl device new <name>");
+    };
+    let kind = args
+        .windows(2)
+        .find(|w| w[0] == "--kind")
+        .map(|w| w[1].as_str())
+        .unwrap_or("software");
+    match device_new::create(name, kind) {
+        Ok(created) => {
+            let p = Palette::stdout();
+            let mut out = String::new();
+            out.push_str(&ui::rule(&p, &format!("device new · {name} ({kind})")));
+            out.push('\n');
+            out.push_str(&ui::step(
+                &p,
+                Sev::Ok,
+                "created",
+                &format!("{} file(s)", created.len()),
+            ));
+            out.push('\n');
+            for path in &created {
+                out.push_str(&format!("    {} {}\n", p.dim("├──"), p.accent(path)));
+            }
+            out.push('\n');
+            out.push_str(&ui::rule(&p, "الخطوات التالية"));
+            out.push('\n');
+            for (i, step) in device_new::DEVICE_NEXT_STEPS.iter().enumerate() {
+                out.push_str(&ui::numbered(&p, i + 1, step));
+                out.push('\n');
+            }
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(CMD, &e),
     }
 }
 

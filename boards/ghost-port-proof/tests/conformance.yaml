@@ -1,0 +1,4 @@
+# tests/conformance.yaml — what is skipped for this board and why (docs/14 §4)
+skips: []
+# - id: C-10
+#   reason: "dram_retention not claimed for this device"

@@ -16,29 +16,40 @@ impl AllowedRange {
     }
 }
 
-/// Allowlist over up to four inline ranges (no allocation: usable pre-heap).
+/// Allowlist over up to eight inline ranges (no allocation: usable pre-heap).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Allowlist {
-    slots: [Option<AllowedRange>; 4],
+    slots: [Option<AllowedRange>; 8],
 }
 
 impl Allowlist {
     /// Empty allowlist: no MMIO access is permitted (headless boots).
     pub const fn empty() -> Self {
-        Self { slots: [None; 4] }
+        Self { slots: [None; 8] }
+    }
+
+    /// Build from a slice (profile `hw_touch_allowlist` + console range).
+    /// Extra ranges beyond the inline capacity are dropped — an dropped
+    /// range fails *safe* (the access panics), never open.
+    pub fn from_ranges(ranges: &[AllowedRange]) -> Self {
+        let mut slots = [None; 8];
+        for (slot, r) in slots.iter_mut().zip(ranges.iter()) {
+            *slot = Some(*r);
+        }
+        Self { slots }
     }
 
     /// One allowed range (console-only boots).
     pub const fn single(r: AllowedRange) -> Self {
         Self {
-            slots: [Some(r), None, None, None],
+            slots: [Some(r), None, None, None, None, None, None, None],
         }
     }
 
     /// Two ranges (console + one device, e.g. the QEMU board).
     pub const fn two(r1: AllowedRange, r2: AllowedRange) -> Self {
         Self {
-            slots: [Some(r1), Some(r2), None, None],
+            slots: [Some(r1), Some(r2), None, None, None, None, None, None],
         }
     }
 

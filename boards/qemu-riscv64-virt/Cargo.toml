@@ -1,0 +1,18 @@
+# qemu-riscv64-virt Board Package (ADR-0022): Device B — different arch
+# (riscv64), different UART (ns16550), different memory map. Data-only
+# device description lives in profile.yaml → profile.glp; this crate carries
+# only the BSP glue the firmware needs before/around the profile.
+[package]
+name = "qemu-riscv64-virt-board"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "GhostLoom device package: QEMU virt machine on RISC-V 64 (ns16550 console)."
+
+[lints]
+workspace = true
+
+[dependencies]
+gl-hal = { path = "../../crates/gl-hal" }
+gl-drivers = { path = "../../crates/gl-drivers" }

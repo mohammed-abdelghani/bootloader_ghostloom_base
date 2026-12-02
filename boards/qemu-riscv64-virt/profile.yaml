@@ -1,0 +1,45 @@
+# Device B — QEMU virt machine on RISC-V 64 (ADR-0022/0025).
+# Different arch (riscv64 vs aarch64), different UART (ns16550 vs pl011),
+# different memory map. Every concrete address is UNVERIFIED until measured
+# on the first QEMU boot (INV-9) — QEMU `virt` documented values are used
+# as ASSUMED placeholders and tagged accordingly.
+profile_version: 1
+device: {name: qemu-riscv64-virt, vendor: qemu, soc: virt, arch: riscv64}
+maturity: experimental
+entry:
+  # QEMU riscv64 -kernel ELF: starts in M-mode at the ELF entry, a0 = hartid,
+  # a1 = FDT pointer (UNVERIFIED until first boot — the firmware reads the
+  # DTB from a1 via boot.S; if the handover differs this is the fix point).
+  # Firmware itself runs at M-mode for bring-up (S-mode drop is future work).
+  load_addr: 0x80200000    # UNVERIFIED: QEMU virt kernel link base convention
+  el: EL1                  # placeholder — riscv has no EL; firmware runs M-mode
+  dtb_in_x0: false         # riscv passes FDT in a1, not x0 — see boot.S
+  mmu_on_entry: disabled   # UNVERIFIED (QEMU starts with MMU off in M-mode)
+memory:
+  ram: [{base: 0x80000000, size: 128MiB}]  # UNVERIFIED: QEMU virt -m 128M window
+  image_addrs: {kernel: 0x84000000, dtb: 0x86000000, initrd: 0x87000000}  # UNVERIFIED
+console:
+  primary: {type: ns16550, base: 0x10000000, baud: 115200, inherited: true}  # UNVERIFIED: QEMU virt UART0
+storage: []
+ghost:
+  exposure: M0
+  guard_levels: []
+  ram_budget: 0%
+  on_full: snapshot-abort
+  verify_scope: []
+  export_snapshot: []
+guard:
+  levels: []
+  mmio_ranges: []
+  dtb_rules:
+    disable_nodes: []
+risk_map:
+  forbidden: []
+  forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"
+  watch: []
+  safe: [ns16550]
+hw_touch_allowlist:
+  - {base: 0x10000000, size: 0x1000, class: T1, owner: ns16550}   # UNVERIFIED
+  - {base: 0x10001000, size: 0x1000, class: T1, owner: virtio-mmio} # UNVERIFIED
+link: {order: [uart]}
+capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false, watchdog: false, rng: false, clock: false, irq: false}

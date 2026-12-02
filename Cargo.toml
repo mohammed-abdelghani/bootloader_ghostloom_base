@@ -6,6 +6,7 @@ resolver = "3"
 members = [
     "host/xtask",
     "host/gl-cli",
+    "host/gl-simdev",
     "crates/gl-hal",
     "crates/gl-guard",
     "crates/gl-ghost",
@@ -23,6 +24,7 @@ members = [
     "crates/gl-ui",
     "guest/ghost-kernel",
     "boards/qemu-virt-aarch64",
+    "boards/qemu-riscv64-virt",
 ]
 
 [workspace.package]

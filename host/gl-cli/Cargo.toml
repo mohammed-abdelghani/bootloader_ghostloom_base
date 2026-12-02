@@ -21,6 +21,7 @@ gl-ghost = { path = "../../crates/gl-ghost" }
 gl-diag = { path = "../../crates/gl-diag" }
 gl-core = { path = "../../crates/gl-core" }
 gl-link = { path = "../../crates/gl-link", features = ["std"] }
+toml = "0.9.8"
 
 [lints]
 workspace = true

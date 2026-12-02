@@ -173,3 +173,43 @@ impl core::ops::BitOrAssign for Keys {
 pub trait KeyInput {
     fn poll(&mut self) -> Keys;
 }
+
+/// Watchdog keep-alive (T0): the core pets it while a session is healthy;
+/// expiry must reset the device, never corrupt state (INV-5).
+// spec: 08-hal §2 + ADR-0023 (capability-gated; absent → core skips petting)
+pub trait Watchdog {
+    /// Arm the watchdog with the given timeout.
+    fn enable(&mut self, timeout_ms: u32);
+    /// Reload the counter (call periodically while healthy).
+    fn pet(&mut self);
+}
+
+/// Cryptographic/random entropy source (T0 read-only). Used for session
+/// nonces and any future key material — never for secrets at rest (INV-3).
+// spec: 08-hal §2 + ADR-0023
+pub trait Rng {
+    /// Fill `buf` with entropy; implementations must not return predictable
+    /// data when `DeviceCaps::RNG` is declared.
+    fn fill(&mut self, buf: &mut [u8]);
+}
+
+/// Clock-frequency query (T0 read-only). Clock *control* is out of scope —
+/// reconfiguring PLLs/clocks is forbidden (INV-2).
+// spec: 08-hal §2 + ADR-0023
+pub trait Clock {
+    /// Nominal CPU/bus frequency in Hz, or 0 when unknown.
+    fn cpu_hz(&self) -> u64;
+}
+
+/// Interrupt controller mask/ack surface (T0). The base boot flow runs with
+/// interrupts masked (docs/04 §2); this trait exists for drivers that need
+/// a managed IRQ line later — no in-tree consumer yet.
+// spec: 08-hal §2 + ADR-0023
+pub trait IrqController {
+    /// Unmask IRQ `n`.
+    fn enable(&mut self, n: u32);
+    /// Mask IRQ `n`.
+    fn disable(&mut self, n: u32);
+    /// Acknowledge a handled IRQ `n`.
+    fn ack(&mut self, n: u32);
+}

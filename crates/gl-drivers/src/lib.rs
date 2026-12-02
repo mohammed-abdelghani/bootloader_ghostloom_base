@@ -15,11 +15,13 @@
 
 pub mod allowlist;
 pub mod mmio;
+pub mod ns16550;
 pub mod pl011;
 pub mod timer;
 pub mod virtio_blk;
 
 pub use allowlist::{AllowedRange, Allowlist};
+pub use ns16550::Ns16550Uart;
 pub use pl011::Pl011Uart;
 pub use timer::GenericTimer;
 pub use virtio_blk::VirtioBlk;

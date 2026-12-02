@@ -450,6 +450,10 @@ pub fn to_value(p: &Profile) -> Value {
         ("wp_temporary", b(p.capabilities.wp_temporary)),
         ("usb_gadget", b(p.capabilities.usb_gadget)),
         ("iommu", b(p.capabilities.iommu)),
+        ("watchdog", b(p.capabilities.watchdog)),
+        ("rng", b(p.capabilities.rng)),
+        ("clock", b(p.capabilities.clock)),
+        ("irq", b(p.capabilities.irq)),
     ]);
 
     let mut root: Vec<(&str, Value)> = vec![

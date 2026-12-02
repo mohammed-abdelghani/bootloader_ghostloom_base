@@ -87,11 +87,14 @@ jobs:
         with:
           toolchain: "1.99.1"
           components: rustfmt, clippy
-          targets: aarch64-unknown-none, aarch64-unknown-none-softfloat
+          targets: aarch64-unknown-none, aarch64-unknown-none-softfloat, riscv64gc-unknown-none-elf
       - uses: Swatinem/rust-cache@v2
       - name: install QEMU
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc
       - run: cargo xtask qemu --board qemu-virt-aarch64
+      # Device B (ADR-0022): RISC-V virt + ns16550 — different arch, UART,
+      # memory map; same firmware core, profile-driven.
+      - run: cargo xtask qemu --board qemu-riscv64-virt
       - run: cargo xtask qemu --board qemu-virt-aarch64 --stub
       - run: cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench
       # G3/GRM stage-2 (docs/06 §4): EL2h entry → stage-2 tables → EL1h drop.
@@ -182,3 +185,25 @@ jobs:
           grep -q "GK.promote ok" /tmp/gk-out.txt
           grep -q "GK-END" /tmp/gk-out.txt
           pkill -f "qemu-system-aarch64.*4780" || true
+
+  # Device conformance matrix (ADR-0025, docs/14 §4): the same C-01…C-11
+  # suite against every device — QEMU boards and gl-simdev software devices.
+  conformance:
+    name: conformance (all devices)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [qemu-virt-aarch64, qemu-riscv64-virt, sim-usb-cdc, ghost-port-proof]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: aarch64-unknown-none, aarch64-unknown-none-softfloat, riscv64gc-unknown-none-elf
+      - uses: Swatinem/rust-cache@v2
+      - name: install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc
+      - run: cargo xtask conformance --device ${{ matrix.device }}

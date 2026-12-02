@@ -7,6 +7,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(include_str!("../../../arch/aarch64/boot.S"));
+#[cfg(target_arch = "riscv64")]
+core::arch::global_asm!(include_str!("../../../arch/riscv64/boot.S"));
 
 // Linker-provided symbols (addresses only, never dereferenced here).
 unsafe extern "C" {
@@ -17,14 +19,10 @@ unsafe extern "C" {
     static __payload_end: u8;
 }
 
-/// Early console base, set by the payload bin before `kmain` (board package
-/// reads it from its profile). 0 = no console yet.
+/// Console base registered once the profile-driven console is built — the
+/// MMU enable path sanity-checks that this MMIO address stays on a Device
+/// slot (a cacheable UART mapping would stall, INV-5). 0 before S2.
 static EARLY_CONSOLE_BASE: AtomicU64 = AtomicU64::new(0);
-
-/// Register the early console (board package, before kmain).
-pub fn set_early_console(base: u64) {
-    EARLY_CONSOLE_BASE.store(base, Ordering::Release);
-}
 
 /// The registered early-console base (0 before registration) — the MMU
 /// enable path sanity-checks that this MMIO address stays on a Device slot
@@ -33,39 +31,141 @@ pub fn early_console_base() -> u64 {
     EARLY_CONSOLE_BASE.load(Ordering::Acquire)
 }
 
-/// The R0 console: profile-declared UART, allowlisted by the board.
-/// Allocation-free on purpose: it is built BEFORE the heap is up (S2 — the
-/// first allocation must not happen before `init_heap`; the old `Box<dyn …>`
-/// version panicked silently there — measured on the first QEMU run, P0-17).
+/// One UART device: the two console/link parts the profile can name today
+/// (docs/07 `console.primary.type`). Both implement `Console` + `ByteLink`
+/// so the same object can serve the R0 banner and the GL-Link session.
+pub enum Uart {
+    Pl011(gl_drivers::Pl011Uart),
+    Ns16550(gl_drivers::Ns16550Uart),
+}
+
+impl gl_hal::Console for Uart {
+    fn write(&mut self, bytes: &[u8]) {
+        match self {
+            Uart::Pl011(c) => c.write(bytes),
+            Uart::Ns16550(c) => c.write(bytes),
+        }
+    }
+    fn read(&mut self, buf: &mut [u8]) -> usize {
+        match self {
+            Uart::Pl011(c) => c.read(buf),
+            Uart::Ns16550(c) => c.read(buf),
+        }
+    }
+}
+
+impl gl_hal::ByteLink for Uart {
+    fn send(&mut self, bytes: &[u8]) -> Result<usize, gl_hal::LinkError> {
+        match self {
+            Uart::Pl011(c) => c.send(bytes),
+            Uart::Ns16550(c) => c.send(bytes),
+        }
+    }
+    fn recv(&mut self, buf: &mut [u8]) -> Result<usize, gl_hal::LinkError> {
+        match self {
+            Uart::Pl011(c) => c.recv(buf),
+            Uart::Ns16550(c) => c.recv(buf),
+        }
+    }
+    fn mtu(&self) -> usize {
+        match self {
+            Uart::Pl011(c) => c.mtu(),
+            Uart::Ns16550(c) => c.mtu(),
+        }
+    }
+}
+
+/// The R0 console: profile-declared UART, allowlisted by the profile's
+/// `hw_touch_allowlist` (+ the console range itself). Allocation-light on
+/// purpose: it is built right after the profile decode, before the heap.
 // spec: 08-hal §6 R0 (banner printed on the profile console)
 pub enum EarlyConsole {
     Null(NullConsole),
-    Pl011(gl_drivers::Pl011Uart),
+    Uart(alloc::boxed::Box<Uart>),
 }
 
 impl gl_hal::Console for EarlyConsole {
     fn write(&mut self, bytes: &[u8]) {
         match self {
             EarlyConsole::Null(c) => c.write(bytes),
-            EarlyConsole::Pl011(c) => c.write(bytes),
+            EarlyConsole::Uart(c) => c.write(bytes),
         }
     }
     fn read(&mut self, buf: &mut [u8]) -> usize {
         match self {
             EarlyConsole::Null(c) => c.read(buf),
-            EarlyConsole::Pl011(c) => c.read(buf),
+            EarlyConsole::Uart(c) => c.read(buf),
         }
     }
 }
 
-pub fn early_console() -> EarlyConsole {
-    let base = EARLY_CONSOLE_BASE.load(Ordering::Acquire);
-    if base == 0 {
-        EarlyConsole::Null(NullConsole)
-    } else {
-        let allow = gl_drivers::Allowlist::single(gl_drivers::AllowedRange { base, size: 0x1000 });
-        EarlyConsole::Pl011(gl_drivers::Pl011Uart::inherited(base, allow))
+/// MMIO allowlist for this device: every `hw_touch_allowlist` range plus
+/// the console range (a profile that forgets to list its console still
+/// gets a working R0 banner — the console is the device's own debug port,
+/// not a peripheral the firmware "touches").
+fn mmio_allowlist(profile: &gl_profile::Profile, console_base: u64) -> gl_drivers::Allowlist {
+    use alloc::vec::Vec;
+    let mut ranges = Vec::with_capacity(profile.hw_touch_allowlist.len() + 1);
+    ranges.push(gl_drivers::AllowedRange {
+        base: console_base,
+        size: 0x1000,
+    });
+    for t in &profile.hw_touch_allowlist {
+        // Dedupe the console range if the profile already lists it.
+        if t.base == console_base {
+            continue;
+        }
+        ranges.push(gl_drivers::AllowedRange {
+            base: t.base,
+            size: t.size,
+        });
     }
+    gl_drivers::Allowlist::from_ranges(&ranges)
+}
+
+/// Build the UART named by `console` (`type`/`base` from the profile).
+/// `inherited` mode: no configuration, INV-2.
+fn uart_for(kind: &str, base: u64, allow: gl_drivers::Allowlist) -> Option<Uart> {
+    match kind {
+        "pl011" => Some(Uart::Pl011(gl_drivers::Pl011Uart::inherited(base, allow))),
+        "ns16550" => Some(Uart::Ns16550(gl_drivers::Ns16550Uart::inherited(
+            base, allow,
+        ))),
+        _ => None,
+    }
+}
+
+/// The profile's primary console as a `Console` (R0 banner + logs).
+/// `Null` before the device context exists (panic path) or when the profile
+/// names no known console — graceful degradation, never a guess (INV-6).
+pub fn early_console() -> EarlyConsole {
+    let Some(ctx) = crate::try_ctx() else {
+        return EarlyConsole::Null(NullConsole);
+    };
+    let dev = &ctx.profile.console.primary;
+    if dev.base == 0 {
+        return EarlyConsole::Null(NullConsole);
+    }
+    let allow = mmio_allowlist(&ctx.profile, dev.base);
+    match uart_for(&dev.kind, dev.base, allow) {
+        Some(u) => {
+            EARLY_CONSOLE_BASE.store(dev.base, Ordering::Release);
+            EarlyConsole::Uart(alloc::boxed::Box::new(u))
+        }
+        None => EarlyConsole::Null(NullConsole),
+    }
+}
+
+/// A second UART instance for the GL-Link session (`ByteLink`), built from
+/// the same profile console. `None` when the device has no usable console —
+/// link-capable transports (USB/net) arrive with their own selectors.
+pub fn link_uart() -> Option<Uart> {
+    let ctx = crate::ctx();
+    let dev = &ctx.profile.console.primary;
+    if dev.base == 0 {
+        return None;
+    }
+    uart_for(&dev.kind, dev.base, mmio_allowlist(&ctx.profile, dev.base))
 }
 
 /// Headless-safe console until the real one is up.

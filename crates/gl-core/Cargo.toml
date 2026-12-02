@@ -12,6 +12,7 @@ description = "GhostLoom core: session lifecycle state machine and session manif
 [dependencies]
 gl-fdt = { path = "../gl-fdt" }
 gl-guard = { path = "../gl-guard" }
+gl-link = { path = "../gl-link" }
 gl-loader = { path = "../gl-loader" }
 gl-profile = { path = "../gl-profile", default-features = false }
 

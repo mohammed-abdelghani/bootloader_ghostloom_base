@@ -241,6 +241,11 @@ fn allowlist_covers(p: &Profile, base: u64, size: u64, class: Option<TouchClass>
 }
 
 fn l012(p: &Profile, f: &mut Vec<LintFinding>) {
+    // Headless devices (ADR-0023 capability fallback): `type: none` declares
+    // no console MMIO at all — there is no range to cover.
+    if p.console.primary.kind == "none" {
+        return;
+    }
     if !allowlist_covers(p, p.console.primary.base, 0x1000, None) {
         f.push(LintFinding::err(
             "L-012",

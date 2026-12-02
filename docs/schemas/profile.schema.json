@@ -578,6 +578,18 @@
         },
         "iommu": {
           "type": "boolean"
+        },
+        "watchdog": {
+          "type": "boolean"
+        },
+        "rng": {
+          "type": "boolean"
+        },
+        "clock": {
+          "type": "boolean"
+        },
+        "irq": {
+          "type": "boolean"
         }
       }
     },

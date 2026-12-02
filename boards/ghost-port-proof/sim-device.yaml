@@ -1,0 +1,7 @@
+# sim-device.yaml — <ghost-port-proof> (ADR-0025). kind: software runs
+# under `gl-simdev`; the usb-cdc link is a TCP endpoint on the host.
+kind: software
+listen: "127.0.0.1:4742"
+console: none        # none | stderr — where device Console output goes
+sessions: 4          # max GL-Link sessions before gl-simdev exits
+faults: {}           # drop_after_rx_bytes: N → disconnect-mid-upload fault

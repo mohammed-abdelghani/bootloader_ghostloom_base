@@ -35,6 +35,14 @@ impl TcpLink {
         stream.set_nonblocking(true)?;
         Ok(Self { stream })
     }
+
+    /// Wrap an accepted/connected stream (device side: `gl-simdev` accepts
+    /// the host's `tcp:` link the same way QEMU's `-serial tcp:...,server`
+    /// does — docs/10 §1).
+    pub fn from_stream(stream: TcpStream) -> std::io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self { stream })
+    }
 }
 
 impl ByteLink for TcpLink {

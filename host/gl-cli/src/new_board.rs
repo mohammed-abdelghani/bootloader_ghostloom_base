@@ -43,7 +43,7 @@ link: {order: [uart]}
 capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false}
 "#;
 
-const HARDWARE_TEMPLATE: &str = r#"# HARDWARE.md — <vendor>-<board>
+pub const HARDWARE_TEMPLATE: &str = r#"# HARDWARE.md — <vendor>-<board>
 # Physical facts a developer needs (docs/13 §3). Mark anything unconfirmed
 # as UNVERIFIED and cite the source when it is confirmed (INV-9).
 - UART/debug port: UNVERIFIED (connector, voltage, baud)
@@ -53,7 +53,7 @@ const HARDWARE_TEMPLATE: &str = r#"# HARDWARE.md — <vendor>-<board>
 - Safety notes: eFuse/OTP/RPMB locations, calibration partitions
 "#;
 
-const CONFORMANCE_TEMPLATE: &str = r#"# tests/conformance.yaml — what is skipped for this board and why (docs/14 §4)
+pub const CONFORMANCE_TEMPLATE: &str = r#"# tests/conformance.yaml — what is skipped for this board and why (docs/14 §4)
 skips: []
 # - id: C-10
 #   reason: "dram_retention not claimed for this device"

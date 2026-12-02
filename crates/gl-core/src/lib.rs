@@ -16,7 +16,6 @@ pub mod error;
 pub mod id;
 pub mod manifest;
 pub mod session;
-pub mod sha256;
 pub mod state;
 
 pub use boot::{
@@ -29,5 +28,7 @@ pub use manifest::{
     ImageDigest, PostVerify, PreVerifyEntry, SessionManifest, SessionOutcome, VerifyResult,
 };
 pub use session::Session;
-pub use sha256::{Sha256, sha256, sha256_hex};
+// SHA-256 moved to gl-link (device session hashing lives there); kept as a
+// re-export so existing host-tool imports keep working (ADR-0024).
+pub use gl_link::sha256::{Sha256, sha256, sha256_hex};
 pub use state::{SessionEvent, SessionState};

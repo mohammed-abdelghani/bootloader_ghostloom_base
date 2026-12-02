@@ -53,7 +53,7 @@ const GHOST_VERSION: u64 = 2;
 /// write (docs/05 §9, INV-1 exception path).
 const PROMOTE_TOKEN: u64 = 0x5052_4F4D; // "PROM"
 
-// Mailbox meta page layout (base = board_qemu::GHOST_MAILBOX):
+// Mailbox meta page layout (base = crate::ctx().facts.ghost.mailbox):
 const MBX_MAGIC: usize = 0x00; // u32 'GHMB'
 const MBX_VERSION: usize = 0x04; // u32 = 1
 const MBX_LBA: usize = 0x08; // u64
@@ -158,16 +158,16 @@ static GHOST: GhostCell = GhostCell(UnsafeCell::new(None));
 /// and HVC ghost calls return ST_ERR (never a silent wrong answer).
 pub fn init() -> Result<(), &'static str> {
     let backing = RamBacking {
-        base: board_qemu::GHOST_BACKING_BASE,
-        size: board_qemu::GHOST_BACKING_SIZE,
+        base: crate::ctx().facts.ghost.backing_base,
+        size: crate::ctx().facts.ghost.backing_size,
     };
     // SAFETY: the shadow region is reserved RAM inside /memory, excluded
     // from the guest stage-2 map; only this function and the EL2 monitor
     // ever touch it. header.encode writes the first HEADER_SIZE bytes.
     let region = unsafe {
         core::slice::from_raw_parts_mut(
-            board_qemu::GHOST_SHADOW_BASE as *mut u8,
-            board_qemu::GHOST_SHADOW_SIZE as usize,
+            crate::ctx().facts.ghost.shadow_base as *mut u8,
+            crate::ctx().facts.ghost.shadow_size as usize,
         )
     };
     let cfg = GhostConfig {
@@ -195,7 +195,7 @@ pub fn init() -> Result<(), &'static str> {
 /// these bytes before the HVC; reads are volatile by contract.
 #[inline]
 fn mbx() -> *mut u8 {
-    board_qemu::GHOST_MAILBOX as *mut u8
+    crate::ctx().facts.ghost.mailbox as *mut u8
 }
 
 #[inline]

@@ -47,6 +47,36 @@ pub unsafe fn write_u32(addr: u64, value: u32, allow: &Allowlist) {
     }
 }
 
+/// Volatile u8 read — byte-wide registers (e.g. NS16550: its registers are
+/// one byte each; a 32-bit access at offset 5 is unaligned and faults on
+/// RISC-V, and reads neighbouring registers on real hardware).
+// SAFETY: see read_u32; the allowlist check enforces the touch policy.
+/// # Safety
+///
+/// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
+pub unsafe fn read_u8(addr: u64, allow: &Allowlist) -> u8 {
+    unsafe {
+        if let Err(v) = allow.check(addr, 1) {
+            on_violation(v);
+        }
+        read_volatile(addr as *const u8)
+    }
+}
+
+/// Volatile u8 write — see [`read_u8`].
+// SAFETY: see read_u32; the allowlist check enforces the touch policy.
+/// # Safety
+///
+/// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
+pub unsafe fn write_u8(addr: u64, value: u8, allow: &Allowlist) {
+    unsafe {
+        if let Err(v) = allow.check(addr, 1) {
+            on_violation(v);
+        }
+        write_volatile(addr as *mut u8, value);
+    }
+}
+
 /// Volatile u64 read (64-bit registers, e.g. virtio queue addresses).
 // SAFETY: see read_u32; the same allowlist rule applies (width 8).
 /// # Safety

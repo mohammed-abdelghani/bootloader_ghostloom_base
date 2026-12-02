@@ -43,27 +43,32 @@ const FB_H: u32 = 2340;
 
 const BANNER: &str = "GhostLoom MMU bench (P0-13 / ADR-0016) - inherit, don't init\r\n";
 
-/// Board wiring (mirrors `payload.rs`): the early console from the board
-/// package, then the bench main. The bench needs a RAM map (it sizes the
-/// heap from the RAM regions), so where the handover left x0 = 0 it reads
-/// the DTB the runner placed at the board's measured DTB address (the ELF
-/// `-kernel` path passes x0 = 0 — profile.yaml entry notes, P0-17), and if
-/// even that is missing it falls back to the board's declared RAM constants.
+#[cfg(feature = "board-qemu-virt-aarch64")]
+use board_qemu as board;
+
+#[cfg(not(feature = "board-qemu-virt-aarch64"))]
+compile_error!("mmu-bench requires --features board-qemu-virt-aarch64,firmware,bench");
+
+/// Board wiring (mirrors `payload.rs`): install the device context (profile
+/// decode → console/allowlist), then the bench main. The bench needs a RAM
+/// map (it sizes the heap from the RAM regions), so where the handover left
+/// x0 = 0 it falls back to the BSP's staged DTB address — the ELF `-kernel`
+/// path passes x0 = 0 (profile.yaml entry notes, P0-17).
 #[unsafe(no_mangle)]
 pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
-    #[cfg(feature = "board-qemu")]
-    gl_runtime::arch::set_early_console(board_qemu::EARLY_CONSOLE_BASE);
+    gl_runtime::init_device(board::PROFILE_GLP, board::FACTS);
     #[allow(unused_mut)]
     let mut dtb = dtb;
-    #[cfg(feature = "board-qemu")]
     if dtb == 0 {
-        dtb = board_qemu::MEASURED_DTB_ADDR;
+        dtb = board::FACTS.staged_dtb;
     }
     // Board RAM constants as the announced fallback when no DTB is usable.
-    #[cfg(feature = "board-qemu")]
-    let fallback_ram = Some((board_qemu::RAM_BASE, board_qemu::RAM_SIZE));
-    #[cfg(not(feature = "board-qemu"))]
-    let fallback_ram = None;
+    let fallback_ram = gl_runtime::ctx()
+        .profile
+        .memory
+        .ram
+        .first()
+        .map(|r| (r.base, r.size));
 
     // SAFETY: called once from boot.S per the profile entry contract.
     unsafe { run_bench(dtb, fallback_ram) }
@@ -338,9 +343,9 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     print_state(&mut console, "pre", &pre);
 
     // S2: DTB → RAM regions → heap (the same window logic as the payload).
-    // The parse allocates, so the bootstrap heap goes up first; the real
-    // window replaces it once the DTB (or the board fallback) told us where.
-    gl_runtime::init_bootstrap_heap();
+    // The bootstrap heap + device context were installed by init_device in
+    // gl_runtime_kmain; the parse allocates into it, and the real window
+    // replaces it once the DTB (or the board fallback) told us where.
     let mut ram: [(u64, u64); arch::MAX_RAM_REGIONS] = [(0, 0); arch::MAX_RAM_REGIONS];
     if dtb != 0 {
         // SAFETY: the previous stage guarantees the DTB pointer (docs/04 §2);

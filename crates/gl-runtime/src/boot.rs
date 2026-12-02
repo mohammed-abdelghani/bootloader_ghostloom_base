@@ -1,20 +1,23 @@
-//! QEMU boot-path prep (docs/04 §6 S5–S7, `board-qemu` only).
+//! Boot-path prep (docs/04 §6 S5–S7) — device-agnostic (ADR-0022).
 //!
-//! Guest images sit in RAM at the profile `image_addrs` once the QEMU
-//! `loader` devices have run (`cargo xtask qemu --kernel/--dtb/--initrd`).
-//! This module runs gl-core's preflight + guest-DTB preparation on them and
-//! prints the resulting [`gl_core::BootPlan`], then parks before handoff.
+//! Guest images sit in RAM at the profile `image_addrs` once the loader
+//! devices (QEMU `loader`, host upload, …) have run. This module runs
+//! gl-core's preflight + guest-DTB preparation on them and prints the
+//! resulting [`gl_core::BootPlan`], then parks before handoff.
 //!
 //! Until the GL-Link session (S3–S5) exists, the session id is zero and the
 //! initrd range is empty — both are session inputs delivered over the link,
-//! not board facts. `image_size == 0` in the kernel header reserves one page
-//! for the disjointness check, the same convention as `gl_loader::place_kernel`.
+//! not device facts. `image_size == 0` in the kernel header reserves one
+//! page for the disjointness check, the same convention as
+//! `gl_loader::place_kernel`.
+//!
+//! Every address comes from the decoded Device Profile / `BspFacts` in
+//! [`crate::ctx`] — nothing here names a board (INV-6).
 
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::fmt::Write as _;
 use gl_core::{BootInputs, BootPlan, prepare_boot_ram};
-use gl_profile::{DtbRules, El, ImageAddrs, Memory, RamRegion};
+use gl_profile::El;
 
 const KERNEL_HEADER_LEN: usize = 0x40;
 /// Upper bound for the kernel span slice when `image_size` is known; the
@@ -32,8 +35,11 @@ fn emit(console: &mut dyn gl_hal::Console, args: core::fmt::Arguments<'_>) {
 }
 
 fn has_fdt(addr: u64) -> bool {
-    // SAFETY: `addr` is a board-declared RAM/loader address inside the first
-    // RAM region; the first 4 bytes are always mapped.
+    if addr == 0 {
+        return false;
+    }
+    // SAFETY: `addr` is a profile/BSP-declared RAM or loader address; the
+    // first 4 bytes are always mapped when the address is real.
     let b = unsafe { crate::arch::slice_at(addr, 4) };
     b == FDT_MAGIC
 }
@@ -49,38 +55,6 @@ fn dtb_len(addr: u64) -> usize {
         size
     } else {
         gl_loader::DTB_MAX as usize
-    }
-}
-
-fn image_addrs() -> ImageAddrs {
-    ImageAddrs {
-        kernel: board_qemu::IMAGE_KERNEL_ADDR,
-        dtb: board_qemu::IMAGE_DTB_ADDR,
-        initrd: board_qemu::IMAGE_INITRD_ADDR,
-    }
-}
-
-fn memory() -> Memory {
-    Memory {
-        ram: alloc::vec![RamRegion {
-            base: board_qemu::RAM_BASE,
-            size: board_qemu::RAM_SIZE,
-        }],
-        forbidden_ranges: Vec::new(),
-        image_addrs: image_addrs(),
-    }
-}
-
-/// G1 `dtb_rules` mirrored from profile.yaml `guard.dtb_rules` via the board
-/// package (the firmware has no YAML parser before the session is up).
-fn dtb_rules() -> DtbRules {
-    DtbRules {
-        disable_nodes: board_qemu::G1_DISABLE_NODES
-            .iter()
-            .map(|s| String::from(*s))
-            .collect(),
-        remove_aliases: Vec::new(),
-        add_reserved: Vec::new(),
     }
 }
 
@@ -105,7 +79,7 @@ fn print_plan(console: &mut dyn gl_hal::Console, plan: &BootPlan) {
 }
 
 pub(crate) fn kernel_at(kaddr: u64) -> Option<(&'static [u8], gl_loader::ImageHeader)> {
-    // SAFETY: `kaddr` is a board-declared RAM address inside the first RAM
+    // SAFETY: `kaddr` is a profile/BSP-declared RAM address inside a RAM
     // region; the 64-byte Image header is always mapped.
     let header = unsafe { crate::arch::slice_at(kaddr, KERNEL_HEADER_LEN) };
     let image = gl_loader::parse_image(header).ok()?;
@@ -116,28 +90,42 @@ pub(crate) fn kernel_at(kaddr: u64) -> Option<(&'static [u8], gl_loader::ImageHe
         // convention); the fixed profile addresses keep the check honest.
         0x1000
     };
-    // SAFETY: `kaddr` is inside the first RAM region and `klen` is bounded by
-    // KERNEL_SPAN_MAX, far below the 1 GiB region end.
+    // SAFETY: `kaddr` is inside a profile RAM region and `klen` is bounded by
+    // KERNEL_SPAN_MAX, far below any region end.
     let kernel = unsafe { crate::arch::slice_at(kaddr, klen) };
     Some((kernel, image))
 }
 
-/// Guest DTB source: an explicit --dtb / link-uploaded image at IMAGE_DTB_ADDR
-/// wins; otherwise QEMU's generated DTB at MEASURED_DTB_ADDR is the machine
-/// description. Returns (address, bytes).
+/// Guest DTB source: an explicit --dtb / link-uploaded image at
+/// `image_addrs.dtb` wins; otherwise the BSP's staged machine DTB
+/// (`facts.staged_dtb`, e.g. the address a bootloader staged for us) is the
+/// machine description. Returns (address, bytes).
 pub(crate) fn dtb_source() -> Option<(u64, &'static [u8])> {
-    let daddr = if has_fdt(board_qemu::IMAGE_DTB_ADDR) {
-        board_qemu::IMAGE_DTB_ADDR
-    } else if has_fdt(board_qemu::MEASURED_DTB_ADDR) {
-        board_qemu::MEASURED_DTB_ADDR
+    let ctx = crate::ctx();
+    let addrs = ctx.profile.memory.image_addrs;
+    let daddr = if has_fdt(addrs.dtb) {
+        addrs.dtb
+    } else if has_fdt(ctx.facts.staged_dtb) {
+        ctx.facts.staged_dtb
     } else {
         return None;
     };
     let dlen = dtb_len(daddr);
     // SAFETY: `daddr` passed `has_fdt`; `dlen` is the FDT totalsize clamped to
-    // DTB_MAX, inside the first RAM region.
+    // DTB_MAX, inside a RAM region.
     let dtb = unsafe { crate::arch::slice_at(daddr, dlen) };
     Some((daddr, dtb))
+}
+
+/// EL the guest is entered at: `handoff.el_for_guest` when the profile sets
+/// it, else the firmware entry EL (docs/07 §4 — same rule as
+/// `gl_core::prepare_boot_profile`).
+fn guest_el() -> El {
+    let p = &crate::ctx().profile;
+    p.handoff
+        .as_ref()
+        .and_then(|h| h.el_for_guest)
+        .unwrap_or(p.entry.el)
 }
 
 /// S5 preflight + S7 DTB prep on already-placed image slices; prints the plan.
@@ -150,6 +138,7 @@ pub(crate) fn prep(
     session_id: [u8; 16],
     ghost_region: Option<(u64, u64)>,
 ) -> Option<BootPlan> {
+    let ctx = crate::ctx();
     let inputs = BootInputs {
         kernel,
         dtb,
@@ -158,7 +147,12 @@ pub(crate) fn prep(
         session_id,
         ghost_region,
     };
-    match prepare_boot_ram(&memory(), &dtb_rules(), El::El1, &inputs) {
+    match prepare_boot_ram(
+        &ctx.profile.memory,
+        &ctx.profile.guard.dtb_rules,
+        guest_el(),
+        &inputs,
+    ) {
         Ok(plan) => {
             print_plan(console, &plan);
             Some(plan)
@@ -175,7 +169,9 @@ pub(crate) fn prep(
 /// the GL-Link session can stage uploaded images against it.
 // spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready) + 07-profile §4
 pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
-    let Some((kernel, _image)) = kernel_at(board_qemu::IMAGE_KERNEL_ADDR) else {
+    let ctx = crate::ctx();
+    let kaddr = ctx.profile.memory.image_addrs.kernel;
+    let Some((kernel, _image)) = kernel_at(kaddr) else {
         emit(
             console,
             format_args!("S5: no guest kernel at image_addrs.kernel — safe halt"),
@@ -191,7 +187,7 @@ pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
         kernel,
         dtb,
         &[],
-        board_qemu::GUEST_CMDLINE,
+        ctx.facts.guest_cmdline,
         [0; 16],
         None,
     )

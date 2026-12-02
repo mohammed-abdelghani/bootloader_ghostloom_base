@@ -1,8 +1,8 @@
-//! Minimal `gl.toml` reader (docs/11 §1): flat `key = "value"` pairs with
-//! `#` comments and `[section]` headers (skipped). Covers the documented
-//! defaults — `board`, `link`, `kernel`, `dtb`, `initrd`, `cmdline`,
-//! `exposure`, `timeout` — without pulling a TOML crate into the host tool.
-//! Values containing `#` or newlines are out of scope for this subset.
+//! `gl.toml` defaults reader (docs/11 §1, ADR-0024): a real TOML parser
+//! (`toml` crate) replacing the old hand-rolled subset. Semantics stay
+//! flat: top-level `key = "value"` string pairs become defaults; sections
+//! and non-string values are ignored (with a stderr note for sections,
+//! since docs/11 defines only the flat keys).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,34 +11,20 @@ use std::path::Path;
 /// callers treat "no gl.toml" as "no defaults".
 pub fn load(path: &Path) -> Result<BTreeMap<String, String>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc: toml::Table = toml::from_str(&src).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = BTreeMap::new();
-    for (ln, raw) in src.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if line.is_empty() || line.starts_with('[') {
-            continue;
+    for (k, v) in &doc {
+        match v {
+            toml::Value::String(s) => {
+                out.insert(k.clone(), s.clone());
+            }
+            toml::Value::Table(_) => {
+                eprintln!("gl: gl.toml [{k}] section ignored — only flat keys are read");
+            }
+            other => {
+                eprintln!("gl: gl.toml '{k}' has non-string value {other:?} — ignored");
+            }
         }
-        let Some((k, v)) = line.split_once('=') else {
-            return Err(format!(
-                "{}:{}: expected `key = value`",
-                path.display(),
-                ln + 1
-            ));
-        };
-        let key = k.trim().to_string();
-        if key.is_empty() {
-            return Err(format!("{}:{}: empty key", path.display(), ln + 1));
-        }
-        // Strip one layer of matching quotes; bare values pass through.
-        let val = v.trim();
-        let val = if val.len() >= 2
-            && ((val.starts_with('"') && val.ends_with('"'))
-                || (val.starts_with('\'') && val.ends_with('\'')))
-        {
-            &val[1..val.len() - 1]
-        } else {
-            val
-        };
-        out.insert(key, val.to_string());
     }
     Ok(out)
 }
@@ -79,19 +65,18 @@ mod tests {
         let m = load(&p).unwrap();
         assert_eq!(m["board"], "qemu-virt-aarch64");
         assert_eq!(m["link"], "tcp:127.0.0.1:4444");
-        // [section] headers are skipped but their keys still parse flat —
-        // documented subset: sections carry no semantics.
-        assert_eq!(m["cmdline"], "console=ttyAMA0");
-        let _ = std::fs::remove_dir_all(&dir);
+        // Section contents must NOT leak into the flat map.
+        assert!(!m.contains_key("cmdline"));
+        assert!(!m.contains_key("ignored_under_section"));
+        assert!(!m.contains_key("run"));
     }
 
     #[test]
-    fn rejects_garbage() {
+    fn rejects_invalid_toml() {
         let dir = std::env::temp_dir().join(format!("gltoml-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("bad.toml");
-        std::fs::write(&p, "not a pair\n").unwrap();
+        let p = dir.join("gl.toml");
+        std::fs::write(&p, "board = \"unterminated\n").unwrap();
         assert!(load(&p).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

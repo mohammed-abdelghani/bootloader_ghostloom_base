@@ -16,10 +16,12 @@ extern crate std;
 
 pub mod cobs;
 pub mod crc32c;
+pub mod device;
 pub mod frame;
 pub mod handshake;
 pub mod msgs;
 pub mod payload;
+pub mod sha256;
 #[cfg(feature = "std")]
 pub mod transport;
 
@@ -46,6 +48,17 @@ pub use gl_hal::{ByteLink, LinkError};
 
 #[cfg(feature = "std")]
 pub use transport::{TcpLink, UartLink, open_link};
+
+/// Device-side GL-Link session state machine + image sink (moved from
+/// gl-runtime so host/sim tools can drive the same code path — ADR-0024).
+pub use device::{
+    DeviceSession, ImageSink, NAK_BAD_OFFSET, NAK_BAD_ROLE, NAK_BUSY, NAK_SHA, NAK_TOO_BIG,
+    SessionError,
+};
+
+/// SHA-256 re-export (moved from gl-core so gl-link stays self-contained;
+/// gl-core keeps a compatible re-export).
+pub use sha256::{Sha256, sha256, sha256_hex};
 
 /// Wire CRC-32C helper re-export (same algorithm as gl-ghost's shadow header).
 pub use crc32c::crc32c;

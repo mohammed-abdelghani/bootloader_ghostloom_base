@@ -1,0 +1,54 @@
+# Device C — software-simulated USB-CDC-only device (ADR-0025).
+# Proves capability fallback: NO UART console, NO MMIO at all — the only
+# host link is usb-cdc (GL-Link frames over a USB serial class), and every
+# concrete hardware fact is absent by design. Runs under `gl-simdev`;
+# nothing here is executed as firmware on this host.
+profile_version: 1
+device: {name: sim-usb-cdc, vendor: ghostloom-sim, soc: sim-mcu, arch: aarch64}
+maturity: experimental
+entry:
+  # ASSUMED placeholder: a real USB-CDC device would document its boot
+  # contract; the sim never loads an image, values mirror the aarch64
+  # reference shape so profile tooling exercises the same schema paths.
+  load_addr: 0x40080000
+  el: EL1
+  dtb_in_x0: true
+  mmu_on_entry: disabled
+memory:
+  ram: [{base: 0x40000000, size: 256MiB}]   # ASSUMED: sim-only window
+  image_addrs: {kernel: 0x48000000, dtb: 0x4a000000, initrd: 0x4c000000}
+console:
+  # No debug UART: the device is headless — GL-Link usb-cdc is the ONLY
+  # channel. `type: none` makes every console lookup degrade cleanly
+  # (arch::uart_for returns None → no banner, link session still works).
+  primary: {type: none, base: 0x0}
+storage: []
+ghost:
+  exposure: M0
+  guard_levels: []
+  ram_budget: 0%
+  on_full: snapshot-abort
+  verify_scope: []
+  export_snapshot: []
+guard:
+  levels: []
+  mmio_ranges: []
+  dtb_rules:
+    disable_nodes: []
+risk_map:
+  forbidden: []
+  forbidden_none_reason: "simulated device: no fuses, OTP, RPMB or calibration data"
+  watch: []
+  safe: [usb-cdc]
+hw_touch_allowlist: []
+link: {order: [usb-cdc]}
+capabilities:
+  dram_retention: false
+  el2_available: false
+  wp_temporary: false
+  usb_gadget: true     # the usb-cdc link IS the gadget function
+  iommu: false
+  watchdog: false
+  rng: false
+  clock: false
+  irq: false

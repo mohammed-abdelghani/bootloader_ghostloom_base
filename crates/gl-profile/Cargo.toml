@@ -13,5 +13,8 @@ description = "GhostLoom Device Profile: types, YAML subset loader, lint rules, 
 default = ["std"]
 std = []
 
+[dependencies]
+gl-hal = { path = "../gl-hal", default-features = false }
+
 [lints]
 workspace = true

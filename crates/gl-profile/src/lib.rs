@@ -20,6 +20,56 @@ pub use error::ProfileError;
 pub use lint::{LintFinding, LintSeverity, is_clean, lint_profile};
 pub use types::*;
 
+impl Profile {
+    /// Device capability flags derived from the profile (ADR-0023): the core
+    /// checks these before touching a service and degrades gracefully when
+    /// one is missing. TIMER/MEMORY_MAP/RESET are unconditional — the boot
+    /// flow cannot run without them.
+    // spec: 08-hal §2 + ADR-0023
+    pub fn device_caps(&self) -> gl_hal::DeviceCaps {
+        use gl_hal::DeviceCaps as C;
+        let mut caps = C::TIMER.union(C::MEMORY_MAP).union(C::RESET);
+        if self.headless != Some(true) {
+            caps = caps.union(C::CONSOLE);
+        }
+        for m in &self.link.order {
+            caps = caps.union(match m {
+                LinkMedium::Uart => C::LINK_UART,
+                LinkMedium::UsbCdc => C::LINK_USB,
+                LinkMedium::Net => C::LINK_NET,
+            });
+        }
+        if !self.storage.is_empty() {
+            caps = caps.union(C::STORAGE);
+        }
+        if self.display.is_some() {
+            caps = caps.union(C::FRAMEBUFFER);
+        }
+        if self.input.as_ref().is_some_and(|i| {
+            i.keys.vol_up.is_some() || i.keys.vol_down.is_some() || i.keys.power.is_some()
+        }) {
+            caps = caps.union(C::KEYS);
+        }
+        if !self.sensors.is_empty() {
+            caps = caps.union(C::SENSOR);
+        }
+        let c = &self.capabilities;
+        if c.watchdog {
+            caps = caps.union(C::WATCHDOG);
+        }
+        if c.rng {
+            caps = caps.union(C::RNG);
+        }
+        if c.clock {
+            caps = caps.union(C::CLOCK);
+        }
+        if c.irq {
+            caps = caps.union(C::IRQ);
+        }
+        caps
+    }
+}
+
 /// YAML source loading (host tools only — needs std).
 #[cfg(feature = "std")]
 impl Profile {

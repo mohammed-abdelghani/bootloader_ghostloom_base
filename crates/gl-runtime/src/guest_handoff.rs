@@ -5,7 +5,7 @@
 //! initrd), writes the prepared DTB to `image_addrs.dtb`, prints `S7.handoff`
 //! and jumps to the kernel Image entry (`kernel_addr + text_offset`, x0 = DTB).
 //!
-//! Differences vs `boot_qemu::try_guest_boot` (the pre-session pass): the
+//! Differences vs `boot::try_guest_boot` (the pre-session pass): the
 //! cmdline/session id come from `SESSION_OPEN`, the initrd length is known
 //! only for link-staged files (`RamSink::finished` — the QEMU `loader`
 //! device path records no size), and success never returns.
@@ -15,7 +15,7 @@ use core::fmt::Write as _;
 use core::ptr::copy_nonoverlapping;
 use gl_link::payload::{self, SessionOpen};
 
-use crate::{boot_qemu, handoff};
+use crate::{boot, handoff};
 
 fn emit(console: &mut dyn gl_hal::Console, args: core::fmt::Arguments<'_>) {
     let mut s = String::new();
@@ -42,19 +42,20 @@ pub fn guest_handoff(
     pre_jump();
     let cmdline_raw = core::str::from_utf8(&open.cmdline).unwrap_or("");
     let cmdline = if cmdline_raw.is_empty() {
-        board_qemu::GUEST_CMDLINE
+        crate::ctx().facts.guest_cmdline
     } else {
         cmdline_raw
     };
 
-    let Some((kernel, image)) = boot_qemu::kernel_at(board_qemu::IMAGE_KERNEL_ADDR) else {
+    let Some((kernel, image)) = boot::kernel_at(crate::ctx().profile.memory.image_addrs.kernel)
+    else {
         emit(
             console,
             format_args!("S8: no guest kernel staged — safe halt"),
         );
         return;
     };
-    let Some((_daddr, dtb)) = boot_qemu::dtb_source() else {
+    let Some((_daddr, dtb)) = boot::dtb_source() else {
         emit(console, format_args!("S8: no guest DTB — safe halt"));
         return;
     };
@@ -76,21 +77,24 @@ pub fn guest_handoff(
     // window is announced reserved-memory/no-map via `ghost_region`.
     // Fail-open (INV-11): no armed Ghost Layer → warn and boot normally.
     let ghost_region = if open.exposure == payload::EXP_M1 {
-        match crate::ghost_qemu::materialize(
-            board_qemu::GHOST_MAT_BASE,
-            board_qemu::GHOST_MAT_LBA,
-            board_qemu::GHOST_MAT_BLOCKS,
+        match crate::ghost::materialize(
+            crate::ctx().facts.ghost.mat_base,
+            crate::ctx().facts.ghost.mat_lba,
+            crate::ctx().facts.ghost.mat_blocks,
         ) {
             Ok(()) => {
                 emit(
                     console,
                     format_args!(
                         "S7.m1 materialized {} blocks @ {:#x}",
-                        board_qemu::GHOST_MAT_BLOCKS,
-                        board_qemu::GHOST_MAT_BASE
+                        crate::ctx().facts.ghost.mat_blocks,
+                        crate::ctx().facts.ghost.mat_base
                     ),
                 );
-                Some((board_qemu::GHOST_MAT_BASE, board_qemu::GHOST_MAT_SIZE))
+                Some((
+                    crate::ctx().facts.ghost.mat_base,
+                    crate::ctx().facts.ghost.mat_size,
+                ))
             }
             Err(e) => {
                 emit(console, format_args!("S7.m1 skipped: {e}"));
@@ -101,7 +105,7 @@ pub fn guest_handoff(
         None
     };
 
-    let Some(plan) = boot_qemu::prep(
+    let Some(plan) = boot::prep(
         console,
         kernel,
         dtb,

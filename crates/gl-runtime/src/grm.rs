@@ -137,9 +137,9 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
                 // Ghost-blk (docs/05 M2): x0 = "GHOS"<<32 | func → the
                 // mailbox service; anything else is a PSCI call.
                 let x0 = *frame;
-                if crate::ghost_qemu::is_ghost_x0(x0) {
+                if crate::ghost::is_ghost_x0(x0) {
                     let func = x0 as u32;
-                    *frame = crate::ghost_qemu::handle(func);
+                    *frame = crate::ghost::handle(func);
                 } else {
                     // PSCI passthrough: report NOT_SUPPORTED in x0's slot.
                     // RESUME, not SKIP: for HVC/SMC, ELR_EL2 already points

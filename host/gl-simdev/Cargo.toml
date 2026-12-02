@@ -1,0 +1,24 @@
+# gl-simdev — GhostLoom software device simulator (ADR-0025).
+# Runs the real device-side GL-Link session (gl_link::device::DeviceSession)
+# on the host against a data-only boards/<name>/sim-device.yaml + profile.yaml.
+# Host tool: deps limited to gl-hal/gl-link/gl-profile by scripts/check-deps.sh.
+[package]
+name = "gl-simdev"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "GhostLoom software device simulator: GL-Link device session on the host."
+
+[[bin]]
+name = "gl-simdev"
+path = "src/main.rs"
+
+[dependencies]
+gl-hal = { path = "../../crates/gl-hal" }
+gl-link = { path = "../../crates/gl-link", features = ["std"] }
+gl-profile = { path = "../../crates/gl-profile" }
+
+[lints]
+workspace = true

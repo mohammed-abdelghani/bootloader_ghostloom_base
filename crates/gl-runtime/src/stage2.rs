@@ -69,8 +69,8 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // it out of every mapped range so the guest cannot even translate it
     // (reserved-memory/no-map semantics, docs/05 §4).
     let hole = (
-        board_qemu::GHOST_SHADOW_BASE,
-        board_qemu::GHOST_SHADOW_BASE + board_qemu::GHOST_SHADOW_SIZE,
+        crate::ctx().facts.ghost.shadow_base,
+        crate::ctx().facts.ghost.shadow_base + crate::ctx().facts.ghost.shadow_size,
     );
     let mut carved_ranges = alloc::vec::Vec::with_capacity(ranges.len() + 1);
     for r in ranges.drain(..) {
@@ -102,7 +102,9 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // hidden read-only "device" (docs/05 M0/M2) — guest writes are logged
     // and skipped, reads park. S2_SELFTEST adds one RO page for the
     // bring-up fault check.
-    let mut prot_v: alloc::vec::Vec<gl_guard::stage2::ProtectedRange> = board_qemu::GRM_PROTECTED
+    let mut prot_v: alloc::vec::Vec<gl_guard::stage2::ProtectedRange> = crate::ctx()
+        .facts
+        .grm_protected
         .iter()
         .map(|&(base, size)| gl_guard::stage2::ProtectedRange {
             base,
@@ -111,8 +113,8 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         })
         .collect();
     prot_v.push(gl_guard::stage2::ProtectedRange {
-        base: board_qemu::GHOST_BACKING_BASE,
-        size: board_qemu::GHOST_BACKING_SIZE,
+        base: crate::ctx().facts.ghost.backing_base,
+        size: crate::ctx().facts.ghost.backing_size,
         perm: gl_guard::stage2::ProtectedPerm::NoAccess,
     });
     if S2_SELFTEST {
@@ -155,12 +157,12 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // ghost backing store is registered too: direct guest writes to the
     // "device" are blocked attempts worth logging (docs/06 §4).
     let mut prot_windows = alloc::vec::Vec::new();
-    prot_windows.extend_from_slice(board_qemu::GRM_PROTECTED);
+    prot_windows.extend_from_slice(crate::ctx().facts.grm_protected);
     prot_windows.push((
-        board_qemu::GHOST_BACKING_BASE,
-        board_qemu::GHOST_BACKING_SIZE,
+        crate::ctx().facts.ghost.backing_base,
+        crate::ctx().facts.ghost.backing_size,
     ));
-    crate::grm_qemu::register_protected(&prot_windows);
+    crate::grm::register_protected(&prot_windows);
     let prot: &[gl_guard::stage2::ProtectedRange] = &prot_v;
     let tables = match gl_guard::stage2::build_tables(buf, ptr as u64, &ranges, prot) {
         Ok(t) => t,
@@ -189,7 +191,7 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // Arm the Ghost-blk service (docs/05 M2): gl-ghost engine over the RAM
     // backing + reserved shadow region. Runs at EL2h pre-drop; the monitor
     // serves guest HVCs after handoff.
-    match crate::ghost_qemu::init() {
+    match crate::ghost::init() {
         Ok(()) => emit(console, "G3.ghost armed\r\n"),
         Err(e) => emit_args(console, "G3.ghost init failed: ", e),
     }
