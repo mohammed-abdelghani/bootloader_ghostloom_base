@@ -78,4 +78,6 @@
 1. **Ghostloom Leggings** — عنصر مُدرّع في لعبة World of Warcraft (Classic/WotLK) — [Wowhead](https://www.wowhead.com/classic/item=14545/ghostloom-leggings). نطاق ألعاب، لا صلة بالبرمجيات.
 2. **[tonylea/ghostloom](https://github.com/tonylea/ghostloom)** — مشروع صغير لإدارة حملات ألعاب الطاولة لـ GMs، مرخّص MIT — برمجيات لكن مجال مختلف تمامًا (أدوات RPG مقابل bootloader firmware).
 
-**التقييم:** لا تعارض في مجال firmware/أدوات المطورين؛ احتمال الالتباس منخفض. يبقى **فحص علامة تجارية رسمي** (عبر ممثل قانوني أو قواعد WIPO/USPTO/EUIPO) قبل الإعلان العلني — وقيود الغرض في `15` §3 تحمي الموقف أيضًا. عند أي توسع علني: التمييز بـ «GhostLoom Bootloader (GLB)» في التوثيق العلني.
+**التقييم:** لا تعارض في مجال firmware/أدوات المطورين؛ احتمال الالتباس منخفض. وقيود الغرض في `15` §3 تحمي الموقف أيضًا. عند أي توسع علني: التمييز بـ «GhostLoom Bootloader (GLB)» في التوثيق العلني.
+
+**المسح الحي (2026-12-02 — O-14 أُغلقت بقرار المالك):** استعلامات مباشرة على الويب وGitHub API وcrates.io والنطاقات لم تجد علامة أو منتج برمجي بالاسم «GhostLoom»؛ إضافات على النتائج أعلاه: مجموعة NFT «GhostLoom» على Berachain (crypto collectibles)، ومستودعا GitHub «GHOSTLOOM» (رؤية حاسوبية) و«ghostloom-rpg» — كلها خارج المجال. النطاقات `ghostloom.com/.dev/.org/.net` بلا سجلات DNS. التفاصيل في `15` §7.4؛ استعلام محامٍ علامات للفئات 9/42 يبقى توصية اختيارية قبل أي تسجيل رسمي.
