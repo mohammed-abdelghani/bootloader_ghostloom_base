@@ -68,3 +68,21 @@ pub const G1_DISABLE_NODES: &[&str] = &[];
 /// the GRM monitor (`GRM.blk`). Only applied on the `--el2` QEMU path.
 /// Keep in sync with profile.yaml.
 pub const GRM_PROTECTED: &[(u64, u64)] = &[(0x0a00_3000, 0x1000)];
+
+/// Ghost-blk addresses (docs/05 M2, docs/06 §4 G3): the GRM-resident Ghost
+/// Layer serves block I/O to the guest over an HVC mailbox. All three live
+/// inside the DTB RAM region but are carved out of the guest stage-2 map:
+/// the backing store is a hidden read-only device image (stage-2 NoAccess —
+/// guest writes are logged by the GRM monitor), the shadow store is
+/// firmware-private (unmapped for the guest), and the mailbox stays ordinary
+/// RW RAM both sides share.
+///
+/// UNVERIFIED placement: chosen inside the 1 GiB RAM window, clear of the
+/// image_addrs slots (kernel 0x4a000000, dtb 0x4f000000, initrd 0x50000000)
+/// and far above the bump heap's growth path. A production profile reserves
+/// them via reserved-memory/no-map instead.
+pub const GHOST_MAILBOX: u64 = 0x6800_0000; // 8 KiB: meta page + data page
+pub const GHOST_BACKING_BASE: u64 = 0x6000_0000; // 2 MiB = 512 × 4 KiB LBAs
+pub const GHOST_BACKING_SIZE: u64 = 0x20_0000;
+pub const GHOST_SHADOW_BASE: u64 = 0x7800_0000; // 8 MiB shadow-store region
+pub const GHOST_SHADOW_SIZE: u64 = 0x80_0000;

@@ -65,10 +65,43 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         });
     }
 
+    // Ghost-blk (docs/05 M2): the shadow store is firmware-private — carve
+    // it out of every mapped range so the guest cannot even translate it
+    // (reserved-memory/no-map semantics, docs/05 §4).
+    let hole = (
+        board_qemu::GHOST_SHADOW_BASE,
+        board_qemu::GHOST_SHADOW_BASE + board_qemu::GHOST_SHADOW_SIZE,
+    );
+    let mut carved_ranges = alloc::vec::Vec::with_capacity(ranges.len() + 1);
+    for r in ranges.drain(..) {
+        let r_end = r.base + r.size;
+        if r.base < hole.1 && r_end > hole.0 {
+            if r.base < hole.0 {
+                carved_ranges.push(gl_guard::stage2::MapRange {
+                    base: r.base,
+                    size: hole.0 - r.base,
+                    attr: r.attr,
+                });
+            }
+            if r_end > hole.1 {
+                carved_ranges.push(gl_guard::stage2::MapRange {
+                    base: hole.1,
+                    size: r_end - hole.1,
+                    attr: r.attr,
+                });
+            }
+        } else {
+            carved_ranges.push(r);
+        }
+    }
+    ranges = carved_ranges;
+
     // Protected windows (docs/06 §4 GRM): the board's storage-MMIO ranges
     // become no-access stage-2 pages — guest touches fault to EL2 and are
-    // logged by the monitor. S2_SELFTEST adds one RO page for the bring-up
-    // fault check.
+    // logged by the monitor. The ghost backing store joins them: it is the
+    // hidden read-only "device" (docs/05 M0/M2) — guest writes are logged
+    // and skipped, reads park. S2_SELFTEST adds one RO page for the
+    // bring-up fault check.
     let mut prot_v: alloc::vec::Vec<gl_guard::stage2::ProtectedRange> = board_qemu::GRM_PROTECTED
         .iter()
         .map(|&(base, size)| gl_guard::stage2::ProtectedRange {
@@ -77,6 +110,11 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
             perm: gl_guard::stage2::ProtectedPerm::NoAccess,
         })
         .collect();
+    prot_v.push(gl_guard::stage2::ProtectedRange {
+        base: board_qemu::GHOST_BACKING_BASE,
+        size: board_qemu::GHOST_BACKING_SIZE,
+        perm: gl_guard::stage2::ProtectedPerm::NoAccess,
+    });
     if S2_SELFTEST {
         prot_v.push(gl_guard::stage2::ProtectedRange {
             base: 0x4f00_0000,
@@ -113,8 +151,16 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         core::slice::from_raw_parts_mut(ptr, gl_guard::stage2::tables_size(prot_v.len()))
     };
     // Register the GRM windows with the EL2 fault monitor BEFORE stage-2
-    // goes live so the first protected access is already classified.
-    crate::grm_qemu::register_protected(board_qemu::GRM_PROTECTED);
+    // goes live so the first protected access is already classified. The
+    // ghost backing store is registered too: direct guest writes to the
+    // "device" are blocked attempts worth logging (docs/06 §4).
+    let mut prot_windows = alloc::vec::Vec::new();
+    prot_windows.extend_from_slice(board_qemu::GRM_PROTECTED);
+    prot_windows.push((
+        board_qemu::GHOST_BACKING_BASE,
+        board_qemu::GHOST_BACKING_SIZE,
+    ));
+    crate::grm_qemu::register_protected(&prot_windows);
     let prot: &[gl_guard::stage2::ProtectedRange] = &prot_v;
     let tables = match gl_guard::stage2::build_tables(buf, ptr as u64, &ranges, prot) {
         Ok(t) => t,
@@ -138,6 +184,14 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
             rd((tables.l2[1] - ptr as u64) as usize),
         );
         console.write(&line);
+    }
+
+    // Arm the Ghost-blk service (docs/05 M2): gl-ghost engine over the RAM
+    // backing + reserved shadow region. Runs at EL2h pre-drop; the monitor
+    // serves guest HVCs after handoff.
+    match crate::ghost_qemu::init() {
+        Ok(()) => emit(console, "G3.ghost armed\r\n"),
+        Err(e) => emit_args(console, "G3.ghost init failed: ", e),
     }
 
     // SAFETY: single core at EL2h, MMU off; the sequence installs stage-2

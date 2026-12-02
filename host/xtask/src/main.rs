@@ -251,6 +251,24 @@ fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
     Ok(profile.memory.image_addrs)
 }
 
+/// Deterministic ghost-blk backing image (docs/05 M2): 2 MiB = 512 pages of
+/// 4 KiB, page `i` filled with the u32 value `i`. The ghost-probe verifies
+/// fallthrough reads against this pattern. Regenerated on every `--el2`
+/// boot — cheap and keeps the artifact reproducible (INV-13).
+fn ghost_backing() -> Result<String, String> {
+    const PAGES: usize = 512; // 2 MiB / 4 KiB — mirrors GHOST_BACKING_SIZE
+    let mut img = Vec::with_capacity(PAGES * 4096);
+    for i in 0..PAGES {
+        for _ in 0..1024 {
+            img.extend_from_slice(&(i as u32).to_le_bytes());
+        }
+    }
+    std::fs::create_dir_all("target").map_err(|e| format!("mkdir target: {e}"))?;
+    let path = "target/ghost-backing.bin";
+    std::fs::write(path, &img).map_err(|e| format!("write {path}: {e}"))?;
+    Ok(path.to_string())
+}
+
 fn cmd_build_stub(args: &[String]) -> ExitCode {
     let board = match board_arg(args) {
         Ok(b) => b,
@@ -291,6 +309,12 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
             "firmware",
             format!("boards/{board}/dump.ld"),
         ),
+        (
+            "gl-stub",
+            "ghost-probe",
+            "firmware",
+            format!("boards/{board}/dump.ld"),
+        ),
     ];
     for (pkg, bin, feat, script) in steps {
         if let Err(e) = run_cargo_build(pkg, bin, feat, &script) {
@@ -309,6 +333,10 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
         (
             format!("{elf_dir}/grm-probe"),
             "target/stub/grm-probe.bin".to_string(),
+        ),
+        (
+            format!("{elf_dir}/ghost-probe"),
+            "target/stub/ghost-probe.bin".to_string(),
         ),
     ] {
         if let Err(e) = objcopy(&elf, &out) {
@@ -960,6 +988,23 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             Ok(dtb) => {
                 qemu.arg("-device")
                     .arg(format!("loader,file={dtb},addr=0x48000000"));
+            }
+            Err(e) => {
+                eprintln!("xtask qemu: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if el2 {
+        // Ghost-blk backing store (docs/05 M2): a deterministic 2 MiB image —
+        // page i filled with u32 i — loaded at the board's
+        // GHOST_BACKING_BASE (0x60000000, mirrored here like the DTB addr).
+        // The stage-2 map hides it from the guest; the GRM Ghost Layer
+        // serves reads from it until a write shadows the block.
+        match ghost_backing() {
+            Ok(path) => {
+                qemu.arg("-device")
+                    .arg(format!("loader,file={path},addr=0x60000000"));
             }
             Err(e) => {
                 eprintln!("xtask qemu: {e}");

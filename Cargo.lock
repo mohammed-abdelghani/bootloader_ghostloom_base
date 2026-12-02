@@ -100,6 +100,7 @@ dependencies = [
  "gl-diag",
  "gl-drivers",
  "gl-fdt",
+ "gl-ghost",
  "gl-guard",
  "gl-hal",
  "gl-link",

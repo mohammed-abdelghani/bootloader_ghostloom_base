@@ -133,14 +133,25 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
                     ACT_PARK
                 }
             }
-            EC_HVC | EC_SMC => {
-                // PSCI passthrough: report NOT_SUPPORTED in x0's slot.
-                // RESUME, not SKIP: for HVC/SMC, ELR_EL2 already points at
-                // the instruction AFTER the call (return-address semantics,
-                // unlike data aborts where ELR = the faulting insn) — a +4
-                // skip would eat the guest's next instruction (measured:
-                // `mov x20,x0` after the probe's hvc was skipped, x20 kept
-                // stale garbage).
+            EC_HVC => {
+                // Ghost-blk (docs/05 M2): x0 = "GHOS"<<32 | func → the
+                // mailbox service; anything else is a PSCI call.
+                let x0 = *frame;
+                if crate::ghost_qemu::is_ghost_x0(x0) {
+                    let func = x0 as u32;
+                    *frame = crate::ghost_qemu::handle(func);
+                } else {
+                    // PSCI passthrough: report NOT_SUPPORTED in x0's slot.
+                    // RESUME, not SKIP: for HVC/SMC, ELR_EL2 already points
+                    // at the instruction AFTER the call (return-address
+                    // semantics, unlike data aborts where ELR = the faulting
+                    // insn) — a +4 skip would eat the guest's next insn.
+                    *frame = PSCI_NOT_SUPPORTED;
+                }
+                ACT_RESUME
+            }
+            EC_SMC => {
+                // PSCI passthrough via SMC — same return-address rule.
                 *frame = PSCI_NOT_SUPPORTED;
                 ACT_RESUME
             }

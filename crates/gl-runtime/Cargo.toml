@@ -33,6 +33,9 @@ gl-loader = { path = "../gl-loader" }
 # GL-Link device session (docs/10 §3.1): handshake + SESSION_OPEN/FILE_*/
 # CONSOLE over the profile UART. Allowed for gl-runtime by docs/13 §4.
 gl-link = { path = "../gl-link" }
+# Ghost-blk service (docs/05 M2): the EL2 monitor drives the spec'd COW
+# engine over a RAM backing. Allowed for gl-runtime by docs/13 §4.
+gl-ghost = { path = "../gl-ghost" }
 board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
 
 [features]

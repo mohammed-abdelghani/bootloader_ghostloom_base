@@ -55,6 +55,15 @@
 - يجب أن يمرّر PSCI (O-05).
 - بدون IOMMU/SMMU لا يغطي DMA من عتاد آخر، ويُسجَّل كحدّ معروف.
 
+#### Ghost-blk HVC ABI (v0 — bring-up، موثّق في `crates/gl-runtime/src/ghost_qemu.rs`)
+
+- `hvc #0` مع `x0 = 0x47484F53<<32 | func` (magic `"GHOS"`) → خدمة Ghost-blk داخل الـ monitor؛ أي x0 آخر → passthrough لـ PSCI.
+- الدوال: `F_HELLO=0` (يرجع `GHOST_VERSION=1`)، `F_READ=1`، `F_WRITE=2`، `F_FLUSH=3`، `F_DISCARD=4` (nblocks في `aux`)، `F_STATUS=5`.
+- الـ mailbox صفحة meta + صفحة data في RAM مشتركة (عناوين اللوحة): meta تحمل magic `'GHMB'`، version، `lba`، `status`، `aux`؛ data صفحة 4 KiB = بلوك واحد.
+- الـ engine هو `gl_ghost::GhostLayer` حقيقي (docs/05 §5) فوق backing RAM للقراءة فقط (محمي NoAccess في stage-2) ومنطقة shadow مستبعدة من خريطة الضيف.
+- **حدود v0**: mailbox خانة واحدة متزامنة (docs/05 §3 يطلب ring + notify — الـ ring يأتي مع وحدة ghost-blk في الكيرنال)؛ بيانات الصفحات في heap الجلسة لا في منطقة محجوزة (warm-survive يتطلب dram_retention حسب docs/05 §4).
+- التحقق: `grm guest e2e`/`ghost guest e2e` في CI — الضيف يكتب ويقرأ راجعًا، ويسقط للـ backing للـ LBA غير المكتوب.
+
 ## 5. Hardware Guard (مراقبة)
 
 مراقبة الحرارة والجهد (T0) حيث يوفرها الجهاز عبر الـ Profile (`sensors`)، وإيقاف آمن للجلسة عند تجاوز حدود يحددها المخصِّص. هذه **مراقبة وإيقاف** وليست تحكمًا؛ لا تغيّر GhostLoom إعدادات حرارة أو جهد (T3).
