@@ -241,3 +241,57 @@ pub fn handle(func: u32) -> u64 {
 pub fn is_ghost_x0(x0: u64) -> bool {
     (x0 >> 32) == GHOST_MAGIC
 }
+
+/// True once `init` armed the Ghost Layer (stage-2 install succeeded).
+pub fn is_active() -> bool {
+    // SAFETY: reads the option discriminant only — never touches Ghost
+    // state, so it is safe from any context including EL1.
+    unsafe { (*GHOST.0.get()).is_some() }
+}
+
+/// One mailbox round-trip from the monitor's own EL1 context (post-drop
+/// prep work, docs/05 M1). Writes meta, issues `hvc #0` — the EL2 GRM
+/// handler services it exactly like a guest call — and returns guest-x0.
+fn hvc_call(func: u32, lba: u64, aux: u64) -> u64 {
+    mbx_write_u32(MBX_MAGIC, MBX_MAGIC_VAL);
+    mbx_write_u32(MBX_VERSION, 1);
+    mbx_write_u64(MBX_LBA, lba);
+    mbx_write_u64(MBX_AUX, aux);
+    let req = (GHOST_MAGIC << 32) | u64::from(func);
+    let ret: u64;
+    // SAFETY: hvc #0 at EL1h traps to EL2 (VBAR_EL2 vectors); the monitor
+    // services the mailbox and resumes — same path the guest probe uses.
+    unsafe {
+        core::arch::asm!("hvc #0", inout("x0") req => ret, options(nomem, nostack));
+    }
+    ret
+}
+
+/// M1 Materialized (docs/05 §3): copy `nblocks` starting at `lba0` from the
+/// hidden backing into guest-visible RAM at `dst`. Each block goes through
+/// the mailbox (F_READ fills the shared data page at EL2) because the
+/// GhostLayer state lives in the shadow region — carved out of the EL1
+/// stage-2 map — so the engine itself can only run inside the monitor.
+/// `dst` must be inside the guest RAM map and NOT overlap the mailbox.
+pub fn materialize(dst: u64, lba0: u64, nblocks: u64) -> Result<(), &'static str> {
+    if !is_active() {
+        return Err("ghost not armed");
+    }
+    for i in 0..nblocks {
+        let st = hvc_call(F_READ, lba0 + i, 0);
+        if st != ST_OK {
+            return Err("materialize read");
+        }
+        // SAFETY: dst+i*4K is the board's guest-visible materialized window
+        // (plain stage-2 RAM); the source is the reserved mailbox page.
+        // Ranges are 4 KiB-aligned and non-overlapping by construction.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                mbx().add(MBX_DATA),
+                (dst + i * MBX_BLOCK as u64) as *mut u8,
+                MBX_BLOCK,
+            );
+        }
+    }
+    Ok(())
+}

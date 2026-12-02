@@ -148,6 +148,7 @@ pub(crate) fn prep(
     initrd: &[u8],
     cmdline: &str,
     session_id: [u8; 16],
+    ghost_region: Option<(u64, u64)>,
 ) -> Option<BootPlan> {
     let inputs = BootInputs {
         kernel,
@@ -155,7 +156,7 @@ pub(crate) fn prep(
         initrd,
         cmdline,
         session_id,
-        ghost_region: None,
+        ghost_region,
     };
     match prepare_boot_ram(&memory(), &dtb_rules(), El::El1, &inputs) {
         Ok(plan) => {
@@ -192,5 +193,6 @@ pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
         &[],
         board_qemu::GUEST_CMDLINE,
         [0; 16],
+        None,
     )
 }

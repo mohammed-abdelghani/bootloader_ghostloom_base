@@ -132,3 +132,21 @@ jobs:
             --link tcp:127.0.0.1:4778 --timeout 60 | tee /tmp/ghost-out.txt
           grep -q "GHOST-END" /tmp/ghost-out.txt
           pkill -f "qemu-system-aarch64.*4778" || true
+
+      # M1 Materialized (docs/05 §3): a second --el2 instance; the session
+      # opens with --exposure m1 so the device copies the backing range
+      # into the reserved-memory window during S7 — the probe verifies the
+      # materialized patterns and prints M1=materialized ok.
+      - run: cargo xtask qemu --board qemu-virt-aarch64 --el2 --link 4779 --link-secs 900 > /tmp/m1-qemu.log 2>&1 &
+      - name: m1 materialized e2e
+        run: |
+          sleep 60
+          printf 'x' > /tmp/gl-initrd
+          cargo run -p gl-cli --bin gl -- run qemu-virt-aarch64 \
+            --kernel target/stub/ghost-probe.bin \
+            --dtb target/qemu-virt-aarch64.dtb \
+            --initrd /tmp/gl-initrd \
+            --cmdline "console=ttyAMA0" \
+            --link tcp:127.0.0.1:4779 --exposure m1 --timeout 60 | tee /tmp/m1-out.txt
+          grep -q "M1=materialized ok" /tmp/m1-out.txt
+          pkill -f "qemu-system-aarch64.*4779" || true

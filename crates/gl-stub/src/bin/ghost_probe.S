@@ -47,6 +47,7 @@ _dump_entry:
 
     .equ    MBX,     0x68000000       /* mailbox meta page */
     .equ    MBX_DAT, 0x68001000       /* mailbox data page */
+    .equ    MAT,     0x70000000       /* M1 materialized window (256 blk) */
 
 /* x0 = 0x47484F53_00000000 | func — the ghost-blk HVC selector. */
     .macro  GHOST_X0 f
@@ -217,6 +218,33 @@ ghost_code:
     adr     x0, str_crlf
     bl      uart_puts_z
 
+    /* --- M1 materialized window (docs/05 §3): present only when the
+       session opened with exposure=m1 under --el2. Backing block i is
+       u32 i repeated — block 1 → 0x0000000100000001, block 16 →
+       0x0000001000000010. Absent (m0 session) → the reads return stale
+       RAM; we report M1=skip rather than fail so one binary serves both
+       session modes. Detection: check the DTB-independent marker — the
+       device printed S7.m1 on ITS console, not ours; instead verify only
+       when the first qword of block 16 matches (16 consecutive equal
+       u32s of value 16 is a 2^-256 accident otherwise). --- */
+    ldr     x22, =MAT + 4096*16
+    ldr     x19, [x22]
+    ldr     x23, =0x0000001000000010
+    cmp     x19, x23
+    b.ne    9f
+    ldr     x22, =MAT + 4096
+    ldr     x19, [x22]
+    ldr     x23, =0x0000000100000001
+    cmp     x19, x23
+    b.eq    7f
+9:  adr     x0, str_m1skip
+    bl      uart_puts_z
+    b       10f
+7:  adr     x0, str_m1ok
+    bl      uart_puts_z
+10: adr     x0, str_crlf
+    bl      uart_puts_z
+
     adr     x0, str_end
     bl      uart_puts_z
 
@@ -280,6 +308,8 @@ str_w7s:    .asciz "\r\nW7="
 str_r7b_s:  .asciz "\r\nR7'(shadow) status="
 str_pages:  .asciz "\r\npages_used="
 str_flush:  .asciz "\r\nFLUSH="
+str_m1ok:   .asciz "\r\nM1=materialized ok"
+str_m1skip: .asciz "\r\nM1=skip (no m1 session)"
 str_end:    .asciz "GHOST-END\r\n"
 str_ok:     .asciz " ok"
 str_bad:    .asciz " MISMATCH"

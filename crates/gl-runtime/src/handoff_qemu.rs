@@ -70,7 +70,46 @@ pub fn guest_handoff(
         })
         .unwrap_or(&[]);
 
-    let Some(plan) = boot_qemu::prep(console, kernel, dtb, initrd, cmdline, open.session_id) else {
+    // M1 Materialized (docs/05 §3): the session asked for selected backing
+    // sections copied into guest-visible RAM. Each block round-trips the
+    // ghost mailbox at EL2 (the engine state is shadow-resident), then the
+    // window is announced reserved-memory/no-map via `ghost_region`.
+    // Fail-open (INV-11): no armed Ghost Layer → warn and boot normally.
+    let ghost_region = if open.exposure == payload::EXP_M1 {
+        match crate::ghost_qemu::materialize(
+            board_qemu::GHOST_MAT_BASE,
+            board_qemu::GHOST_MAT_LBA,
+            board_qemu::GHOST_MAT_BLOCKS,
+        ) {
+            Ok(()) => {
+                emit(
+                    console,
+                    format_args!(
+                        "S7.m1 materialized {} blocks @ {:#x}",
+                        board_qemu::GHOST_MAT_BLOCKS,
+                        board_qemu::GHOST_MAT_BASE
+                    ),
+                );
+                Some((board_qemu::GHOST_MAT_BASE, board_qemu::GHOST_MAT_SIZE))
+            }
+            Err(e) => {
+                emit(console, format_args!("S7.m1 skipped: {e}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let Some(plan) = boot_qemu::prep(
+        console,
+        kernel,
+        dtb,
+        initrd,
+        cmdline,
+        open.session_id,
+        ghost_region,
+    ) else {
         return;
     };
 

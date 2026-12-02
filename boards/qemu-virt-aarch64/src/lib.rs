@@ -86,3 +86,12 @@ pub const GHOST_BACKING_BASE: u64 = 0x6000_0000; // 2 MiB = 512 × 4 KiB LBAs
 pub const GHOST_BACKING_SIZE: u64 = 0x20_0000;
 pub const GHOST_SHADOW_BASE: u64 = 0x7800_0000; // 8 MiB shadow-store region
 pub const GHOST_SHADOW_SIZE: u64 = 0x80_0000;
+/// M1 Materialized (docs/05 §3): the session's selected backing range is
+/// copied block-by-block through the ghost mailbox into this guest-visible
+/// window during S7 prep, then announced as `/reserved-memory` no-map — the
+/// guest sees a plain RAM copy while the backing stays hidden. 1 MiB =
+/// 256 × 4 KiB blocks starting at backing LBA 0 (the bring-up "partition").
+pub const GHOST_MAT_BASE: u64 = 0x7000_0000;
+pub const GHOST_MAT_SIZE: u64 = 0x10_0000;
+pub const GHOST_MAT_LBA: u64 = 0;
+pub const GHOST_MAT_BLOCKS: u64 = GHOST_MAT_SIZE / 4096;
