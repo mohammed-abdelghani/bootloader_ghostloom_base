@@ -633,6 +633,37 @@ impl std::io::Write for LogTee<'_> {
     }
 }
 
+/// Write wrapper that flags when the device's `S8.handoff` LOG_EVENT text
+/// passes through (docs/10): the device emits it as a GL-Link frame right
+/// before handoff prep, so switching to raw UART mode on it guarantees no
+/// guest byte is ever fed to the frame decoder.
+struct HandoffMarker<'a> {
+    inner: &'a mut dyn std::io::Write,
+    tail: [u8; 16],
+    tail_len: usize,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl std::io::Write for HandoffMarker<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        const MARK: &[u8] = b"S8.handoff";
+        // Window = tail + buf covers a marker split across writes.
+        let mut hay = Vec::with_capacity(self.tail_len + buf.len());
+        hay.extend_from_slice(&self.tail[..self.tail_len]);
+        hay.extend_from_slice(buf);
+        if hay.windows(MARK.len()).any(|w| w == MARK) {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let keep = hay.len().min(self.tail.len());
+        self.tail[..keep].copy_from_slice(&hay[hay.len() - keep..]);
+        self.tail_len = keep;
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 fn parse_session(s: &str) -> Result<[u8; 16], String> {
     if s.len() != 32 {
         return Err("--session must be 32 hex chars".to_string());
@@ -1966,12 +1997,42 @@ fn cmd_run(args: &[String]) -> ExitCode {
             gl_link::payload::CLOSE_NORMAL
         );
     }
-    // Drain the device's SESSION_CLOSE reply + any final events first.
-    let _ = client.pump_events(std::time::Duration::from_secs(2), &mut con, &mut log);
-    // The device queues its Black Box LOG_EVENT export BEHIND the close
-    // reply — pump_events early-returns on SESSION_CLOSE, so drain once
-    // more or the telemetry never reaches events.log (docs/09 §2).
-    let _ = client.pump_events(std::time::Duration::from_millis(800), &mut con, &mut log);
+    // Drain the device's SESSION_CLOSE reply + telemetry, then wait for the
+    // S8.handoff marker LOG_EVENT — the device's last GL-Link frame before
+    // the guest jump. Switching to raw mode on it guarantees no guest byte
+    // is fed to the frame decoder (measured: guest prints landing inside
+    // the old fixed drain were silently dropped).
+    // One pump for the whole post-close window: close reply → telemetry →
+    // S8.handoff marker. `close_ends=false` keeps the drain alive past the
+    // close reply, and HandoffMarker's stop flag kills the decoder the
+    // instant the marker lands — before the device finishes handoff prep,
+    // so no guest byte is ever fed to the frame decoder.
+    {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut marker = HandoffMarker {
+            inner: &mut log,
+            tail: [0; 16],
+            tail_len: 0,
+            stop: std::sync::Arc::clone(&stop),
+        };
+        let _ = client.pump_events_stop(
+            std::time::Duration::from_secs(120),
+            &mut con,
+            &mut marker,
+            Some(&stop),
+            false,
+        );
+    }
+    // Bytes that shared the marker's recv chunk bypassed the decoder into
+    // rx_raw — they are guest UART already; write them before passthrough.
+    {
+        use std::io::Write as _;
+        let raw = client.take_rx_raw();
+        if !raw.is_empty() {
+            let _ = con.write_all(&raw);
+            let _ = con.flush();
+        }
+    }
     // Raw passthrough until --timeout: post-handoff bytes are guest UART.
     // stdin forwards too — the kernel's console=ttyAMA0 reads the same UART.
     let link = std::sync::Arc::new(std::sync::Mutex::new(client.into_link()));

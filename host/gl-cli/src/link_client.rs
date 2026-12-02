@@ -122,6 +122,9 @@ pub struct LinkClient {
     dec: Decoder,
     /// Frames decoded but not yet consumed by `transact`/`pump_events`.
     ready: VecDeque<Frame>,
+    /// Raw bytes captured after the S8 handoff marker — guest UART, never
+    /// frame-decoded (docs/10). Drained by `gl run` before passthrough.
+    rx_raw: Vec<u8>,
     /// Non-request frames deferred by `transact`, replayed by `pump_events`.
     deferred: VecDeque<Frame>,
     /// Encoded bytes not yet accepted by the transport.
@@ -168,6 +171,7 @@ impl LinkClient {
             dec: Decoder::new(MTU_DEFAULT * 2),
             ready: VecDeque::new(),
             deferred: VecDeque::new(),
+            rx_raw: Vec::new(),
             pending: Vec::new(),
             seq: 0,
             mtu: usize::from(res.link.mtu).max(1),
@@ -198,22 +202,41 @@ impl LinkClient {
     }
 
     /// One non-blocking receive batch → decoded frames into `ready`.
-    fn pump(&mut self) -> R<()> {
+    /// With `watch_marker`, the S8.handoff LOG_EVENT ends frame decoding
+    /// mid-chunk: the device emits it as its last GL-Link frame before the
+    /// guest jump, so every byte after it is raw guest UART — saved to
+    /// `rx_raw` instead of being fed to the frame decoder (docs/10).
+    fn pump(&mut self, watch_marker: bool) -> R<()> {
         let mut buf = [0u8; 1024];
         match self.link.recv(&mut buf) {
             Ok(0) | Err(LinkError::WouldBlock) => Ok(()),
             Ok(n) => {
-                for &b in &buf[..n] {
+                for (i, &b) in buf[..n].iter().enumerate() {
                     // Skip undecodable frames — UART noise resyncs on the
                     // next 0x00 (docs/10 §4); it must not kill the session.
                     if let Some(Ok(f)) = self.dec.feed(b) {
+                        let marker = watch_marker && Self::is_handoff_marker(&f);
+                        if marker {
+                            self.rx_raw.extend_from_slice(&buf[i + 1..n]);
+                        }
                         self.ready.push_back(f);
+                        if marker {
+                            return Ok(());
+                        }
                     }
                 }
                 Ok(())
             }
             Err(e) => Err(ClientError::Io(e.to_string())),
         }
+    }
+
+    /// True when `f` is the device's S8 handoff marker LOG_EVENT.
+    fn is_handoff_marker(f: &Frame) -> bool {
+        MsgType::from_id(f.type_)
+            .filter(|m| *m == MsgType::LogEvent && m.channel().id() == f.chan)
+            .and_then(|_| LogEvent::decode(&f.payload).ok())
+            .is_some_and(|e| e.text.windows(10).any(|w| w == b"S8.handoff"))
     }
 
     fn is_nak(f: &Frame) -> bool {
@@ -259,7 +282,7 @@ impl LinkClient {
             if Instant::now() >= deadline {
                 return Err(ClientError::Timeout);
             }
-            self.pump()?;
+            self.pump(false)?;
             if self.ready.is_empty() {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -290,6 +313,11 @@ impl LinkClient {
     /// Consume the client and return the raw transport. Used after
     /// `SESSION_CLOSE`: the device hands off to the guest (docs/04 §6 S8) and
     /// the UART carries the kernel's raw console — no longer GL-Link frames.
+    /// Raw bytes captured after the S8 handoff marker (guest UART).
+    pub fn take_rx_raw(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.rx_raw)
+    }
+
     pub fn into_link(self) -> Box<dyn ByteLink + Send> {
         self.link
     }
@@ -369,18 +397,38 @@ impl LinkClient {
         console: &mut dyn Write,
         log: &mut dyn Write,
     ) -> R<bool> {
+        self.pump_events_stop(dur, console, log, None, true)
+    }
+
+    /// [`Self::pump_events`] with two post-close knobs for `gl run`:
+    /// - `stop`: early-exit flag, checked between receive batches — at most
+    ///   the bytes sharing the marker's own recv chunk can be frame-decoded.
+    /// - `close_ends=false`: a received `SESSION_CLOSE` is logged but does
+    ///   NOT end the pump — `gl run` already sent its close, so the reply
+    ///   must not cut the telemetry/marker drain short.
+    pub fn pump_events_stop(
+        &mut self,
+        dur: Duration,
+        console: &mut dyn Write,
+        log: &mut dyn Write,
+        stop: Option<&std::sync::atomic::AtomicBool>,
+        close_ends: bool,
+    ) -> R<bool> {
         let deadline = Instant::now() + dur;
         loop {
             while let Some(f) = self.deferred.pop_front() {
-                if self.handle_event(&f, console, log)? {
+                if self.handle_event(&f, console, log)? && close_ends {
                     return Ok(true);
                 }
             }
-            self.pump()?;
+            self.pump(stop.is_some())?;
             while let Some(f) = self.ready.pop_front() {
-                if self.handle_event(&f, console, log)? {
+                if self.handle_event(&f, console, log)? && close_ends {
                     return Ok(true);
                 }
+            }
+            if stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Ok(false);
             }
             if Instant::now() >= deadline {
                 return Ok(false);

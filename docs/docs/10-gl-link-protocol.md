@@ -86,6 +86,7 @@
 
 **`SESSION_CLOSE` (كلاهما):** `reason:u8 | text:str16`؛ `reason`: `0=normal,1=abort,2=error,3=timeout`.
 - على الجهاز (docs/04 §6): نهاية الجلسة بأي سبب — بما فيه سقوط الرابط — تؤدي إلى محاولة التسليم S8 **إذا** وُجدت صورة kernel مكتملة ومتحقق منها (sha256) في `image_addrs.kernel`؛ صورة جزئية أو غائبة ⇒ ركن آمن. المقاطع غير المكتملة تُمحى عند `FILE_BEGIN` فلا يمكن أن تبدو صالحة.
+- **علامة التسليم `S8.handoff`:** قبل أي إخراج خام بعد الـ close، يبعث الجهاز `LOG_EVENT` بنص `S8.handoff` (stage=S8). بعدها يصبح السلك UART خامًا للضيف — لا GL-Link frames — فيتحوّل `gl run` إلى passthrough فوري. السبب مقاس: أي بايت خام بين إطارين يُغذّى لـ COBS decoder فيفسد المزامنة ويأكل الإطارات اللاحقة (بما فيها العلامة نفسها).
 
 **`FILE_BEGIN` (م→ج):** `id:u32 | role:u8 | size:u64 | sha256[32]`؛ `role`: `0=kernel,1=dtb,2=initrd,3=profile,4=overlay,5=bundle`.
 **`FILE_CHUNK` (م→ج):** `id:u32 | offset:u64 | data` (الباقي حتى نهاية الحمولة).

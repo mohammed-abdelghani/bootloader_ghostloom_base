@@ -174,6 +174,23 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     // half-written image; it just parks (fail-open, INV-11).
     if let Some(open) = session.session.clone() {
         let finished = session.sink().finished().to_vec();
-        crate::handoff_qemu::guest_handoff(console, &open, &finished);
+        // S8 handoff marker (docs/10): guest_handoff invokes this right
+        // before the S7 prints + guest jump — the host switches to raw
+        // guest-UART mode on this LOG_EVENT, so nothing the guest prints
+        // can be eaten by the frame decoder. Flushed with a NullConsole:
+        // the link is already closed, no ConsoleData can arrive.
+        let mut uart = uart;
+        let mut session = session;
+        let mut pre_jump = || {
+            let _ = session.push_log(
+                0,
+                gl_diag::Stage::S8Guest.as_u8(),
+                payload::LOG_INFO,
+                b"S8.handoff",
+            );
+            let mut null = crate::arch::NullConsole;
+            let _ = session.poll(&mut uart, &mut null);
+        };
+        crate::handoff_qemu::guest_handoff(console, &open, &finished, &mut pre_jump);
     }
 }

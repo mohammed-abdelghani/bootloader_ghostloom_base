@@ -32,7 +32,14 @@ pub fn guest_handoff(
     console: &mut dyn gl_hal::Console,
     open: &SessionOpen,
     finished: &[(u8, u64, u64)],
+    pre_jump: &mut dyn FnMut(),
 ) {
+    // First thing: the S8 handoff marker GL-Link frame. Everything after
+    // it is raw UART (prep prints, S7 lines, guest console) — the host
+    // switches to passthrough on the marker, so no byte can desync the
+    // frame decoder (measured: prep's raw prints between frames used to
+    // corrupt the stream and eat the marker itself).
+    pre_jump();
     let cmdline_raw = core::str::from_utf8(&open.cmdline).unwrap_or("");
     let cmdline = if cmdline_raw.is_empty() {
         board_qemu::GUEST_CMDLINE
