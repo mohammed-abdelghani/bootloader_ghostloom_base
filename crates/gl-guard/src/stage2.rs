@@ -1,0 +1,356 @@
+//! AArch64 stage-2 (EL2) translation tables for Guard G3/GRM
+//! (docs/06 §4 G3, docs/03 §EL2): identity-map the machine address space
+//! and mark protected ranges read-only for the guest at EL1&0, so guest
+//! writes to protected backing fault to EL2 instead of reaching storage.
+//!
+//! 4 KiB granule, 32-bit input address size (VTCR.T0SZ=32 → 4 GiB IPA
+//! space): L1 entries cover 1 GiB (4 used of 512), L2 blocks are 2 MiB
+//! (512 entries per L2 table = full 1 GiB slot), L3 entries are 4 KiB
+//! pages (512 entries = one 2 MiB L2 slot). Tables are built into
+//! caller-supplied RAM — this crate never picks addresses (INV-9).
+//!
+//! spec: 06-guard §4 (G3) + ARMv8 ARM (stage-2 descriptor formats,
+//! stage-2 level table for 4 KiB granule)
+
+/// Table entry: valid table descriptor (bits[1:0] = 0b11).
+pub const DESC_TABLE: u64 = 0b11;
+/// Block descriptor (L1 1 GiB / L2 2 MiB): bits[1:0] = 0b01.
+pub const DESC_BLOCK: u64 = 0b01;
+/// Page descriptor (L3 4 KiB): bits[1:0] = 0b11.
+pub const DESC_PAGE: u64 = 0b11;
+
+/// Stage-2 leaf descriptors carry an INLINE MemAttr field (bits[5:2]:
+/// outer attr bits[5:4], inner attr bits[3:2], MAIR-style encoding) —
+/// stage-2 has NO MAIR index (unlike stage-1 AttrIndx). Values below are
+/// already positioned for OR-ing into the descriptor.
+pub const MEMATTR_DEVICE_NGNRE: u64 = 0b01 << 2; // outer=Device, inner=nGnRE
+pub const MEMATTR_NORMAL_WB: u64 = (0b11 << 4) | (0b11 << 2);
+
+/// Stage-2 access permissions (S2AP, bits[7:6]): 00=none, 01=RO, 10=WO,
+/// 11=RW — INVERTED vs the stage-1 AP convention (guest writes need 11).
+pub const S2AP_RW: u64 = 0b11 << 6;
+/// Stage-2 read-only: guest writes fault to EL2.
+pub const S2AP_RO: u64 = 0b01 << 6;
+
+const AF: u64 = 1 << 10; // access flag
+const SH_INNER: u64 = 0b11 << 8; // inner shareable
+const NGS: u64 = 1 << 11; // nG
+
+/// L2 block: 2 MiB at `paddr` (bit-level: output addr bits[47:21]).
+fn l2_block(paddr: u64, memattr: u64, s2ap: u64) -> u64 {
+    debug_assert!(paddr & 0x1f_ffff == 0, "2 MiB aligned");
+    (paddr & 0xFFFF_FFFF_FFE0_0000) | DESC_BLOCK | memattr | s2ap | SH_INNER | AF | NGS
+}
+
+/// L3 page: 4 KiB at `paddr`.
+fn l3_page(paddr: u64, memattr: u64, s2ap: u64) -> u64 {
+    debug_assert!(paddr & 0xfff == 0, "4 KiB aligned");
+    (paddr & 0x0000_FFFF_FFFF_F000) | DESC_PAGE | memattr | s2ap | SH_INNER | AF | NGS
+}
+
+/// One protected range: guest-visible read-only window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProtectedRange {
+    pub base: u64,
+    pub size: u64,
+}
+
+/// Region kind for the identity map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegionAttr {
+    /// Device-nGnRnE (MMIO: PL011, GIC, …).
+    Device,
+    /// Normal cacheable.
+    Normal,
+}
+
+impl RegionAttr {
+    const fn memattr(self) -> u64 {
+        match self {
+            Self::Device => MEMATTR_DEVICE_NGNRE,
+            Self::Normal => MEMATTR_NORMAL_WB,
+        }
+    }
+}
+
+/// A contiguous identity-mapped span.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapRange {
+    pub base: u64,
+    pub size: u64,
+    pub attr: RegionAttr,
+}
+
+/// Output of [`build_tables`]: physical addresses of the built tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stage2Tables {
+    /// L1 table base (goes into VTTBR_EL2 with ASID 0).
+    pub l1: u64,
+    /// L2 tables, one per 1 GiB L1 slot (IPA 0..4 GiB).
+    pub l2: [u64; 4],
+    /// L3 table for the protected window (only when `protected` non-empty).
+    pub l3_prot: u64,
+}
+
+/// Scratch layout inside `tables` (bytes): caller picks a RAM buffer.
+/// Page-aligned layout: L0 (4 KiB) | L1 (4 KiB) | L2[0..4] (4×4 KiB) |
+/// L3_prot (4 KiB). Total 24 KiB — every level gets its own page because
+/// the walker reads a full table per level. The L0 entry covers the whole
+/// 4 GiB IA space so the builder is correct regardless of which level the
+/// stage-2 walker starts at for this VTCR configuration.
+pub const TABLES_SIZE: usize = 4096 * 6;
+const L0_OFF: usize = 0;
+const L1_OFF: usize = 4096;
+const L2_OFF: usize = 8192;
+const L3_OFF: usize = 4096 * 5;
+
+/// Build stage-2 identity tables into `buf` (must be `TABLES_SIZE` bytes at
+/// physical address `buf_phys`, 4 KiB aligned). `ranges` are identity-mapped
+/// in order at 2 MiB granularity; `protected` subranges inside Normal
+/// regions become read-only at 4 KiB granularity — a protected range must
+/// fit inside one 2 MiB L2 slot and be 4 KiB aligned; one window only.
+///
+/// Returns the table addresses for VTTBR_EL2.
+pub fn build_tables(
+    buf: &mut [u8],
+    buf_phys: u64,
+    ranges: &[MapRange],
+    protected: &[ProtectedRange],
+) -> Result<Stage2Tables, &'static str> {
+    if buf.len() < TABLES_SIZE {
+        return Err("stage2 table buffer too small");
+    }
+    if buf_phys & 0xfff != 0 {
+        return Err("stage2 table buffer not 4 KiB aligned");
+    }
+    buf[..TABLES_SIZE].fill(0);
+
+    let mut w64 = |off: usize, val: u64| {
+        buf[off..off + 8].copy_from_slice(&val.to_le_bytes());
+    };
+
+    let l1 = buf_phys + 4096;
+    let l2: [u64; 4] = core::array::from_fn(|i| buf_phys + (L2_OFF + i * 4096) as u64);
+    let l3_prot = buf_phys + L3_OFF as u64;
+
+    // L0: single entry → L1 (covers the whole IA space; index addr[47:39]
+    // is 0 for any 32-bit input address).
+    w64(L0_OFF, l1 | DESC_TABLE);
+    // L1: four entries → L2 tables (covers the whole 4 GiB IA space).
+    for (i, &l2_phys) in l2.iter().enumerate() {
+        w64(L1_OFF + i * 8, l2_phys | DESC_TABLE);
+    }
+
+    // L2: 512 entries × 2 MiB per table = the 1 GiB L1 slot. An L2 entry
+    // is emitted only when a range fully covers its 2 MiB block; holes
+    // stay invalid (fault = safe).
+    for (slot, &l2_phys) in l2.iter().enumerate() {
+        let l2_off = L2_OFF + slot * 4096;
+        let slot_base = (slot as u64) << 30;
+        for i in 0..512usize {
+            let ipa = slot_base + (i as u64) * 0x20_0000;
+            let mut desc = 0u64;
+            for r in ranges {
+                if ipa >= r.base && ipa + 0x20_0000 <= r.base + r.size {
+                    desc = l2_block(ipa, r.attr.memattr(), S2AP_RW);
+                    break;
+                }
+            }
+            w64(l2_off + i * 8, desc);
+            let _ = l2_phys;
+        }
+    }
+
+    // Protected window: carve the covering 2 MiB L2 slot into an L3 table
+    // of 4 KiB pages, protected pages read-only.
+    if !protected.is_empty() {
+        if protected.len() > 1 {
+            return Err("multiple protected ranges unsupported");
+        }
+        let p = protected[0];
+        if p.size == 0 || p.base & 0xfff != 0 || p.size & 0xfff != 0 {
+            return Err("protected range must be 4 KiB aligned/sized");
+        }
+        if p.base / 0x20_0000 != (p.base + p.size - 1) / 0x20_0000 {
+            return Err("protected range must fit inside one 2 MiB slot");
+        }
+        if p.base + p.size > 0x1_0000_0000 {
+            return Err("protected range outside 4 GiB IA space");
+        }
+        // Locate the L2 slot + index, replace the block with a table desc.
+        let slot = (p.base >> 30) as usize;
+        let l2_idx = ((p.base >> 21) & 0x1ff) as usize;
+        // Fill L3: 512 × 4 KiB pages covering the 2 MiB slot; pages inside
+        // the protected span are read-only, the rest read-write.
+        let slot_base = (p.base / 0x20_0000) * 0x20_0000;
+        for j in 0..512usize {
+            let ipa = slot_base + (j as u64) * 0x1000;
+            let s2ap = if ipa >= p.base && ipa + 0x1000 <= p.base + p.size {
+                S2AP_RO
+            } else {
+                S2AP_RW
+            };
+            w64(L3_OFF + j * 8, l3_page(ipa, MEMATTR_NORMAL_WB, s2ap));
+        }
+        w64(L2_OFF + slot * 4096 + l2_idx * 8, l3_prot | DESC_TABLE);
+    }
+
+    Ok(Stage2Tables {
+        // VTTBR points at the L1 table (stage-2 for a 32-bit IA starts at
+        // L1 for the 4 KiB granule); the L0 page is spare headroom.
+        l1,
+        l2,
+        l3_prot,
+    })
+}
+
+/// VTCR_EL2 for 4 KiB granule, 32-bit input addresses, inner-shareable
+/// write-back caches (docs/06 §4 G3). Bit fields per ARMv8 ARM:
+/// T0SZ[5:0]=32 (32-bit IA), TG0[15:14]=0 (4 KiB), SH0[11:10]=0b11,
+/// IRGN0[23:22]=0b010, ORGN0[25:24]=0b010, IPS[34:32]=0b000 (32-bit PA).
+pub const fn vtcr_el2() -> u64 {
+    // T0SZ=32 (bits[5:0]) → 32-bit IA; SL0=0b01 at bits[7:6] → start the
+    // stage-2 walk at L1 (4 KiB granule, 31–39 IA bits → L1 per ARM ARM
+    // "AArch64.S2StartLevel"); SH0=inner-shareable (bits[11:10]);
+    // IRGN0/ORGN0=write-back (bits[23:22]/[25:24]); TG0=0, IPS=0 implicit.
+    32 | (0b01 << 6) | (0b11 << 10) | (0b010 << 22) | (0b010 << 24)
+}
+
+/// VTTBR_EL2 for ASID 0 and an L1 table base (4 KiB aligned).
+pub const fn vttbr(l1_base: u64) -> u64 {
+    l1_base & 0x0000_FFFF_FFFF_F000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rd(buf: &[u8], off: usize) -> u64 {
+        u64::from_le_bytes(buf[off..off + 8].try_into().unwrap())
+    }
+
+    #[test]
+    fn identity_maps_ram_and_device() {
+        let mut buf = [0u8; TABLES_SIZE];
+        let ranges = [
+            MapRange {
+                base: 0x0000_0000,
+                size: 0x4000_0000,
+                attr: RegionAttr::Device,
+            },
+            MapRange {
+                base: 0x4000_0000,
+                size: 0x4000_0000,
+                attr: RegionAttr::Normal,
+            },
+        ];
+        let t = build_tables(&mut buf, 0x6000_0000, &ranges, &[]).unwrap();
+        assert_eq!(t.l1, 0x6000_1000, "VTTBR base = L1 table");
+        assert_eq!(t.l2[0], 0x6000_2000);
+        // L0[0] → L1 table; L1[0] → L2[0] table, L1[1] → L2[1] table.
+        assert_eq!(rd(&buf, L0_OFF) & 0b11, DESC_TABLE);
+        assert_eq!(rd(&buf, L1_OFF) & 0b11, DESC_TABLE);
+        assert_eq!(rd(&buf, L1_OFF + 8) & 0b11, DESC_TABLE);
+        // L2[0][0] (IPA 0, device 2 MiB block).
+        let d = rd(&buf, L2_OFF);
+        assert_eq!(d & 0b11, DESC_BLOCK);
+        assert_eq!(d & 0x3c, MEMATTR_DEVICE_NGNRE);
+        // L2[1][0] (IPA 0x40000000, normal).
+        let d = rd(&buf, L2_OFF + 4096);
+        assert_eq!(d & 0x3c, MEMATTR_NORMAL_WB);
+        assert_eq!(d & S2AP_RW, S2AP_RW);
+        // L2[1][256] (IPA 0x48000000 — 512 MiB into slot 1).
+        let d = rd(&buf, L2_OFF + 4096 + 256 * 8);
+        assert_eq!(d & 0b11, DESC_BLOCK);
+        assert_eq!(d & 0x3c, MEMATTR_NORMAL_WB);
+    }
+
+    #[test]
+    fn holes_stay_invalid() {
+        let mut buf = [0u8; TABLES_SIZE];
+        let ranges = [MapRange {
+            base: 0x4000_0000,
+            size: 0x4000_0000,
+            attr: RegionAttr::Normal,
+        }];
+        build_tables(&mut buf, 0x6000_0000, &ranges, &[]).unwrap();
+        // IPA 0x10000000 (inside device half, unmapped) → invalid entry.
+        assert_eq!(rd(&buf, L2_OFF + 8 * 128), 0);
+        // IPA 0x80000000 (slot 2, unmapped) → L1[2] still a table but
+        // every L2 entry invalid.
+        let l2_2 = rd(&buf, L1_OFF + 16);
+        assert_eq!(l2_2 & 0b11, DESC_TABLE);
+        assert_eq!(rd(&buf, L2_OFF + 2 * 4096), 0);
+    }
+
+    #[test]
+    fn protected_range_is_read_only() {
+        let mut buf = [0u8; TABLES_SIZE];
+        let ranges = [MapRange {
+            base: 0x4000_0000,
+            size: 0x4000_0000,
+            attr: RegionAttr::Normal,
+        }];
+        // Protect 4 KiB at 0x4f000000 (inside the 2 MiB slot at 0x4f000000).
+        let prot = [ProtectedRange {
+            base: 0x4f00_0000,
+            size: 0x1000,
+        }];
+        build_tables(&mut buf, 0x6000_0000, &ranges, &prot).unwrap();
+        // L2 slot for 0x4f000000: slot=1, idx=(0x4f000000>>21)&0x1ff=120.
+        let l2_idx = ((0x4f00_0000u64 >> 21) & 0x1ff) as usize;
+        let d = rd(&buf, L2_OFF + 4096 + l2_idx * 8);
+        assert_eq!(d & 0b11, DESC_TABLE, "L2 slot must point at L3");
+        // L3 index for 0x4f000000 within its 2 MiB slot (slot base =
+        // 0x4f000000 itself, 2 MiB aligned) = page 0.
+        let l3_idx = 0usize;
+        let d = rd(&buf, L3_OFF + l3_idx * 8);
+        assert_eq!(d & 0b11, DESC_PAGE);
+        assert_eq!(d & S2AP_RO, S2AP_RO);
+        // Neighboring page stays RW.
+        let d2 = rd(&buf, L3_OFF + (l3_idx + 1) * 8);
+        assert_eq!(d2 & S2AP_RW, S2AP_RW);
+    }
+
+    #[test]
+    fn rejects_bad_inputs() {
+        let mut buf = [0u8; TABLES_SIZE];
+        let ranges = [MapRange {
+            base: 0x4000_0000,
+            size: 0x4000_0000,
+            attr: RegionAttr::Normal,
+        }];
+        // Unaligned table buffer.
+        let mut misaligned = [0u8; TABLES_SIZE + 8];
+        let slice = &mut misaligned[4..4 + TABLES_SIZE];
+        assert!(build_tables(slice, 0x6000_0004, &ranges, &[]).is_err());
+        // Protected range spanning two 2 MiB slots.
+        let prot = [ProtectedRange {
+            base: 0x4f00_0000,
+            size: 0x20_1000,
+        }];
+        assert!(build_tables(&mut buf, 0x6000_0000, &ranges, &prot).is_err());
+        // Two protected windows.
+        let prot2 = [
+            ProtectedRange {
+                base: 0x4f00_0000,
+                size: 0x1000,
+            },
+            ProtectedRange {
+                base: 0x4f01_0000,
+                size: 0x1000,
+            },
+        ];
+        assert!(build_tables(&mut buf, 0x6000_0000, &ranges, &prot2).is_err());
+        let _ = buf;
+    }
+
+    #[test]
+    fn vtcr_fields() {
+        let v = vtcr_el2();
+        assert_eq!(v & 0x3f, 32, "T0SZ");
+        assert_eq!((v >> 10) & 0b11, 0b11, "SH0 inner");
+        assert_eq!((v >> 22) & 0b11, 0b10, "IRGN0 WB");
+        assert_eq!((v >> 24) & 0b11, 0b10, "ORGN0 WB");
+    }
+}

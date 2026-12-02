@@ -94,3 +94,5 @@ jobs:
       - run: cargo xtask qemu --board qemu-virt-aarch64
       - run: cargo xtask qemu --board qemu-virt-aarch64 --stub
       - run: cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench
+      # G3/GRM stage-2 (docs/06 §4): EL2h entry → stage-2 tables → EL1h drop.
+      - run: cargo xtask qemu --board qemu-virt-aarch64 --el2

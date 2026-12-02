@@ -324,18 +324,19 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
 
 /// QEMU base machine for the CI suite (docs/14 §6). `-smp 1` keeps the
 /// secondary-core behavior deterministic between the direct and stub boots.
-fn qemu_base_args() -> Vec<&'static str> {
-    vec![
-        "-M",
-        "virt",
-        "-cpu",
-        "cortex-a57",
-        "-m",
-        "1024M",
-        "-smp",
-        "1",
-        "-nographic",
+fn qemu_base_args(machine: &str) -> Vec<String> {
+    [
+        "-M".to_string(),
+        machine.to_string(),
+        "-cpu".to_string(),
+        "cortex-a57".to_string(),
+        "-m".to_string(),
+        "1024M".to_string(),
+        "-smp".to_string(),
+        "1".to_string(),
+        "-nographic".to_string(),
     ]
+    .to_vec()
 }
 
 /// Spawn QEMU and capture console output until a marker appears, the console
@@ -350,7 +351,7 @@ fn run_qemu_capture(
     end_markers: &[&str],
 ) -> Result<String, String> {
     let mut qemu = Command::new("qemu-system-aarch64");
-    qemu.args(qemu_base_args()).arg("-kernel").arg(kernel);
+    qemu.args(qemu_base_args("virt")).arg("-kernel").arg(kernel);
     capture_qemu(qemu, key_after_ms, deadline_secs, end_markers)
 }
 
@@ -579,7 +580,7 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
         "xtask qemu --mmu-bench: running the ADR-0016 measurement (32 MiB verify + first-frame render, MMU off vs on)…"
     );
     let mut qemu = Command::new("qemu-system-aarch64");
-    qemu.args(qemu_base_args())
+    qemu.args(qemu_base_args("virt"))
         .arg("-kernel")
         .arg(&bench)
         .arg("-device")
@@ -811,6 +812,15 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     // Guest images via QEMU loader devices → the payload runs S5–S7 prep and
     // prints BOOT-PLAN; the capture below waits for that marker instead of
     // the bare R0 banner.
+    // `--el2`: enter the payload at EL2h (`-machine virt,virtualization=on`)
+    // so the G3/GRM stage-2 path (docs/06 §4) runs — the payload installs
+    // stage-2 translation and drops to EL1h itself.
+    let el2 = args.iter().any(|a| a == "--el2");
+    let machine = if el2 {
+        "virt,virtualization=on"
+    } else {
+        "virt"
+    };
     let guest_images = ["--kernel", "--dtb", "--initrd"]
         .iter()
         .any(|f| arg_value(args, f).is_some());
@@ -819,7 +829,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         (Some(port), _) => {
             qemu.args([
                 "-M",
-                "virt",
+                machine,
                 "-cpu",
                 "cortex-a57",
                 "-m",
@@ -838,10 +848,10 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             // USB-gadget simulation: the serial UART lands on a PTY the host
             // opens as `usb:/dev/pts/N` (docs/10 §9). stderr stays inherited
             // so QEMU's "char device redirected to ..." line is visible.
-            qemu.args(qemu_base_args()).arg("-serial").arg("pty");
+            qemu.args(qemu_base_args(machine)).arg("-serial").arg("pty");
         }
         (None, false) => {
-            qemu.args(qemu_base_args());
+            qemu.args(qemu_base_args(machine));
         }
     }
     qemu.arg("-kernel")
@@ -967,6 +977,11 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
                         contains(&g, b"BOOT-PLAN")
                             || contains(&g, b"S5.preflight FAILED")
                             || contains(&g, b"S5: no guest")
+                    } else if el2 {
+                        // --el2 (G3/GRM stage-2): the banner prints before the
+                        // EL2 drop, so the meaningful marker is the post-eret
+                        // EL1h line — proof stage-2 translated the whole boot.
+                        contains(&g, b"G3: stage-2 active")
                     } else {
                         contains(&g, BANNER.as_bytes())
                     }
@@ -979,6 +994,8 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
                     if let Ok(g) = captured.lock() {
                         print!("{}", String::from_utf8_lossy(&g));
                     }
+                } else if el2 {
+                    println!("xtask qemu: stage-2 EL1h drop observed — PASS");
                 } else {
                     println!("xtask qemu: R0 banner observed — PASS");
                 }

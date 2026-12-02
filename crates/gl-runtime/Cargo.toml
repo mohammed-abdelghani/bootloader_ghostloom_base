@@ -38,7 +38,10 @@ board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aar
 [features]
 default = []
 # Payload for the QEMU CI reference board (docs/13 §6)
-board-qemu = ["dep:board_qemu"]
+board-qemu = ["dep:board_qemu", "guard"]
+# Guard G3/GRM stage-2 bring-up (docs/06 §4): EL2 entry → stage-2 tables →
+# drop to EL1h. Allowed for gl-runtime by docs/13 §4.
+guard = ["dep:gl-guard"]
 # Gate for the aarch64 firmware bin: `required-features` keeps it out of host
 # builds (`cargo check/clippy --all-targets`, `cargo test`) — found 2026-11-14
 # (P0-17 session): on the host the no_std bin collided with the feature-

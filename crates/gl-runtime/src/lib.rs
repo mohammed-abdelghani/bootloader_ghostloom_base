@@ -24,6 +24,8 @@ pub mod link_qemu;
 pub mod link_session;
 pub mod mmu;
 pub mod panic;
+#[cfg(feature = "board-qemu")]
+pub mod stage2_qemu;
 
 use bump::GlobalBump;
 use core::cell::UnsafeCell;
@@ -156,6 +158,11 @@ pub unsafe extern "C" fn gl_runtime_kmain(dtb_ptr: u64) -> ! {
                     if let Some((heap_base, heap_size)) = heap_window(&regions, syms.stack_top) {
                         init_heap(heap_base, heap_size);
                     }
+                    // G3/GRM (docs/06 §4): EL2h entry → stage-2 identity map
+                    // + drop to EL1h. No-op at EL1; runs before any session
+                    // state so the whole boot + guest run translated.
+                    #[cfg(feature = "board-qemu")]
+                    stage2_qemu::install_if_el2(&mut console, &regions);
                     let mut line = alloc::vec::Vec::new();
                     {
                         use core::fmt::Write as _;

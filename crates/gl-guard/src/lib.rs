@@ -9,9 +9,11 @@
 //! spec: 05-ghost §9 + 06-guard §4 (G0) + §8 (TAMPERED reporting)
 
 #![no_std]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 extern crate alloc;
 
 pub mod dtb;
+pub mod stage2;
 pub mod verify;
 
 pub use dtb::{DtbRulesError, apply_dtb_rules};
