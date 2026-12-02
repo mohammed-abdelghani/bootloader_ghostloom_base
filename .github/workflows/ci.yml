@@ -110,6 +110,6 @@ jobs:
             --dtb target/qemu-virt-aarch64.dtb \
             --initrd /tmp/gl-initrd \
             --cmdline "console=ttyAMA0" \
-            --link tcp:127.0.0.1:4777 --timeout 240 | tee /tmp/grm-out.txt
+            --link tcp:127.0.0.1:4777 --timeout 60 | tee /tmp/grm-out.txt
           grep -q "GRM3-END" /tmp/grm-out.txt
           pkill -f "qemu-system-aarch64.*4777" || true

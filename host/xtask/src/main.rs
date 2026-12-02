@@ -817,7 +817,36 @@ fn machine_dtb(board: &str) -> Result<String, String> {
             String::from_utf8_lossy(&out.stderr)
         ));
     }
+    compact_dtb(&path);
     Ok(path)
+}
+
+/// QEMU's `dumpdtb` pads totalsize to 1 MiB — 138× the real content
+/// (~7.5 KiB). GL-Link uploads run at ~3 KiB/s, so the padding costs
+/// minutes per `gl run`; truncate to the strings-block end and fix
+/// totalsize (the FDT stays byte-identical where it matters).
+fn compact_dtb(path: &str) {
+    let Ok(mut d) = std::fs::read(path) else {
+        return;
+    };
+    let be32 =
+        |o: usize| -> Option<u32> { Some(u32::from_be_bytes(d.get(o..o + 4)?.try_into().ok()?)) };
+    if d.len() < 40 || be32(0) != Some(0xd00dfeed) {
+        return;
+    }
+    // FDT header: off_dt_strings @12, size_dt_strings @32.
+    let (Some(off_strings), Some(size_strings)) = (be32(12), be32(32)) else {
+        return;
+    };
+    let (off_strings, size_strings) = (off_strings as usize, size_strings as usize);
+    let end = off_strings + size_strings;
+    if end + 8 > d.len() {
+        return;
+    }
+    let total = (end + 7) & !7;
+    d.truncate(total);
+    d[4..8].copy_from_slice(&(total as u32).to_be_bytes());
+    let _ = std::fs::write(path, &d);
 }
 
 fn cmd_qemu(args: &[String]) -> ExitCode {
