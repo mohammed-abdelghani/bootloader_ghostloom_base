@@ -28,6 +28,7 @@ pub const MEMATTR_NORMAL_WB: u64 = (0b11 << 4) | (0b11 << 2);
 
 /// Stage-2 access permissions (S2AP, bits[7:6]): 00=none, 01=RO, 10=WO,
 /// 11=RW — INVERTED vs the stage-1 AP convention (guest writes need 11).
+pub const S2AP_NONE: u64 = 0b00 << 6;
 pub const S2AP_RW: u64 = 0b11 << 6;
 /// Stage-2 read-only: guest writes fault to EL2.
 pub const S2AP_RO: u64 = 0b01 << 6;
@@ -48,11 +49,30 @@ fn l3_page(paddr: u64, memattr: u64, s2ap: u64) -> u64 {
     (paddr & 0x0000_FFFF_FFFF_F000) | DESC_PAGE | memattr | s2ap | SH_INNER | AF | NGS
 }
 
-/// One protected range: guest-visible read-only window.
+/// Guest access denied inside a protected window (docs/06 §4 G3/GRM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtectedPerm {
+    /// Reads allowed, writes fault (guard data the guest may inspect).
+    ReadOnly,
+    /// All access faults — storage-controller MMIO registers (GRM).
+    NoAccess,
+}
+
+impl ProtectedPerm {
+    const fn s2ap(self) -> u64 {
+        match self {
+            Self::ReadOnly => S2AP_RO,
+            Self::NoAccess => S2AP_NONE,
+        }
+    }
+}
+
+/// One protected range: guest-restricted window inside a mapped region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProtectedRange {
     pub base: u64,
     pub size: u64,
+    pub perm: ProtectedPerm,
 }
 
 /// Region kind for the identity map.
@@ -88,27 +108,38 @@ pub struct Stage2Tables {
     pub l1: u64,
     /// L2 tables, one per 1 GiB L1 slot (IPA 0..4 GiB).
     pub l2: [u64; 4],
-    /// L3 table for the protected window (only when `protected` non-empty).
-    pub l3_prot: u64,
+    /// L3 tables for protected windows — one per carved 2 MiB slot,
+    /// indexed by protected-range order (empty slots are 0).
+    pub l3: [u64; MAX_PROTECTED],
 }
 
-/// Scratch layout inside `tables` (bytes): caller picks a RAM buffer.
+/// Maximum protected windows (GRM mmio_ranges) — each costs one 4 KiB
+/// L3 page inside the table buffer.
+pub const MAX_PROTECTED: usize = 8;
+
+/// Scratch layout inside `buf` (bytes): caller picks a RAM buffer.
 /// Page-aligned layout: L0 (4 KiB) | L1 (4 KiB) | L2[0..4] (4×4 KiB) |
-/// L3_prot (4 KiB). Total 24 KiB — every level gets its own page because
-/// the walker reads a full table per level. The L0 entry covers the whole
-/// 4 GiB IA space so the builder is correct regardless of which level the
-/// stage-2 walker starts at for this VTCR configuration.
-pub const TABLES_SIZE: usize = 4096 * 6;
+/// L3[0..n] (4 KiB each, n = protected windows). The L0 entry covers the
+/// whole 4 GiB IA space so the builder is correct regardless of which
+/// level the stage-2 walker starts at for this VTCR configuration.
+pub const L3_OFF: usize = 4096 * 5;
+pub const fn tables_size(n_protected: usize) -> usize {
+    L3_OFF + n_protected * 4096
+}
+/// Back-compat size for callers that predate multi-window support.
+pub const TABLES_SIZE: usize = tables_size(1);
 const L0_OFF: usize = 0;
 const L1_OFF: usize = 4096;
 const L2_OFF: usize = 8192;
-const L3_OFF: usize = 4096 * 5;
 
-/// Build stage-2 identity tables into `buf` (must be `TABLES_SIZE` bytes at
-/// physical address `buf_phys`, 4 KiB aligned). `ranges` are identity-mapped
-/// in order at 2 MiB granularity; `protected` subranges inside Normal
-/// regions become read-only at 4 KiB granularity — a protected range must
-/// fit inside one 2 MiB L2 slot and be 4 KiB aligned; one window only.
+/// Build stage-2 identity tables into `buf` (must be
+/// [`tables_size`]`(protected.len())` bytes at physical address
+/// `buf_phys`, 4 KiB aligned). `ranges` are identity-mapped in order at
+/// 2 MiB granularity; each `protected` window becomes guest-restricted
+/// (RO or no-access) at 4 KiB granularity inside its covering 2 MiB L2
+/// slot — windows must be 4 KiB aligned/sized, fit inside one slot, and
+/// sit inside a mapped region. Sibling pages inherit the covering
+/// range's MemAttr (MMIO holes stay Device-nGnRE).
 ///
 /// Returns the table addresses for VTTBR_EL2.
 pub fn build_tables(
@@ -117,13 +148,17 @@ pub fn build_tables(
     ranges: &[MapRange],
     protected: &[ProtectedRange],
 ) -> Result<Stage2Tables, &'static str> {
-    if buf.len() < TABLES_SIZE {
+    let need = tables_size(protected.len());
+    if protected.len() > MAX_PROTECTED {
+        return Err("too many protected ranges");
+    }
+    if buf.len() < need {
         return Err("stage2 table buffer too small");
     }
     if buf_phys & 0xfff != 0 {
         return Err("stage2 table buffer not 4 KiB aligned");
     }
-    buf[..TABLES_SIZE].fill(0);
+    buf[..need].fill(0);
 
     let mut w64 = |off: usize, val: u64| {
         buf[off..off + 8].copy_from_slice(&val.to_le_bytes());
@@ -131,7 +166,7 @@ pub fn build_tables(
 
     let l1 = buf_phys + 4096;
     let l2: [u64; 4] = core::array::from_fn(|i| buf_phys + (L2_OFF + i * 4096) as u64);
-    let l3_prot = buf_phys + L3_OFF as u64;
+    let mut l3 = [0u64; MAX_PROTECTED];
 
     // L0: single entry → L1 (covers the whole IA space; index addr[47:39]
     // is 0 for any 32-bit input address).
@@ -161,13 +196,12 @@ pub fn build_tables(
         }
     }
 
-    // Protected window: carve the covering 2 MiB L2 slot into an L3 table
-    // of 4 KiB pages, protected pages read-only.
-    if !protected.is_empty() {
-        if protected.len() > 1 {
-            return Err("multiple protected ranges unsupported");
-        }
-        let p = protected[0];
+    // Protected windows: carve each covering 2 MiB L2 slot into an L3
+    // table of 4 KiB pages. Windows sharing a slot share one L3 table;
+    // sibling pages inherit the covering range's MemAttr.
+    let mut carved: [u64; MAX_PROTECTED] = [0; MAX_PROTECTED]; // slot_base per l3 idx
+    let mut n_carved = 0usize;
+    for p in protected.iter() {
         if p.size == 0 || p.base & 0xfff != 0 || p.size & 0xfff != 0 {
             return Err("protected range must be 4 KiB aligned/sized");
         }
@@ -177,31 +211,52 @@ pub fn build_tables(
         if p.base + p.size > 0x1_0000_0000 {
             return Err("protected range outside 4 GiB IA space");
         }
-        // Locate the L2 slot + index, replace the block with a table desc.
-        let slot = (p.base >> 30) as usize;
-        let l2_idx = ((p.base >> 21) & 0x1ff) as usize;
-        // Fill L3: 512 × 4 KiB pages covering the 2 MiB slot; pages inside
-        // the protected span are read-only, the rest read-write.
         let slot_base = (p.base / 0x20_0000) * 0x20_0000;
+        // The slot must sit inside a mapped range (its L2 entry was a
+        // block desc we now replace with a table desc).
+        let covering = ranges
+            .iter()
+            .find(|r| slot_base >= r.base && slot_base + 0x20_0000 <= r.base + r.size);
+        let Some(cov) = covering else {
+            return Err("protected range outside mapped regions");
+        };
+        // Reuse an existing carve for this slot, else allocate the next L3.
+        let ci = match carved[..n_carved].iter().position(|&s| s == slot_base) {
+            Some(i) => i,
+            None => {
+                if n_carved >= MAX_PROTECTED {
+                    return Err("too many carved slots");
+                }
+                let i = n_carved;
+                carved[n_carved] = slot_base;
+                n_carved += 1;
+                i
+            }
+        };
+        l3[ci] = buf_phys + (L3_OFF + ci * 4096) as u64;
+        // (Re)fill this slot's L3: protected pages get p.perm, siblings
+        // inherit the covering range's attribute at RW.
+        let l3_off = L3_OFF + ci * 4096;
         for j in 0..512usize {
             let ipa = slot_base + (j as u64) * 0x1000;
-            let s2ap = if ipa >= p.base && ipa + 0x1000 <= p.base + p.size {
-                S2AP_RO
-            } else {
-                S2AP_RW
+            let page = protected.iter().find(|q| {
+                ipa >= q.base
+                    && ipa + 0x1000 <= q.base + q.size
+                    && q.base / 0x20_0000 == slot_base / 0x20_0000
+            });
+            let (memattr, s2ap) = match page {
+                Some(q) => (cov.attr.memattr(), q.perm.s2ap()),
+                None => (cov.attr.memattr(), S2AP_RW),
             };
-            w64(L3_OFF + j * 8, l3_page(ipa, MEMATTR_NORMAL_WB, s2ap));
+            w64(l3_off + j * 8, l3_page(ipa, memattr, s2ap));
         }
-        w64(L2_OFF + slot * 4096 + l2_idx * 8, l3_prot | DESC_TABLE);
+        // Point the covering L2 entry at this L3 table.
+        let slot = (p.base >> 30) as usize;
+        let l2_idx = ((p.base >> 21) & 0x1ff) as usize;
+        w64(L2_OFF + slot * 4096 + l2_idx * 8, l3[ci] | DESC_TABLE);
     }
 
-    Ok(Stage2Tables {
-        // VTTBR points at the L1 table (stage-2 for a 32-bit IA starts at
-        // L1 for the 4 KiB granule); the L0 page is spare headroom.
-        l1,
-        l2,
-        l3_prot,
-    })
+    Ok(Stage2Tables { l1, l2, l3 })
 }
 
 /// VTCR_EL2 for 4 KiB granule, 32-bit input addresses, inner-shareable
@@ -295,6 +350,7 @@ mod tests {
         let prot = [ProtectedRange {
             base: 0x4f00_0000,
             size: 0x1000,
+            perm: ProtectedPerm::ReadOnly,
         }];
         build_tables(&mut buf, 0x6000_0000, &ranges, &prot).unwrap();
         // L2 slot for 0x4f000000: slot=1, idx=(0x4f000000>>21)&0x1ff=120.
@@ -328,20 +384,32 @@ mod tests {
         let prot = [ProtectedRange {
             base: 0x4f00_0000,
             size: 0x20_1000,
+            perm: ProtectedPerm::ReadOnly,
         }];
         assert!(build_tables(&mut buf, 0x6000_0000, &ranges, &prot).is_err());
-        // Two protected windows.
-        let prot2 = [
+        // Protected window inside an unmapped hole.
+        let prot2 = [ProtectedRange {
+            base: 0x1000_0000,
+            size: 0x1000,
+            perm: ProtectedPerm::NoAccess,
+        }];
+        assert!(build_tables(&mut buf, 0x6000_0000, &ranges, &prot2).is_err());
+        // Two windows are allowed (distinct slots get distinct L3s).
+        let mut buf2 = [0u8; tables_size(2)];
+        let prot3 = [
             ProtectedRange {
                 base: 0x4f00_0000,
                 size: 0x1000,
+                perm: ProtectedPerm::ReadOnly,
             },
             ProtectedRange {
                 base: 0x4f01_0000,
                 size: 0x1000,
+                perm: ProtectedPerm::NoAccess,
             },
         ];
-        assert!(build_tables(&mut buf, 0x6000_0000, &ranges, &prot2).is_err());
+        let t = build_tables(&mut buf2, 0x6000_0000, &ranges, &prot3).unwrap();
+        assert_ne!(t.l3[0], t.l3[1]);
         let _ = buf;
     }
 
