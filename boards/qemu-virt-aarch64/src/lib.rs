@@ -81,7 +81,7 @@ pub const GRM_PROTECTED: &[(u64, u64)] = &[(0x0a00_3000, 0x1000)];
 /// image_addrs slots (kernel 0x4a000000, dtb 0x4f000000, initrd 0x50000000)
 /// and far above the bump heap's growth path. A production profile reserves
 /// them via reserved-memory/no-map instead.
-pub const GHOST_MAILBOX: u64 = 0x6800_0000; // 8 KiB: meta page + data page
+pub const GHOST_MAILBOX: u64 = 0x6800_0000; // ~272 KiB: meta+data page, ring control, 32×8KiB slots
 pub const GHOST_BACKING_BASE: u64 = 0x6000_0000; // 2 MiB = 512 × 4 KiB LBAs
 pub const GHOST_BACKING_SIZE: u64 = 0x20_0000;
 pub const GHOST_SHADOW_BASE: u64 = 0x7800_0000; // 8 MiB shadow-store region

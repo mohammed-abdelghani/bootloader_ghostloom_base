@@ -173,5 +173,12 @@ jobs:
           grep -q "GK.mount ok" /tmp/gk-out.txt
           grep -q "GK.file ok" /tmp/gk-out.txt
           grep -q "GK.cow ok" /tmp/gk-out.txt
+          # Ring transport (docs/05 §3) + bigger FS + promote (docs/05 §9):
+          # subdir/multi-cluster reads, one-pump 3-block read, and the
+          # checkpoint→promote→rollback→backing-fallthrough proof.
+          grep -q "GK.subdir ok" /tmp/gk-out.txt
+          grep -q "GK.bigfile ok" /tmp/gk-out.txt
+          grep -q "GK.ring ok" /tmp/gk-out.txt
+          grep -q "GK.promote ok" /tmp/gk-out.txt
           grep -q "GK-END" /tmp/gk-out.txt
           pkill -f "qemu-system-aarch64.*4780" || true

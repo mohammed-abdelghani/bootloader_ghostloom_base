@@ -6,7 +6,7 @@
  * (gl-ghost engine) over the shared mailbox at 0x68000000:
  *
  *   1. "GHOST1"      — guest alive; mailbox magic written
- *   2. HELLO hvc    — x0 = "GHOS"<<32 | 0 → expect version 1
+ *   2. HELLO hvc    — x0 = "GHOS"<<32 | 0 → expect version 2
  *   3. WRITE lba=5  — 4 KiB pattern page → shadow; status must be 0
  *   4. READ  lba=5  — must return OUR pattern (read-your-writes)
  *   5. READ  lba=7  — never written → must return the BACKING pattern

@@ -4,10 +4,14 @@
 //! real [`gl_ghost::GhostLayer`] — the spec'd copy-on-write engine — over a
 //! RAM-backed read-only "backing device" and a shared mailbox page.
 //!
-//! Transport is the v0 single-slot mailbox (docs/05 §3 calls for a shared
-//! ring + HVC notify; a one-slot mailbox is the degenerate synchronous
-//! case): the guest fills the meta page + data page, executes HVC, and reads
-//! the status back. Batched ring ops land with the ghost-blk kernel module.
+//! Transport v2 (docs/05 §3): a shared ring of 32 slots + one HVC doorbell
+//! (`F_PUMP`) beside the degenerate single-slot mailbox kept for probes and
+//! monitor-side prep work. The guest fills slot meta + data pages, bumps
+//! head, issues one `hvc`; the monitor drains tail→head inside that
+//! exception and writes per-slot status/return. `F_PROMOTE` (token-gated)
+//! writes the merged ghost overlay back to the backing RAM — the bring-up
+//! analog of the Level-2 promote op (docs/05 §9; the backing is RAM here,
+//! real storage promote lands with gl-promote + a storage transport).
 //!
 //! Memory model (QEMU bring-up, UNVERIFIED for production):
 //! - backing store: phys RAM loaded from a file by a QEMU `loader` device,
@@ -21,7 +25,7 @@
 //! spec: 05-ghost §3 (M2 mechanism), §5 (I/O semantics), 06-guard §4 (G3).
 
 use core::cell::UnsafeCell;
-use gl_ghost::{CheckpointId, GhostConfig, GhostError, GhostLayer, OnFull};
+use gl_ghost::{CheckpointId, GhostConfig, GhostError, GhostLayer, OnFull, PageState};
 use gl_hal::BlkError;
 use gl_hal::BlockRead;
 
@@ -38,9 +42,16 @@ const F_STATUS: u32 = 5;
 const F_CHECKPOINT: u32 = 6;
 const F_ROLLBACK: u32 = 7;
 const F_BRANCH: u32 = 8;
+const F_PUMP: u32 = 9; // ring doorbell: drain slots tail..head
+const F_PROMOTE: u32 = 10; // checkpoint→backing write-back (token-gated)
 
-/// Protocol version returned by F_HELLO.
-const GHOST_VERSION: u64 = 1;
+/// Protocol version returned by F_HELLO. v2 adds the request ring + promote.
+const GHOST_VERSION: u64 = 2;
+
+/// Promote requires this aux value — the bring-up stand-in for the Level-2
+/// explicit-confirm the spec puts between a guest request and a backing
+/// write (docs/05 §9, INV-1 exception path).
+const PROMOTE_TOKEN: u64 = 0x5052_4F4D; // "PROM"
 
 // Mailbox meta page layout (base = board_qemu::GHOST_MAILBOX):
 const MBX_MAGIC: usize = 0x00; // u32 'GHMB'
@@ -51,6 +62,26 @@ const MBX_AUX: usize = 0x18; // u64 (nblocks for DISCARD)
 const MBX_DATA: usize = 0x1000; // second page: one 4 KiB block
 const MBX_BLOCK: usize = 4096;
 const MBX_MAGIC_VAL: u32 = 0x4748_4D42; // 'GHMB'
+
+// Request ring (docs/05 §3 shared ring + HVC notify). Control fields live in
+// the meta page's unused tail; slots start at +0x2000 so the single-slot
+// data page at +0x1000 never collides. Each slot is 8 KiB: 64 B meta then a
+// 4 KiB data page at +0x1000. 32 slots → ring ends at +0x42000.
+const RBX_HEAD: usize = 0x20; // u64 producer index (guest-written)
+const RBX_TAIL: usize = 0x28; // u64 consumer index (monitor-written)
+const RBX_NSLOTS: usize = 0x30; // u32 capacity (=32)
+const RBX_LASTERR: usize = 0x38; // u32 last pump error (0 = none)
+const RBX_BASE: usize = 0x2000;
+const RBX_STRIDE: usize = 0x2000;
+const RBX_NSLOTS_VAL: u64 = 32;
+
+// Slot meta layout (offsets inside the 8 KiB slot).
+const SLOT_FUNC: usize = 0x00; // u32
+const SLOT_STATUS: usize = 0x04; // u32 written by the monitor
+const SLOT_LBA: usize = 0x08; // u64
+const SLOT_AUX: usize = 0x10; // u64
+const SLOT_RET: usize = 0x18; // u64 data return (id/count/version)
+const SLOT_DATA: usize = 0x1000; // 4 KiB payload page
 
 /// Status codes mirrored into meta.status and returned in guest x0.
 const ST_OK: u64 = 0;
@@ -86,6 +117,26 @@ impl BlockRead for RamBacking {
                 buf.as_mut_ptr(),
                 buf.len(),
             );
+        }
+        Ok(())
+    }
+}
+
+impl RamBacking {
+    /// Direct phys write — the ONLY backing write path in the system, reached
+    /// exclusively through F_PROMOTE (docs/05 §9 Level-2 promote analog).
+    /// Deliberately not a `BlockWrite` impl: gl-hal keeps write capability
+    /// out of the read trait surface (INV-1), and this method is monitor-
+    /// internal, never exposed through the ghost-blk ABI except promote.
+    fn write_phys(&self, lba: u64, buf: &[u8]) -> Result<(), BlkError> {
+        let off = lba.checked_mul(MBX_BLOCK as u64).ok_or(BlkError::BadLba)?;
+        if off + buf.len() as u64 > self.size || buf.len() % MBX_BLOCK != 0 {
+            return Err(BlkError::BadLba);
+        }
+        // SAFETY: same phys==VA contract as read_blocks; the caller is the
+        // EL2 monitor inside F_PROMOTE after the PROMOTE_TOKEN gate.
+        unsafe {
+            core::ptr::copy_nonoverlapping(buf.as_ptr(), (self.base + off) as *mut u8, buf.len());
         }
         Ok(())
     }
@@ -131,6 +182,12 @@ pub fn init() -> Result<(), &'static str> {
     unsafe {
         *GHOST.0.get() = Some(ghost);
     }
+    // Reset the request ring: RAM contents are not guaranteed zero across
+    // warm boots, and a stale head would make the first pump drain garbage.
+    mbx_write_u64(RBX_HEAD, 0);
+    mbx_write_u64(RBX_TAIL, 0);
+    mbx_write_u32(RBX_NSLOTS, RBX_NSLOTS_VAL as u32);
+    mbx_write_u32(RBX_LASTERR, 0);
     Ok(())
 }
 
@@ -195,97 +252,226 @@ fn status_of(r: Result<(), GhostError>) -> u64 {
     }
 }
 
-/// Dispatch one ghost-blk HVC. Returns the value placed in guest x0; also
-/// mirrors it into meta.status for polled guests.
-pub fn handle(func: u32) -> u64 {
-    // A guest that never wrote the mailbox magic gets BADFUNC, not service.
-    if func != F_HELLO && mbx_read_u32(MBX_MAGIC) != MBX_MAGIC_VAL {
-        return set_status(ST_ERR);
-    }
-    let st = match func {
-        F_HELLO => {
-            if mbx_read_u32(MBX_VERSION) != 1 {
-                mbx_write_u32(MBX_VERSION, 1);
-            }
-            GHOST_VERSION
-        }
+/// Execute one ghost-blk op against `data` (the 4 KiB payload page —
+/// guest-filled for WRITE, monitor-filled for READ, name bytes for
+/// CHECKPOINT). Returns `(status, ret)`: status is ST_* for pollers; ret is
+/// the guest-x0 value (version / pages_used / checkpoint id / branch id /
+/// promote block count). Status funcs return ret=0.
+fn exec_op(func: u32, lba: u64, aux: u64, data: &mut [u8]) -> (u64, u64) {
+    match func {
+        F_HELLO => (ST_OK, GHOST_VERSION),
         F_READ => {
             let r = match ghost() {
-                Some(g) => g.read(mbx_lba(), data_page()),
+                Some(g) => g.read(lba, data),
                 None => Err(GhostError::BadConfig),
             };
-            status_of(r)
+            (status_of(r), 0)
         }
         F_WRITE => {
             let r = match ghost() {
-                Some(g) => g.write(mbx_lba(), data_page()),
+                Some(g) => g.write(lba, data),
                 None => Err(GhostError::BadConfig),
             };
-            status_of(r)
+            (status_of(r), 0)
         }
-        F_FLUSH => match ghost() {
-            Some(g) => status_of(g.flush()),
-            None => ST_ERR,
-        },
-        F_DISCARD => match ghost() {
-            Some(g) => status_of(g.discard(mbx_lba(), mbx_aux())),
-            None => ST_ERR,
-        },
-        F_STATUS => ghost().map_or(ST_ERR, |g| g.stats().pages_used as u64),
+        F_FLUSH => (
+            match ghost() {
+                Some(g) => status_of(g.flush()),
+                None => ST_ERR,
+            },
+            0,
+        ),
+        F_DISCARD => (
+            match ghost() {
+                Some(g) => status_of(g.discard(lba, aux)),
+                None => ST_ERR,
+            },
+            0,
+        ),
+        F_STATUS => (
+            ST_OK,
+            ghost().map_or(ST_ERR, |g| g.stats().pages_used as u64),
+        ),
         // Checkpoint/branch return their ids in guest x0 (data, like
         // F_STATUS); rollback is a pure status op. lba carries the
         // checkpoint id for rollback/branch; the checkpoint name is a
         // NUL-terminated string in the data page (max 24 bytes).
         F_CHECKPOINT => match ghost() {
             Some(g) => {
-                let name = checkpoint_name();
-                match g.checkpoint(name) {
-                    Ok(id) => id.0,
-                    Err(_) => ST_ERR,
+                let name = checkpoint_name(data);
+                match g.checkpoint(&name) {
+                    Ok(id) => (ST_OK, id.0),
+                    Err(_) => (ST_ERR, ST_ERR),
                 }
             }
-            None => ST_ERR,
+            None => (ST_ERR, ST_ERR),
         },
-        F_ROLLBACK => match ghost() {
-            Some(g) => status_of(g.rollback(CheckpointId(mbx_lba()))),
-            None => ST_ERR,
-        },
-        F_BRANCH => match ghost() {
-            Some(g) => match g.branch(CheckpointId(mbx_lba())) {
-                Ok(id) => id.0,
-                Err(_) => ST_ERR,
+        F_ROLLBACK => (
+            match ghost() {
+                Some(g) => status_of(g.rollback(CheckpointId(lba))),
+                None => ST_ERR,
             },
-            None => ST_ERR,
+            0,
+        ),
+        F_BRANCH => match ghost() {
+            Some(g) => match g.branch(CheckpointId(lba)) {
+                Ok(id) => (ST_OK, id.0),
+                Err(_) => (ST_ERR, ST_ERR),
+            },
+            None => (ST_ERR, ST_ERR),
         },
-        _ => ST_BADFUNC,
-    };
-    // Data-returning funcs mirror ST_OK into meta.status for pollers.
-    let mirrored = if matches!(func, F_STATUS | F_CHECKPOINT | F_BRANCH) {
-        ST_OK
-    } else {
-        st
-    };
-    set_status(mirrored);
-    st
+        // Promote (docs/05 §9): aux must carry PROMOTE_TOKEN — the explicit-
+        // confirm analog; lba = checkpoint id to promote the frozen state
+        // at, or u64::MAX for the current merged view. Writes every overlay
+        // entry to the backing RAM (Data→page, Zero/Discarded→zero block);
+        // entries absent from the view leave backing untouched. Returns the
+        // promoted block count in ret. The layer chain is NOT reset —
+        // promoted shadow entries stay valid (idempotent; layer compaction
+        // is future work).
+        F_PROMOTE => {
+            if aux != PROMOTE_TOKEN {
+                return (ST_ERR, ST_ERR);
+            }
+            match ghost() {
+                Some(g) => {
+                    let upto = if lba == u64::MAX {
+                        None
+                    } else {
+                        Some(CheckpointId(lba))
+                    };
+                    match g.promote_view(upto) {
+                        Ok(view) => {
+                            let backing = *g.backing();
+                            let zeros = [0u8; MBX_BLOCK];
+                            let mut n = 0u64;
+                            let mut failed = false;
+                            for (blba, state) in &view {
+                                let page: &[u8] = match state {
+                                    PageState::Data(p) => p,
+                                    PageState::Zero | PageState::Discarded => &zeros,
+                                };
+                                if backing.write_phys(*blba, page).is_err() {
+                                    failed = true;
+                                    break;
+                                }
+                                n += 1;
+                            }
+                            if failed { (ST_ERR, ST_ERR) } else { (ST_OK, n) }
+                        }
+                        Err(_) => (ST_ERR, ST_ERR),
+                    }
+                }
+                None => (ST_ERR, ST_ERR),
+            }
+        }
+        _ => (ST_BADFUNC, ST_BADFUNC),
+    }
 }
 
-/// Checkpoint name from the mailbox data page: bytes up to the first NUL,
-/// capped at 24 (fits the layer's `name` field; longer names truncate).
-fn checkpoint_name() -> &'static str {
-    let page = data_page();
+/// Checkpoint name from a 4 KiB payload page: bytes up to the first NUL,
+/// capped at 24. Invalid UTF-8 falls back to a fixed tag. Owned String —
+/// the page borrow can't be 'static for ring slots.
+fn checkpoint_name(page: &[u8]) -> alloc::string::String {
     let end = page[..24]
         .iter()
         .position(|&b| b == 0)
         .unwrap_or(24)
         .min(24);
-    // SAFETY: the slice is mailbox RAM; bytes are guest-written and may be
-    // arbitrary — str::from_utf8 is not required, layer stores String::from
-    // a &str, so sanitize via from_utf8_lossy into a bounded copy is overkill:
-    // use core::str::from_utf8 and fall back to a fixed tag on bad UTF-8.
     match core::str::from_utf8(&page[..end]) {
-        Ok(s) if !s.is_empty() => s,
-        _ => "ck",
+        Ok(s) if !s.is_empty() => alloc::string::String::from(s),
+        _ => alloc::string::String::from("ck"),
     }
+}
+
+/// Dispatch one single-slot ghost-blk HVC (meta page + MBX_DATA page).
+/// Returns the value placed in guest x0; also mirrors status into
+/// meta.status for polled guests.
+pub fn handle(func: u32) -> u64 {
+    // A guest that never wrote the mailbox magic gets BADFUNC, not service.
+    if func != F_HELLO && func != F_PUMP && mbx_read_u32(MBX_MAGIC) != MBX_MAGIC_VAL {
+        return set_status(ST_ERR);
+    }
+    if func == F_PUMP {
+        return pump_ring();
+    }
+    let (status, ret) = exec_op(func, mbx_lba(), mbx_aux(), data_page());
+    set_status(status);
+    // Data-returning funcs hand ret to guest x0; status funcs hand status.
+    if matches!(
+        func,
+        F_STATUS | F_CHECKPOINT | F_BRANCH | F_PROMOTE | F_HELLO
+    ) {
+        ret
+    } else {
+        status
+    }
+}
+
+/// Ring slot accessors. Slot index i lives at RBX_BASE + (i % NSLOTS)*STRIDE.
+#[inline]
+fn slot_off(i: u64) -> usize {
+    RBX_BASE + ((i % RBX_NSLOTS_VAL) as usize) * RBX_STRIDE
+}
+
+#[inline]
+fn slot_read_u32(i: u64, off: usize) -> u32 {
+    // SAFETY: slot area is reserved guest-visible RAM inside the mailbox
+    // region; offsets are constants within the 8 KiB stride.
+    unsafe { (mbx().add(slot_off(i) + off) as *const u32).read_volatile() }
+}
+#[inline]
+fn slot_read_u64(i: u64, off: usize) -> u64 {
+    // SAFETY: same reservation; 8-byte aligned offsets only.
+    unsafe { (mbx().add(slot_off(i) + off) as *const u64).read_volatile() }
+}
+#[inline]
+fn slot_write_u32(i: u64, off: usize, v: u32) {
+    // SAFETY: same reservation; monitor is the only writer of status/ret.
+    unsafe { (mbx().add(slot_off(i) + off) as *mut u32).write_volatile(v) }
+}
+#[inline]
+fn slot_write_u64(i: u64, off: usize, v: u64) {
+    // SAFETY: same reservation.
+    unsafe { (mbx().add(slot_off(i) + off) as *mut u64).write_volatile(v) }
+}
+
+/// The slot's 4 KiB payload page.
+fn slot_data(i: u64) -> &'static mut [u8] {
+    // SAFETY: reserved guest-visible RAM; one EL2 consumer per slot, and
+    // slots are disjoint by stride.
+    unsafe { core::slice::from_raw_parts_mut(mbx().add(slot_off(i) + SLOT_DATA), MBX_BLOCK) }
+}
+
+/// F_PUMP: drain ring slots tail..head inside this one exception. Each slot
+/// carries func/lba/aux (+payload page for WRITE/READ/CHECKPOINT-name);
+/// the monitor writes slot.status + slot.ret per op. Contract: the guest
+/// never lets head-tail exceed NSLOTS (it batches ≤32 ops per pump). An
+/// overflow sets RBX_LASTERR and refuses the pump — the guest resets
+/// head=tail=0 and retries.
+fn pump_ring() -> u64 {
+    let head = mbx_read_u64(RBX_HEAD);
+    let tail = mbx_read_u64(RBX_TAIL);
+    let pending = head.wrapping_sub(tail);
+    if pending > RBX_NSLOTS_VAL {
+        mbx_write_u32(RBX_LASTERR, 1);
+        return set_status(ST_ERR);
+    }
+    mbx_write_u32(RBX_LASTERR, 0);
+    for i in tail..head {
+        let func = slot_read_u32(i, SLOT_FUNC);
+        let lba = slot_read_u64(i, SLOT_LBA);
+        let aux = slot_read_u64(i, SLOT_AUX);
+        let (status, ret) = exec_op(func, lba, aux, slot_data(i));
+        slot_write_u32(i, SLOT_STATUS, status as u32);
+        slot_write_u64(i, SLOT_RET, ret);
+    }
+    mbx_write_u64(RBX_TAIL, head);
+    // Ensure slot writes are visible to the guest before it reads them
+    // post-eret (same-CPU ordering is architectural, but be explicit for
+    // future multi-context reuse).
+    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    set_status(ST_OK);
+    ST_OK
 }
 
 /// True when guest x0 selects a ghost-blk call.

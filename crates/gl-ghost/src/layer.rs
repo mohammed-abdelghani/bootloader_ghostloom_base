@@ -299,6 +299,35 @@ impl<B: BlockRead> GhostLayer<B> {
         &self.branches
     }
 
+    /// Merged logical overlay for promote (docs/05 §9 promote path): the
+    /// effective per-LBA state a backing write must reproduce. `upto` limits
+    /// the view to layers `0..=id` — the state frozen at that checkpoint;
+    /// `None` merges the whole chain (current logical view). Entries absent
+    /// from the map mean "backing unchanged".
+    // spec: 05-ghost §6 (checkpoint boundaries) + §9 (promote semantics)
+    pub fn promote_view(
+        &self,
+        upto: Option<CheckpointId>,
+    ) -> Result<BTreeMap<u64, PageState>, GhostError> {
+        let end = match upto {
+            Some(id) => {
+                let idx = id.0 as usize;
+                if idx >= self.layers.len() {
+                    return Err(GhostError::UnknownCheckpoint);
+                }
+                idx + 1
+            }
+            None => self.layers.len(),
+        };
+        let mut merged = BTreeMap::new();
+        for layer in &self.layers[..end] {
+            for (lba, state) in &layer.entries {
+                merged.insert(*lba, state.clone());
+            }
+        }
+        Ok(merged)
+    }
+
     /// Stream the full shadow-store layout (header + block map + pages) to an
     /// external sink. The session layer is responsible for rejecting internal
     /// destinations (docs/05 §9).

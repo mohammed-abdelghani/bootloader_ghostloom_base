@@ -280,7 +280,56 @@ fn ghost_backing() -> Result<String, String> {
     // LBA0..256 and ghost-probe verifies the u32=lba pattern there, so the
     // first 256 blocks must stay pure pattern. ghost-kernel mounts at
     // start_lba = FS_BASE.
+    //
+    // Layout (cluster = one 4 KiB block, spc = 1):
+    //   +0 boot · +1 FAT · +2 rootdir
+    //   cluster2 @+3  HELLO.TXT      (58 B, single cluster)
+    //   cluster3 @+4  SUBDIR         (dir cluster)
+    //   cluster4-6 @+5..+7  SUBDIR/INNER.TXT  (12 KiB — 3-cluster chain)
+    //   cluster7 @+8  NOTES.TXT      (root, small)
     const FS_BASE: usize = 256;
+    const HELLO: &[u8] = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
+    const NOTES: &[u8] = b"notes: ring + promote + subdir fs live\n";
+    const INNER_SIZE: usize = 3 * BS; // 12 KiB across clusters 4,5,6
+    // INNER.TXT content: byte i = (i % 251) — same cheap pattern the guest
+    // COW page uses, verifiable at any offset without storing a table.
+    fn inner_byte(i: usize) -> u8 {
+        (i % 251) as u8
+    }
+    // FAT12 12-bit entry setter (entries pack 1.5 bytes each).
+    fn fat12_set(fat: &mut [u8], idx: u16, val: u16) {
+        let i = idx as usize;
+        let off = i + i / 2;
+        let v = val & 0x0FFF;
+        if i.is_multiple_of(2) {
+            fat[off] = (fat[off] & 0xF0) | (v & 0xFF) as u8;
+            fat[off + 1] = (fat[off + 1] & 0xF0) | ((v >> 8) as u8 & 0x0F);
+        } else {
+            fat[off] = (fat[off] & 0x0F) | (((v & 0x0F) as u8) << 4);
+            fat[off + 1] = (v >> 4) as u8;
+        }
+    }
+    // 8.3 dirent writer: name/ext space-padded, attr, cluster, size.
+    fn dirent(
+        d: &mut [u8],
+        slot: usize,
+        name: &[u8; 8],
+        ext: &[u8; 3],
+        attr: u8,
+        cluster: u16,
+        size: u32,
+    ) {
+        let e = &mut d[slot * 32..slot * 32 + 32];
+        for x in e.iter_mut() {
+            *x = 0;
+        }
+        e[0..8].copy_from_slice(name);
+        e[8..11].copy_from_slice(ext);
+        e[11] = attr;
+        e[26..28].copy_from_slice(&cluster.to_le_bytes());
+        e[28..32].copy_from_slice(&size.to_le_bytes());
+    }
+
     // FS_BASE+0 — FAT12 BPB boot sector (sector_size = 4096, spc = 1,
     // reserved = 1, fats = 1, root_entries = 16, total = 512,
     // fat_sectors = 1, signature at sector_size-2/-1).
@@ -307,35 +356,55 @@ fn ghost_backing() -> Result<String, String> {
         b[BS - 2] = 0x55;
         b[BS - 1] = 0xAA;
     }
-    // FS_BASE+1 — FAT12: media + EOF marker + file cluster 2 → EOF.
+    // FS_BASE+1 — FAT12 table: media/EOF markers + cluster chains.
+    //   2→EOC (HELLO) · 3→EOC (SUBDIR) · 4→5→6→EOC (INNER.TXT) · 7→EOC (NOTES)
     {
         let f = blk(&mut img, FS_BASE + 1);
         for x in f.iter_mut() {
             *x = 0;
         }
-        // entries 0,1,2 packed 12-bit: 0xFF8 | 0xFFFF<<12 | 0xFFFF<<24
-        f[0..4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes());
-        f[4..6].copy_from_slice(&0x0FFFu16.to_le_bytes());
+        fat12_set(f, 0, 0x0FF8);
+        fat12_set(f, 1, 0x0FFF);
+        fat12_set(f, 2, 0x0FFF);
+        fat12_set(f, 3, 0x0FFF);
+        fat12_set(f, 4, 5);
+        fat12_set(f, 5, 6);
+        fat12_set(f, 6, 0x0FFF);
+        fat12_set(f, 7, 0x0FFF);
     }
-    // FS_BASE+2 — root directory: one 8.3 entry HELLO.TXT → cluster 2.
+    // FS_BASE+2 — root directory: HELLO.TXT, SUBDIR (dir), NOTES.TXT.
+    // Unused slots must be 0x00 or parse_entries reads pattern garbage.
     {
         let d = blk(&mut img, FS_BASE + 2);
         for x in d.iter_mut() {
             *x = 0;
         }
-        d[0..11].copy_from_slice(b"HELLO   TXT");
-        d[11] = 0x20; // archive
-        let content = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
-        d[26..28].copy_from_slice(&2u16.to_le_bytes()); // first cluster
-        d[28..32].copy_from_slice(&(content.len() as u32).to_le_bytes());
+        dirent(d, 0, b"HELLO   ", b"TXT", 0x20, 2, HELLO.len() as u32);
+        dirent(d, 1, b"SUBDIR  ", b"   ", 0x10, 3, 0);
+        dirent(d, 2, b"NOTES   ", b"TXT", 0x20, 7, NOTES.len() as u32);
     }
-    // FS_BASE+3 — cluster 2 data: the file content (rest of the sector keeps
-    // the lba pattern — harmless, reads are bounded by the dirent size).
-    // Must byte-match EXPECT_FILE in guest/ghost-kernel.
+    // FS_BASE+3 — cluster 2: HELLO.TXT content (must byte-match
+    // EXPECT_FILE in guest/ghost-kernel).
+    blk(&mut img, FS_BASE + 3)[..HELLO.len()].copy_from_slice(HELLO);
+    // FS_BASE+4 — cluster 3: SUBDIR data — ".", "..", INNER.TXT (chain 4).
     {
-        let content = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
-        blk(&mut img, FS_BASE + 3)[..content.len()].copy_from_slice(content);
+        let d = blk(&mut img, FS_BASE + 4);
+        for x in d.iter_mut() {
+            *x = 0;
+        }
+        dirent(d, 0, b".       ", b"   ", 0x10, 3, 0);
+        dirent(d, 1, b"..      ", b"   ", 0x10, 0, 0);
+        dirent(d, 2, b"INNER   ", b"TXT", 0x20, 4, INNER_SIZE as u32);
     }
+    // FS_BASE+5..+7 — clusters 4,5,6: INNER.TXT data (12 KiB chain).
+    for c in 0..3usize {
+        let data = blk(&mut img, FS_BASE + 5 + c);
+        for (i, b) in data.iter_mut().enumerate() {
+            *b = inner_byte(c * BS + i);
+        }
+    }
+    // FS_BASE+8 — cluster 7: NOTES.TXT content.
+    blk(&mut img, FS_BASE + 8)[..NOTES.len()].copy_from_slice(NOTES);
 
     std::fs::create_dir_all("target").map_err(|e| format!("mkdir target: {e}"))?;
     let path = "target/ghost-backing.bin";

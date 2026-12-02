@@ -55,14 +55,16 @@
 - يجب أن يمرّر PSCI (O-05).
 - بدون IOMMU/SMMU لا يغطي DMA من عتاد آخر، ويُسجَّل كحدّ معروف.
 
-#### Ghost-blk HVC ABI (v0 — bring-up، موثّق في `crates/gl-runtime/src/ghost_qemu.rs`)
+#### Ghost-blk HVC ABI (v2 — bring-up، موثّق في `crates/gl-runtime/src/ghost_qemu.rs`)
 
 - `hvc #0` مع `x0 = 0x47484F53<<32 | func` (magic `"GHOS"`) → خدمة Ghost-blk داخل الـ monitor؛ أي x0 آخر → passthrough لـ PSCI.
-- الدوال: `F_HELLO=0` (يرجع `GHOST_VERSION=1`)، `F_READ=1`، `F_WRITE=2`، `F_FLUSH=3`، `F_DISCARD=4` (nblocks في `aux`)، `F_STATUS=5` (يرجع `pages_used`)، `F_CHECKPOINT=6` (الاسم NUL-terminated في صفحة البيانات، يرجع `CheckpointId`)، `F_ROLLBACK=7` (الـ `lba` يحمل الـ id، status فقط)، `F_BRANCH=8` (الـ `lba` = checkpoint id، يرجع `BranchId`). دوال الإرجاع البياناتي تعكس `ST_OK` في `meta.status`.
-- الـ mailbox صفحة meta + صفحة data في RAM مشتركة (عناوين اللوحة): meta تحمل magic `'GHMB'`، version، `lba`، `status`، `aux`؛ data صفحة 4 KiB = بلوك واحد.
+- الدوال: `F_HELLO=0` (يرجع `GHOST_VERSION=2`)، `F_READ=1`، `F_WRITE=2`، `F_FLUSH=3`، `F_DISCARD=4` (nblocks في `aux`)، `F_STATUS=5` (يرجع `pages_used`)، `F_CHECKPOINT=6` (الاسم NUL-terminated في صفحة البيانات، يرجع `CheckpointId`)، `F_ROLLBACK=7` (الـ `lba` يحمل الـ id، status فقط)، `F_BRANCH=8` (الـ `lba` = checkpoint id، يرجع `BranchId`)، `F_PUMP=9` (جرس الـ ring)، `F_PROMOTE=10` (`aux` يجب أن يحمل `PROMOTE_TOKEN=0x50524F4D`، `lba` = checkpoint id أو `u64::MAX` للعرض الحالي؛ يرجع عدد البلوكات المنقولة للـ backing).
+- **الخانة الواحدة** (meta + data page): meta تحمل magic `'GHMB'`، version، `lba`، `status`، `aux`؛ data صفحة 4 KiB = بلوك واحد. ما تزال تخدم الـ probes وأعمال التحضير داخل المونيتور.
+- **الـ ring** (docs/05 §3): حقول التحكم في ذيل صفحة الـ meta — `head`@0x20 (u64، كاتبه الضيف)، `tail`@0x28 (u64، كاتبه المونيتور)، `nslots`@0x30 (=32)، `lasterr`@0x38. الخانات عند +0x2000، بخطوة 0x2000 (8 KiB: meta 64B ثم صفحة data 4KiB عند +0x1000). meta الخانة: `func`@0x00 u32، `status`@0x04 u32، `lba`@0x08 u64، `aux`@0x10 u64، `ret`@0x18 u64 (id/عدد). البروتوكول: الضيف يملأ الخانات حتى `head`، ينفّذ `hvc` واحد بـ `F_PUMP`، والمونيتور يصرّف `tail..head` داخل نفس الـ exception ويكتب `status`/`ret` لكل خانة. العقد: `head-tail ≤ 32`؛ التجاوز يضبط `lasterr=1` ويرفض الـ pump والضيف يعيد `head=tail=0`.
 - الـ engine هو `gl_ghost::GhostLayer` حقيقي (docs/05 §5) فوق backing RAM للقراءة فقط (محمي NoAccess في stage-2) ومنطقة shadow مستبعدة من خريطة الضيف.
-- **حدود v0**: mailbox خانة واحدة متزامنة (docs/05 §3 يطلب ring + notify — الـ ring يأتي مع وحدة ghost-blk في الكيرنال)؛ بيانات الصفحات في heap الجلسة لا في منطقة محجوزة (warm-survive يتطلب dram_retention حسب docs/05 §4).
-- التحقق: `grm guest e2e`/`ghost guest e2e` في CI — الضيف يكتب ويقرأ راجعًا، ويسقط للـ backing للـ LBA غير المكتوب.
+- **Promote (bring-up)**: `F_PROMOTE` يكتب العرض المدموج (`GhostLayer::promote_view` — كل الطبقات أو حتى checkpoint معيّن) على الـ backing RAM: `Data`→نسخة الصفحة، `Zero`/`Discarded`→بلوك أصفار، الغائب من العرض لا يُمسّ. الـ token في `aux` هو نظير تأكيد المستوى-2 في docs/05 §9؛ الكتابة الفعلية على تخزين حقيقي تبقى حصرية `gl-promote` + `BlockWrite` خلف feature `write`. سلسلة الطبقات لا تُصفَّر بعد الـ promote (idempotent؛ دمج الطبقات شغل لاحق).
+- **حدود v0 المتبقية**: بيانات الصفحات في heap الجلسة لا في منطقة محجوزة (warm-survive يتطلب dram_retention حسب docs/05 §4)؛ لا إشعار مقاطعة للضيف ( polling عبر الـ HVC roundup كافٍ للـ bring-up).
+- التحقق: `ghost-kernel e2e` في CI — ring batch read، subdir/multi-cluster FAT reads، وpromote→rollback→backing-fallthrough (`GK.promote ok`).
 
 ## 5. Hardware Guard (مراقبة)
 

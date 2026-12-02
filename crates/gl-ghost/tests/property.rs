@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::vec::Vec;
 
-use gl_ghost::{BranchId, CheckpointId, GhostConfig, GhostError, GhostLayer, HEADER_SIZE, OnFull};
+use gl_ghost::{
+    BranchId, CheckpointId, GhostConfig, GhostError, GhostLayer, HEADER_SIZE, OnFull, PageState,
+};
 use gl_hal::{BlkError, BlockRead};
 
 // ------------------------------------------------------------------ helpers
@@ -679,4 +681,53 @@ fn bad_configs_are_rejected() {
         ),
         Err(GhostError::BadConfig)
     ));
+}
+
+#[test]
+fn promote_view_merges_layers_and_validates_checkpoint() {
+    const BS: usize = 512;
+    let backing = vec![0x5Au8; 8 * BS];
+    let mut region = vec![0u8; HEADER_SIZE];
+    let cfg = GhostConfig {
+        block_shift: 9,
+        ram_budget: 16 * BS,
+        on_full: OnFull::SnapshotAbort,
+        compress: false,
+        warm_survive: false,
+    };
+    let mut g = ok(GhostLayer::new(
+        RamBacking {
+            bs: BS as u32,
+            data: backing.clone(),
+        },
+        &mut region,
+        cfg,
+    ));
+
+    // base layer write, checkpoint, then a second write on top.
+    ok(g.write(1, &vec![0x11u8; BS]));
+    let cid = ok(g.checkpoint("cp"));
+    ok(g.write(2, &vec![0x22u8; BS]));
+
+    // upto=ckpt: only the frozen state (lba1), not the top write (lba2).
+    let v = ok(g.promote_view(Some(cid)));
+    assert!(v.contains_key(&1));
+    assert!(!v.contains_key(&2));
+
+    // None: the whole chain (lba1 + lba2).
+    let v = ok(g.promote_view(None));
+    assert!(v.contains_key(&1) && v.contains_key(&2));
+
+    // unknown checkpoint id is rejected, not silently empty.
+    assert_eq!(
+        g.promote_view(Some(CheckpointId(99))),
+        Err(GhostError::UnknownCheckpoint)
+    );
+
+    // Data page content round-trips for the backing writer.
+    if let Some(PageState::Data(p)) = v.get(&2) {
+        assert!(p.iter().all(|&b| b == 0x22));
+    } else {
+        panic!("expected Data page at lba2");
+    }
 }
