@@ -58,7 +58,7 @@
 #### Ghost-blk HVC ABI (v0 — bring-up، موثّق في `crates/gl-runtime/src/ghost_qemu.rs`)
 
 - `hvc #0` مع `x0 = 0x47484F53<<32 | func` (magic `"GHOS"`) → خدمة Ghost-blk داخل الـ monitor؛ أي x0 آخر → passthrough لـ PSCI.
-- الدوال: `F_HELLO=0` (يرجع `GHOST_VERSION=1`)، `F_READ=1`، `F_WRITE=2`، `F_FLUSH=3`، `F_DISCARD=4` (nblocks في `aux`)، `F_STATUS=5`.
+- الدوال: `F_HELLO=0` (يرجع `GHOST_VERSION=1`)، `F_READ=1`، `F_WRITE=2`، `F_FLUSH=3`، `F_DISCARD=4` (nblocks في `aux`)، `F_STATUS=5` (يرجع `pages_used`)، `F_CHECKPOINT=6` (الاسم NUL-terminated في صفحة البيانات، يرجع `CheckpointId`)، `F_ROLLBACK=7` (الـ `lba` يحمل الـ id، status فقط)، `F_BRANCH=8` (الـ `lba` = checkpoint id، يرجع `BranchId`). دوال الإرجاع البياناتي تعكس `ST_OK` في `meta.status`.
 - الـ mailbox صفحة meta + صفحة data في RAM مشتركة (عناوين اللوحة): meta تحمل magic `'GHMB'`، version، `lba`، `status`، `aux`؛ data صفحة 4 KiB = بلوك واحد.
 - الـ engine هو `gl_ghost::GhostLayer` حقيقي (docs/05 §5) فوق backing RAM للقراءة فقط (محمي NoAccess في stage-2) ومنطقة shadow مستبعدة من خريطة الضيف.
 - **حدود v0**: mailbox خانة واحدة متزامنة (docs/05 §3 يطلب ring + notify — الـ ring يأتي مع وحدة ghost-blk في الكيرنال)؛ بيانات الصفحات في heap الجلسة لا في منطقة محجوزة (warm-survive يتطلب dram_retention حسب docs/05 §4).

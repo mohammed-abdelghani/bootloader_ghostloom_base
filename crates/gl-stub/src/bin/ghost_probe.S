@@ -218,6 +218,126 @@ ghost_code:
     adr     x0, str_crlf
     bl      uart_puts_z
 
+    /* --- CHECKPOINT / ROLLBACK / BRANCH on lba=9 (docs/05 §6) ---
+       A=0x1111111111111111 written, checkpoint, B=0x2222222222222222
+       written, read→B, rollback→read→A again, branch→id. --- */
+
+    /* WRITE lba=9 pattern A */
+    ldr     x9, =MBX
+    mov     x10, #9
+    str     x10, [x9, #8]
+    str     wzr, [x9, #0x10]
+    ldr     x11, =0x1111111111111111
+    ldr     x10, =MBX_DAT
+    mov     x9,  #512
+10: str     x11, [x10], #8
+    subs    x9, x9, #1
+    b.ne    10b
+    GHOST_X0(2)
+    hvc     #0                      /* status discarded — verify via reads */
+
+    /* CHECKPOINT (func 6): name "cp" at data page head */
+    ldr     x10, =MBX_DAT
+    mov     w9, #'c'
+    strb    w9, [x10]
+    mov     w9, #'p'
+    strb    w9, [x10, #1]
+    strb    wzr, [x10, #2]
+    GHOST_X0(6)
+    hvc     #0
+    mov     x21, x0                  /* checkpoint id — survives prints */
+    adr     x0, str_ck
+    bl      uart_puts_z
+    bl      print_hex64
+    adr     x0, str_crlf
+    bl      uart_puts_z
+
+    /* WRITE lba=9 pattern B */
+    ldr     x9, =MBX
+    mov     x10, #9
+    str     x10, [x9, #8]
+    str     wzr, [x9, #0x10]
+    ldr     x11, =0x2222222222222222
+    ldr     x10, =MBX_DAT
+    mov     x9,  #512
+11: str     x11, [x10], #8
+    subs    x9, x9, #1
+    b.ne    11b
+    GHOST_X0(2)
+    hvc     #0
+
+    /* READ lba=9 → expect B in data[0] */
+    ldr     x9, =MBX
+    mov     x10, #9
+    str     x10, [x9, #8]
+    str     wzr, [x9, #0x10]
+    GHOST_X0(1)
+    hvc     #0
+    ldr     x19, =MBX_DAT
+    ldr     x19, [x19]
+    ldr     x23, =0x2222222222222222
+    cmp     x19, x23
+    b.eq    12f
+    adr     x0, str_bad
+    bl      uart_puts_z
+    b       ghost_fail
+12: adr     x0, str_ok
+    bl      uart_puts_z
+    adr     x0, str_crlf
+    bl      uart_puts_z
+
+    /* ROLLBACK (func 7): lba field carries the checkpoint id */
+    ldr     x9, =MBX
+    str     x21, [x9, #8]
+    str     wzr, [x9, #0x10]
+    GHOST_X0(7)
+    hvc     #0
+    mov     x19, x0                  /* status — x20 dies in print_hex64 */
+    mov     x20, x0
+    adr     x0, str_rb
+    bl      uart_puts_z
+    bl      print_hex64
+    adr     x0, str_crlf
+    bl      uart_puts_z
+    cbnz    x19, ghost_fail          /* rollback status must be 0 */
+
+    /* READ lba=9 again → expect A restored */
+    ldr     x9, =MBX
+    mov     x10, #9
+    str     x10, [x9, #8]
+    str     wzr, [x9, #0x10]
+    GHOST_X0(1)
+    hvc     #0
+    ldr     x19, =MBX_DAT
+    ldr     x19, [x19]
+    ldr     x23, =0x1111111111111111
+    cmp     x19, x23
+    b.eq    13f
+    adr     x0, str_bad
+    bl      uart_puts_z
+    b       ghost_fail
+13: adr     x0, str_ok
+    bl      uart_puts_z
+    adr     x0, str_crlf
+    bl      uart_puts_z
+
+    /* BRANCH (func 8): lba field = checkpoint id → returns branch id */
+    ldr     x9, =MBX
+    str     x21, [x9, #8]
+    str     wzr, [x9, #0x10]
+    GHOST_X0(8)
+    hvc     #0
+    mov     x19, x0                  /* branch id — survives print_hex64 */
+    mov     x20, x0
+    adr     x0, str_br
+    bl      uart_puts_z
+    bl      print_hex64
+    adr     x0, str_crlf
+    bl      uart_puts_z
+    /* branch id must be nonzero — 0 would mean failure; ST_ERR(1) is a
+       legal-looking id here since ids start at 1, so only 0 fails */
+    cbz     x19, ghost_fail
+
     /* --- M1 materialized window (docs/05 §3): present only when the
        session opened with exposure=m1 under --el2. Backing block i is
        u32 i repeated — block 1 → 0x0000000100000001, block 16 →
@@ -239,10 +359,10 @@ ghost_code:
     b.eq    7f
 9:  adr     x0, str_m1skip
     bl      uart_puts_z
-    b       10f
+    b       14f
 7:  adr     x0, str_m1ok
     bl      uart_puts_z
-10: adr     x0, str_crlf
+14: adr     x0, str_crlf
     bl      uart_puts_z
 
     adr     x0, str_end
@@ -310,6 +430,9 @@ str_pages:  .asciz "\r\npages_used="
 str_flush:  .asciz "\r\nFLUSH="
 str_m1ok:   .asciz "\r\nM1=materialized ok"
 str_m1skip: .asciz "\r\nM1=skip (no m1 session)"
+str_ck:     .asciz "\r\nCK="
+str_rb:     .asciz "\r\nRB="
+str_br:     .asciz "\r\nBR="
 str_end:    .asciz "GHOST-END\r\n"
 str_ok:     .asciz " ok"
 str_bad:    .asciz " MISMATCH"

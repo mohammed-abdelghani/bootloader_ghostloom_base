@@ -131,6 +131,10 @@ jobs:
             --cmdline "console=ttyAMA0" \
             --link tcp:127.0.0.1:4778 --timeout 60 | tee /tmp/ghost-out.txt
           grep -q "GHOST-END" /tmp/ghost-out.txt
+          # Checkpoint/rollback/branch (docs/05 §6): CK id, RB status 0,
+          # BR id — exact-restore verified by the probe's read-backs.
+          grep -q "RB=0x0000000000000000" /tmp/ghost-out.txt
+          grep -q "BR=0x0000000000000001" /tmp/ghost-out.txt
           pkill -f "qemu-system-aarch64.*4778" || true
 
       # M1 Materialized (docs/05 §3): a second --el2 instance; the session

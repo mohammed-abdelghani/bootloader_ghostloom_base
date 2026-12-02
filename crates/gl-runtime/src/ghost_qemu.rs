@@ -21,7 +21,7 @@
 //! spec: 05-ghost §3 (M2 mechanism), §5 (I/O semantics), 06-guard §4 (G3).
 
 use core::cell::UnsafeCell;
-use gl_ghost::{GhostConfig, GhostError, GhostLayer, OnFull};
+use gl_ghost::{CheckpointId, GhostConfig, GhostError, GhostLayer, OnFull};
 use gl_hal::BlkError;
 use gl_hal::BlockRead;
 
@@ -35,6 +35,9 @@ const F_WRITE: u32 = 2;
 const F_FLUSH: u32 = 3;
 const F_DISCARD: u32 = 4;
 const F_STATUS: u32 = 5;
+const F_CHECKPOINT: u32 = 6;
+const F_ROLLBACK: u32 = 7;
+const F_BRANCH: u32 = 8;
 
 /// Protocol version returned by F_HELLO.
 const GHOST_VERSION: u64 = 1;
@@ -229,11 +232,60 @@ pub fn handle(func: u32) -> u64 {
             None => ST_ERR,
         },
         F_STATUS => ghost().map_or(ST_ERR, |g| g.stats().pages_used as u64),
+        // Checkpoint/branch return their ids in guest x0 (data, like
+        // F_STATUS); rollback is a pure status op. lba carries the
+        // checkpoint id for rollback/branch; the checkpoint name is a
+        // NUL-terminated string in the data page (max 24 bytes).
+        F_CHECKPOINT => match ghost() {
+            Some(g) => {
+                let name = checkpoint_name();
+                match g.checkpoint(name) {
+                    Ok(id) => id.0,
+                    Err(_) => ST_ERR,
+                }
+            }
+            None => ST_ERR,
+        },
+        F_ROLLBACK => match ghost() {
+            Some(g) => status_of(g.rollback(CheckpointId(mbx_lba()))),
+            None => ST_ERR,
+        },
+        F_BRANCH => match ghost() {
+            Some(g) => match g.branch(CheckpointId(mbx_lba())) {
+                Ok(id) => id.0,
+                Err(_) => ST_ERR,
+            },
+            None => ST_ERR,
+        },
         _ => ST_BADFUNC,
     };
-    // F_STATUS returns data, not a status — still mirror it for pollers.
-    set_status(if func == F_STATUS { ST_OK } else { st });
+    // Data-returning funcs mirror ST_OK into meta.status for pollers.
+    let mirrored = if matches!(func, F_STATUS | F_CHECKPOINT | F_BRANCH) {
+        ST_OK
+    } else {
+        st
+    };
+    set_status(mirrored);
     st
+}
+
+/// Checkpoint name from the mailbox data page: bytes up to the first NUL,
+/// capped at 24 (fits the layer's `name` field; longer names truncate).
+fn checkpoint_name() -> &'static str {
+    let page = data_page();
+    let end = page[..24]
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(24)
+        .min(24);
+    // SAFETY: the slice is mailbox RAM; bytes are guest-written and may be
+    // arbitrary — str::from_utf8 is not required, layer stores String::from
+    // a &str, so sanitize via from_utf8_lossy into a bounded copy is overkill:
+    // use core::str::from_utf8 and fall back to a fixed tag on bad UTF-8.
+    match core::str::from_utf8(&page[..end]) {
+        Ok(s) if !s.is_empty() => s,
+        _ => "ck",
+    }
 }
 
 /// True when guest x0 selects a ghost-blk call.
