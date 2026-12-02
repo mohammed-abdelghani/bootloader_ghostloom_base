@@ -60,3 +60,11 @@ pub const GUEST_CMDLINE: &str = "console=ttyAMA0";
 /// virtio-mmio device is instantiated, so the DTB has no storage node to
 /// disable. Keep in sync with profile.yaml.
 pub const G1_DISABLE_NODES: &[&str] = &[];
+
+/// GRM stage-2 protected windows (docs/06 §4 G3) — mirror of profile.yaml
+/// `guard.mmio_ranges`, page-rounded for the 4 KiB stage-2 granule: the
+/// vblk0 virtio-mmio registers at 0x0a003e00 (UNVERIFIED device order) sit
+/// inside the 0x0a003000 page; guest access faults to EL2 and is logged by
+/// the GRM monitor (`GRM.blk`). Only applied on the `--el2` QEMU path.
+/// Keep in sync with profile.yaml.
+pub const GRM_PROTECTED: &[(u64, u64)] = &[(0x0a00_3000, 0x1000)];

@@ -16,6 +16,8 @@ pub mod arch;
 #[cfg(feature = "board-qemu")]
 pub mod boot_qemu;
 pub mod bump;
+#[cfg(feature = "board-qemu")]
+pub mod grm_qemu;
 pub mod handoff;
 #[cfg(feature = "board-qemu")]
 pub mod handoff_qemu;

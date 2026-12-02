@@ -43,6 +43,11 @@ ghost:
   export_snapshot: [serial]
 guard:
   levels: [G0, G1]
+  # GRM stage-2 protected windows (docs/06 §4 G3): storage-controller MMIO.
+  # Raw device ranges; the firmware page-rounds them for the 4 KiB stage-2
+  # granule (board package carries GRM_PROTECTED = page cover).
+  mmio_ranges:
+    - {base: 0x0a003e00, size: 0x200, owner: vblk0}
   dtb_rules:
     # Empty on purpose: the vblk0 virtio-mmio node only exists in the DTB
     # when the device is actually instantiated (not in the base CI machine —
@@ -59,4 +64,4 @@ hw_touch_allowlist:
   - {base: 0x09000000, size: 0x1000, class: T1, owner: pl011}
   - {base: 0x0a003e00, size: 0x200, class: T1, owner: vblk0}
 link: {order: [uart]}
-capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false}
+capabilities: {dram_retention: false, el2_available: true, wp_temporary: false, usb_gadget: false, iommu: false}

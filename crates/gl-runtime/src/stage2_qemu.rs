@@ -11,13 +11,6 @@
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(include_str!("../../../arch/aarch64/el2_vectors.S"));
 
-/// UART base for the EL2 fault dump — QEMU virt PL011. Read only by
-/// `arch/aarch64/el2_vectors.S`; real boards set their console base.
-#[cfg(target_arch = "aarch64")]
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals)]
-pub static mut gl_el2_uart_base: u64 = 0x0900_0000;
-
 /// Bring-up self-test (docs/06 §4): protect one 4 KiB page and poke it
 /// from EL1 after the drop — the stage-2 permission fault must print
 /// `G3FLT` via the EL2 vector and park. VERIFIED on QEMU
@@ -72,10 +65,33 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         });
     }
 
-    // Table buffer: 24 KiB, 4 KiB aligned (the walker reads whole pages).
-    // The bump allocator honors layout.align; the buffer lives for the
-    // whole session (never freed — bump semantics).
-    let layout = match core::alloc::Layout::from_size_align(gl_guard::stage2::TABLES_SIZE, 4096) {
+    // Protected windows (docs/06 §4 GRM): the board's storage-MMIO ranges
+    // become no-access stage-2 pages — guest touches fault to EL2 and are
+    // logged by the monitor. S2_SELFTEST adds one RO page for the bring-up
+    // fault check.
+    let mut prot_v: alloc::vec::Vec<gl_guard::stage2::ProtectedRange> = board_qemu::GRM_PROTECTED
+        .iter()
+        .map(|&(base, size)| gl_guard::stage2::ProtectedRange {
+            base,
+            size,
+            perm: gl_guard::stage2::ProtectedPerm::NoAccess,
+        })
+        .collect();
+    if S2_SELFTEST {
+        prot_v.push(gl_guard::stage2::ProtectedRange {
+            base: 0x4f00_0000,
+            size: 0x1000,
+            perm: gl_guard::stage2::ProtectedPerm::ReadOnly,
+        });
+    }
+
+    // Table buffer sized for the actual protected-window count, 4 KiB
+    // aligned (the walker reads whole pages). The bump allocator honors
+    // layout.align; the buffer lives for the whole session (never freed).
+    let layout = match core::alloc::Layout::from_size_align(
+        gl_guard::stage2::tables_size(prot_v.len()),
+        4096,
+    ) {
         Ok(l) => l,
         Err(_) => {
             emit(console, "G3: stage2 layout error\r\n");
@@ -89,22 +105,17 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         emit(console, "G3: stage2 table alloc failed\r\n");
         return true;
     }
-    // SAFETY: `ptr` is a live TABLES_SIZE allocation from the global
+    // SAFETY: `ptr` is a live tables_size() allocation from the global
     // allocator; used only as the table image until the EL drop (which
     // never returns to this frame's caller in the normal sense — the code
     // continues at EL1 and keeps using the same memory).
-    let buf = unsafe { core::slice::from_raw_parts_mut(ptr, gl_guard::stage2::TABLES_SIZE) };
-    // Self-test window: one RO 4 KiB page inside the RAM region.
-    let prot_store;
-    let prot: &[gl_guard::stage2::ProtectedRange] = if S2_SELFTEST {
-        prot_store = [gl_guard::stage2::ProtectedRange {
-            base: 0x4f00_0000,
-            size: 0x1000,
-        }];
-        &prot_store
-    } else {
-        &[]
+    let buf = unsafe {
+        core::slice::from_raw_parts_mut(ptr, gl_guard::stage2::tables_size(prot_v.len()))
     };
+    // Register the GRM windows with the EL2 fault monitor BEFORE stage-2
+    // goes live so the first protected access is already classified.
+    crate::grm_qemu::register_protected(board_qemu::GRM_PROTECTED);
+    let prot: &[gl_guard::stage2::ProtectedRange] = &prot_v;
     let tables = match gl_guard::stage2::build_tables(buf, ptr as u64, &ranges, prot) {
         Ok(t) => t,
         Err(e) => {
@@ -189,6 +200,15 @@ unsafe fn drop_el2_to_el1_continue() {
             // EL1h uses SP_EL1 — inherit the current stack pointer.
             "mov x12, sp",
             "msr sp_el1, x12",
+            // GRM: give EL2 its own monitor stack so the fault handler's
+            // register frame never collides with the live EL1 stack.
+            // At EL2h `sp` IS SP_EL2 (PSTATE.SP=1) — `mov sp` writes it
+            // directly (`msr sp_el2` trapped as undefined on QEMU —
+            // measured: boot went silent after G3.dbg). Written AFTER
+            // sp_el1 so x12 still holds the old EL2 stack for EL1.
+            "ldr x13, =GL_EL2_STACK",
+            "add x13, x13, #16384",
+            "mov sp, x13",
             "isb",
             "eret",
             "1:",
@@ -196,6 +216,7 @@ unsafe fn drop_el2_to_el1_continue() {
             out("x10") _,
             out("x11") _,
             out("x12") _,
+            out("x13") _,
         )
     }
 }
