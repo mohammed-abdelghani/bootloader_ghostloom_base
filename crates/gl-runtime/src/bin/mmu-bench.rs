@@ -56,11 +56,13 @@ compile_error!("mmu-bench requires --features board-qemu-virt-aarch64,firmware,b
 /// path passes x0 = 0 (profile.yaml entry notes, P0-17).
 #[unsafe(no_mangle)]
 pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
-    gl_runtime::init_device(board::PROFILE_GLP, board::FACTS);
+    // SAFETY: DEVICE_DESC is the board package's repr(C) const built from
+    // its embedded .glp + FACTS ('static const data).
+    unsafe { gl_runtime::init_device(board::DEVICE_DESC) };
     #[allow(unused_mut)]
     let mut dtb = dtb;
     if dtb == 0 {
-        dtb = board::FACTS.staged_dtb;
+        dtb = gl_runtime::ctx().facts.staged_dtb;
     }
     // Board RAM constants as the announced fallback when no DTB is usable.
     let fallback_ram = gl_runtime::ctx()

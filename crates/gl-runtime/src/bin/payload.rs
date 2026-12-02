@@ -23,8 +23,10 @@ compile_error!("payload requires a device feature: board-<device-name>");
 /// builds the console from the profile, and runs the boot flow.
 #[unsafe(no_mangle)]
 pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
-    // SAFETY: called once from boot.S per the profile entry contract.
-    unsafe { gl_runtime::gl_runtime_kmain(dtb, board::PROFILE_GLP, board::FACTS) }
+    // SAFETY: called once from boot.S per the profile entry contract;
+    // DEVICE_DESC is the board package's repr(C) const built from its
+    // embedded .glp + FACTS.
+    unsafe { gl_runtime::gl_runtime_kmain(dtb, board::DEVICE_DESC) }
 }
 
 /// Firmware panic handler: record in the Black Box and halt safely (INV-5).

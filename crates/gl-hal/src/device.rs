@@ -75,6 +75,7 @@ impl DeviceCaps {
 /// These are *board facts*, not profile fields yet — a production profile
 /// reserves them via `reserved-memory`/no-map instead. All zeros = the
 /// ghost-blk service is disabled on this device.
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GhostFacts {
     /// HVC mailbox page (meta + ring control + slots).
@@ -143,6 +144,75 @@ impl BspFacts {
         grm_protected: &[],
     };
 }
+
+/// FFI-safe device description handed from the board package to the
+/// firmware entry (ADR-0022). `repr(C)` plain-old-data: raw pointer+length
+/// pairs replace Rust slices/`&str` so the layout is fully specified and the
+/// struct can cross the asm-called `extern "C"` boundary without relying on
+/// fat-pointer representation.
+///
+/// A board package exports `pub const DEVICE_DESC: DeviceDesc =
+/// DeviceDesc::new(PROFILE_GLP, FACTS)` next to the ergonomic `PROFILE_GLP`/
+/// `FACTS` consts; the runtime converts back with [`DeviceDesc::into_rust`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceDesc {
+    /// `.glp` blob embedded by the board package (pointer + byte length).
+    pub profile_ptr: *const u8,
+    pub profile_len: usize,
+    /// DTB staging fallback for `entry.dtb_in_x0` handovers that pass x0 = 0.
+    pub staged_dtb: u64,
+    /// Guest cmdline fallback (pointer + byte length; not NUL-terminated).
+    pub guest_cmdline_ptr: *const u8,
+    pub guest_cmdline_len: usize,
+    /// Ghost-blk bring-up windows (see [`GhostFacts`]).
+    pub ghost: GhostFacts,
+    /// GRM stage-2 protected windows (pointer + element count of `(u64,u64)`
+    /// base/size pairs — the element type never crosses the boundary as a
+    /// value, the pointer is rebuilt into the same slice on the Rust side).
+    pub grm_ptr: *const (u64, u64),
+    pub grm_len: usize,
+}
+
+impl DeviceDesc {
+    /// Build the FFI view of a board package's const device description.
+    /// All pointers reference 'static data owned by the board package.
+    pub const fn new(profile_glb: &'static [u8], facts: BspFacts) -> Self {
+        Self {
+            profile_ptr: profile_glb.as_ptr(),
+            profile_len: profile_glb.len(),
+            staged_dtb: facts.staged_dtb,
+            guest_cmdline_ptr: facts.guest_cmdline.as_ptr(),
+            guest_cmdline_len: facts.guest_cmdline.len(),
+            ghost: facts.ghost,
+            grm_ptr: facts.grm_protected.as_ptr(),
+            grm_len: facts.grm_protected.len(),
+        }
+    }
+}
+
+// Rebuilding the Rust-side `(profile_glb, BspFacts)` pair lives in
+// `gl-runtime` (`init_device`) — gl-hal forbids `unsafe_code`, and turning
+// raw pointer+len pairs back into slices is inherently unsafe; the decode
+// belongs at the single consumer, next to the FFI entry point.
+
+// FFI layout lock: the firmware entry passes this struct across the asm
+// boundary — any layout drift must be a deliberate, reviewed change. The
+// asserted values are the aarch64/riscv64 (LP64) layout; a 32-bit port must
+// revisit them on purpose, not silently.
+const _: () = {
+    assert!(core::mem::size_of::<GhostFacts>() == 72);
+    assert!(core::mem::size_of::<DeviceDesc>() == 128);
+    assert!(core::mem::align_of::<DeviceDesc>() == 8);
+    assert!(core::mem::offset_of!(DeviceDesc, profile_ptr) == 0);
+    assert!(core::mem::offset_of!(DeviceDesc, profile_len) == 8);
+    assert!(core::mem::offset_of!(DeviceDesc, staged_dtb) == 16);
+    assert!(core::mem::offset_of!(DeviceDesc, guest_cmdline_ptr) == 24);
+    assert!(core::mem::offset_of!(DeviceDesc, guest_cmdline_len) == 32);
+    assert!(core::mem::offset_of!(DeviceDesc, ghost) == 40);
+    assert!(core::mem::offset_of!(DeviceDesc, grm_ptr) == 112);
+    assert!(core::mem::offset_of!(DeviceDesc, grm_len) == 120);
+};
 
 /// RAM region descriptor used by device descriptions (mirrors
 /// [`MemRegion`] without the kind — device RAM is always usable; reserved

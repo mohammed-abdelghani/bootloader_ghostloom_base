@@ -32,6 +32,20 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         return false;
     }
 
+    // GRM monitor print path (grm.rs putc is PL011-specific): publish the
+    // profile console base so EL2 fault logs reach the same UART the
+    // session uses — never a hardcoded board address (INV-6). A non-PL011
+    // console leaves the base at 0 and monitor prints stay disabled.
+    let primary = &crate::ctx().profile.console.primary;
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        crate::grm::gl_el2_uart_base = if primary.kind == "pl011" {
+            primary.base
+        } else {
+            0
+        };
+    }
+
     // Identity map: RAM regions Normal; the low half below the first RAM
     // base is the QEMU virt MMIO window (PL011 0x09000000, GIC 0x08000000,
     // virtio-mmio 0x0a000000…) mapped Device-nGnRnE. Anything else stays

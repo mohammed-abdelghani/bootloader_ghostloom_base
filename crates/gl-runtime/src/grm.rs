@@ -26,12 +26,13 @@ static PROT_END: [AtomicU64; gl_guard::stage2::MAX_PROTECTED] =
     [const { AtomicU64::new(0) }; gl_guard::stage2::MAX_PROTECTED];
 static PROT_LEN: AtomicUsize = AtomicUsize::new(0);
 
-/// UART base for monitor prints — QEMU virt PL011. Read only here and by
-/// `el2_vectors.S` (kept for the asm fallback paths).
+/// Monitor-print UART base — written once by `stage2::install_if_el2` from
+/// the profile console (`console.primary`), never a board constant (INV-6).
+/// The GRM print path is PL011-specific; 0 = monitor prints disabled.
 #[cfg(target_arch = "aarch64")]
 #[unsafe(no_mangle)]
 #[allow(non_upper_case_globals)]
-pub static mut gl_el2_uart_base: u64 = 0x0900_0000;
+pub static mut gl_el2_uart_base: u64 = 0;
 
 /// Dedicated EL2 monitor stack (16 KiB): installed as SP_EL2 by
 /// `stage2_qemu::drop_el2_to_el1_continue` so the fault handler's frame
@@ -169,6 +170,9 @@ unsafe fn uart_base() -> u64 {
 unsafe fn putc(c: u8) {
     unsafe {
         let base = uart_base();
+        if base == 0 {
+            return;
+        }
         let fr = (base + 0x18) as *const u32;
         let dr = base as *mut u32;
         let mut spins = 0u32;

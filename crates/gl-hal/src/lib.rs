@@ -30,7 +30,7 @@ pub mod touch;
 
 #[cfg(feature = "alloc")]
 pub use board::{BoardError, BoardServices, StorageId};
-pub use device::{BspFacts, DeviceCaps, GhostFacts, RamDesc};
+pub use device::{BspFacts, DeviceCaps, DeviceDesc, GhostFacts, RamDesc};
 pub use error::{BlkError, FbError, LinkError, SensorError};
 pub use hal::{
     ByteLink, Clock, Console, FbInfo, Framebuffer, IrqController, KeyInput, Keys, MemRegion,

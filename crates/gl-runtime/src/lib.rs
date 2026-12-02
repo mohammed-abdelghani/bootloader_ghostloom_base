@@ -160,6 +160,37 @@ pub fn try_ctx() -> Option<&'static DeviceCtx> {
     unsafe { (*core::ptr::addr_of_mut!(CTX)).as_ref() }
 }
 
+/// Decode the board package's `#[repr(C)]` [`gl_hal::DeviceDesc`] back into
+/// the Rust-side `(profile_glb, BspFacts)` pair.
+///
+/// # Safety
+///
+/// `desc` must be a [`gl_hal::DeviceDesc::new`] product (or an equivalent
+/// producer): every pointer/len pair must reference valid 'static data for
+/// the firmware's lifetime. `guest_cmdline` UTF-8 is verified (falls back
+/// to `""`) rather than trusted blindly.
+unsafe fn desc_parts(desc: gl_hal::DeviceDesc) -> (&'static [u8], gl_hal::BspFacts) {
+    // SAFETY: forwarded from the caller's contract — the pointers reference
+    // 'static const data owned by the board package.
+    let profile_glb = unsafe { core::slice::from_raw_parts(desc.profile_ptr, desc.profile_len) };
+    // SAFETY: same contract.
+    let cmd_bytes =
+        unsafe { core::slice::from_raw_parts(desc.guest_cmdline_ptr, desc.guest_cmdline_len) };
+    let guest_cmdline = core::str::from_utf8(cmd_bytes).unwrap_or("");
+    // SAFETY: same contract — grm_ptr/grm_len describe the 'static
+    // `grm_protected` slice the producer pointed at.
+    let grm_protected = unsafe { core::slice::from_raw_parts(desc.grm_ptr, desc.grm_len) };
+    (
+        profile_glb,
+        gl_hal::BspFacts {
+            staged_dtb: desc.staged_dtb,
+            guest_cmdline,
+            ghost: desc.ghost,
+            grm_protected,
+        },
+    )
+}
+
 /// S2 device init shared by every firmware entry (payload, benches):
 /// bootstrap heap → `.glp` decode → publish [`DeviceCtx`]. A decode failure
 /// means a corrupted build artifact (the .glp is CRC-checked) — fail safe.
@@ -168,8 +199,15 @@ pub fn try_ctx() -> Option<&'static DeviceCtx> {
 /// On profile decode failure (no console exists yet — it is built FROM the
 /// profile — so the panic is silent on the wire by design; the Black Box
 /// still records it for the next boot).
-pub fn init_device(profile_glb: &'static [u8], facts: gl_hal::BspFacts) {
+///
+/// # Safety
+///
+/// `desc` must be the board package's `DEVICE_DESC` const (see
+/// [`desc_parts`]).
+pub unsafe fn init_device(desc: gl_hal::DeviceDesc) {
     init_bootstrap_heap();
+    // SAFETY: forwarded from the caller's contract.
+    let (profile_glb, facts) = unsafe { desc_parts(desc) };
     let profile = match gl_profile::glp::decode(profile_glb) {
         Ok(p) => p,
         Err(_e) => panic!("gl-runtime: device profile decode failed"),
@@ -186,25 +224,24 @@ pub fn init_device(profile_glb: &'static [u8], facts: gl_hal::BspFacts) {
 }
 
 /// The firmware entry point. Called by the arch boot assembly with the DTB
-/// pointer per the profile `entry` contract; `profile_glb`/`facts` come from
-/// the board package selected at build time (`--device <name>`).
+/// pointer per the profile `entry` contract; `dev` is the board package's
+/// `#[repr(C)]` [`gl_hal::DeviceDesc`] selected at build time
+/// (`--device <name>`).
 ///
 /// Called once from the firmware bin's asm-called `gl_runtime_kmain` wrapper
 /// (the bin is the `extern "C"` entry; this is the Rust-side body — plain
-/// `fn`, not `extern "C"`, because `BspFacts`/slices are not FFI-safe).
+/// `fn`, deliberately NOT `extern "C"` to avoid a duplicate `gl_runtime_kmain`
+/// symbol). `dev` carries raw pointer+len pairs, not Rust slices, so the FFI
+/// layout is pinned by static assertions in gl-hal.
 ///
 /// # Safety
 ///
 /// Called exactly once from the board's asm entry before any Rust code
-/// runs; `profile_glb` must be the `.glp` blob embedded by the board
-/// package and `facts` its matching `BspFacts` (ADR-0022).
-pub unsafe fn gl_runtime_kmain(
-    dtb_ptr: u64,
-    profile_glb: &'static [u8],
-    facts: gl_hal::BspFacts,
-) -> ! {
+/// runs; `dev` must be the board package's `DEVICE_DESC` const built from
+/// the embedded `.glp` blob and its matching `BspFacts` (ADR-0022).
+pub unsafe fn gl_runtime_kmain(dtb_ptr: u64, dev: gl_hal::DeviceDesc) -> ! {
     unsafe {
-        init_device(profile_glb, facts);
+        init_device(dev);
 
         // S2/R0: console first (built from the decoded profile — console
         // kind/base/allowlist are all profile data), then the Black Box.
@@ -224,10 +261,10 @@ pub unsafe fn gl_runtime_kmain(
         // allocates (gl-fdt's owned tree), so the bootstrap heap went up
         // FIRST and the real window replaces it once the DTB told us where.
         // ELF-style handovers pass x0 = 0: fall back to the BSP's staged
-        // machine DTB (facts.staged_dtb, 0 = none).
+        // machine DTB (ctx facts.staged_dtb, 0 = none).
         let mut dtb_ptr = dtb_ptr;
         if dtb_ptr == 0 {
-            dtb_ptr = facts.staged_dtb;
+            dtb_ptr = ctx().facts.staged_dtb;
         }
         if dtb_ptr != 0 {
             match gl_fdt::DeviceTree::parse(arch::slice_at(dtb_ptr, 1 << 20)) {

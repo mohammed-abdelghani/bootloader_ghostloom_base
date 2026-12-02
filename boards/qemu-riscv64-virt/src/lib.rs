@@ -8,7 +8,7 @@
 
 #![no_std]
 
-use gl_hal::device::{BspFacts, GhostFacts};
+use gl_hal::device::{BspFacts, DeviceDesc, GhostFacts};
 
 /// Embedded device profile (`.glp` generated from `profile.yaml` by
 /// `cargo xtask build` / `gl profile-build`). Regenerate — never hand-edit.
@@ -29,3 +29,9 @@ pub const FACTS: BspFacts = BspFacts {
     ghost: GhostFacts::NONE,
     grm_protected: &[],
 };
+
+/// FFI-safe device description for the firmware entry (repr(C), raw
+/// pointer+len pairs — gl_hal::device::DeviceDesc). Derived from
+/// `PROFILE_GLP` + `FACTS`; the runtime converts it back with
+/// `DeviceDesc::into_rust`.
+pub const DEVICE_DESC: DeviceDesc = DeviceDesc::new(PROFILE_GLP, FACTS);
