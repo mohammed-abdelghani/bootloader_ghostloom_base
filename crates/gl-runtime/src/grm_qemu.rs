@@ -134,10 +134,15 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
                 }
             }
             EC_HVC | EC_SMC => {
-                // PSCI passthrough: report NOT_SUPPORTED, skip the call.
-                // Guest reads w0 — write the 32-bit result into x0's slot.
+                // PSCI passthrough: report NOT_SUPPORTED in x0's slot.
+                // RESUME, not SKIP: for HVC/SMC, ELR_EL2 already points at
+                // the instruction AFTER the call (return-address semantics,
+                // unlike data aborts where ELR = the faulting insn) — a +4
+                // skip would eat the guest's next instruction (measured:
+                // `mov x20,x0` after the probe's hvc was skipped, x20 kept
+                // stale garbage).
                 *frame = PSCI_NOT_SUPPORTED;
-                ACT_SKIP
+                ACT_RESUME
             }
             _ => ACT_PARK,
         }
