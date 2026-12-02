@@ -96,8 +96,8 @@ const QEMU_PROFILE_EXTRA: &str = r#"# NOTE: for a QEMU device also generate the 
 # `xtask qemu` output and the dumped DTB — never present guesses as facts.
 "#;
 
-const BOARD_CARGO: &str = r#"# Board package for <NAME> — HAL-facing BSP facts only
-# (docs/13 §4: boards may depend on gl-hal + gl-drivers, nothing else).
+const BOARD_CARGO: &str = r#"# Board package for <NAME> — HAL-facing BSP facts plus the
+# firmware payload bin (ADR-0022: adding a device never touches crates/).
 [package]
 name = "<NAME>-board"
 version = "0.1.0"
@@ -106,8 +106,51 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+# Not `workspace = true`: the workspace forbids unsafe_code, but the firmware
+# bins are the crate root (entry symbol + panic handler need it). Clippy
+# denies are kept.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
 [dependencies]
 gl-hal = { path = "../../crates/gl-hal" }
+gl-runtime = { path = "../../crates/gl-runtime", features = ["firmware"], optional = true }
+
+[features]
+payload = ["dep:gl-runtime", "gl-runtime/guard"]
+
+[[bin]]
+name = "payload"
+path = "src/bin/payload.rs"
+test = false
+bench = false
+required-features = ["payload"]
+"#;
+
+const BOARD_PAYLOAD: &str = r#"//! GhostLoom payload binary for <NAME> — linked with this board's
+//! linker script by `cargo xtask build --board <name>`.
+#![no_std]
+#![no_main]
+
+use <LIB_NAME> as board;
+
+/// Firmware entry: hand the arch-provided DTB pointer plus the embedded
+/// device description to the runtime.
+#[unsafe(no_mangle)]
+pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
+    // SAFETY: called once from boot.S per the profile entry contract.
+    unsafe { gl_runtime::gl_runtime_kmain(dtb, board::DEVICE_DESC) }
+}
+
+/// Firmware panic handler: record in the Black Box and halt safely (INV-5).
+#[panic_handler]
+fn firmware_panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    gl_runtime::panic::report_and_halt(info)
+}
 "#;
 
 const BOARD_LIB: &str = r#"//! <NAME> board package (ADR-0022): BSP facts the firmware consumes
@@ -209,6 +252,13 @@ pub fn create(name: &str, kind: &str) -> Result<Vec<String>, String> {
             mk("profile.yaml", &(base_profile + "\n" + QEMU_PROFILE_EXTRA))?;
             mk("Cargo.toml", &BOARD_CARGO.replace("<NAME>", name))?;
             mk("src/lib.rs", &BOARD_LIB.replace("<NAME>", name))?;
+            let lib_name = format!("{}_board", name.replace('-', "_"));
+            mk(
+                "src/bin/payload.rs",
+                &BOARD_PAYLOAD
+                    .replace("<NAME>", name)
+                    .replace("<LIB_NAME>", &lib_name),
+            )?;
             mk("linker.ld", &LINKER_LD.replace("<NAME>", name))?;
         }
         other => {

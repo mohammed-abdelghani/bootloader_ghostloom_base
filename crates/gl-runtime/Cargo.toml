@@ -36,43 +36,14 @@ gl-link = { path = "../gl-link" }
 # Ghost-blk service (docs/05 M2): the EL2 monitor drives the spec'd COW
 # engine over a RAM backing. Allowed for gl-runtime by docs/13 §4.
 gl-ghost = { path = "../gl-ghost" }
-board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aarch64-board", optional = true }
-board_riscv64 = { path = "../../boards/qemu-riscv64-virt", package = "qemu-riscv64-virt-board", optional = true }
 
 [features]
 default = []
-# Payload for a device: `board-<device-dir-name>` selects the board package
-# (ADR-0022 — `--device <name>` in xtask maps to this feature). The QEMU
-# reference board also pulls `guard` (EL2 stage-2/GRM/Ghost services).
-board-qemu-virt-aarch64 = ["dep:board_qemu", "guard"]
-# Backwards-compatible alias (P0-17 scripts/CI used `board-qemu`).
-board-qemu = ["board-qemu-virt-aarch64"]
-board-qemu-riscv64-virt = ["dep:board_riscv64"]
 # Guard G3/GRM stage-2 bring-up (docs/06 §4): EL2 entry → stage-2 tables →
 # drop to EL1h. aarch64-only services; other arches degrade gracefully.
+# Board packages enable it through their `payload` feature — crates/ never
+# names a device (ADR-0022).
 guard = ["dep:gl-guard"]
-# Gate for the aarch64 firmware bin: `required-features` keeps it out of host
-# builds (`cargo check/clippy --all-targets`, `cargo test`) — found 2026-11-14
-# (P0-17 session): on the host the no_std bin collided with the feature-
-# unified std dependency graph (duplicate panic_impl).
+# Gates the no_std global allocator for firmware links (every board's
+# `payload` feature enables it through its gl-runtime dep).
 firmware = []
-# MMU measurement bin (P0-13): pulls the real gl-guard Verifier.
-bench = ["dep:gl-guard"]
-
-# Firmware binary: linked with the board linker script for aarch64 — never
-# built/tested on the host (host check compiles the lib targets only).
-[[bin]]
-name = "payload"
-path = "src/bin/payload.rs"
-test = false
-bench = false
-required-features = ["firmware"]
-
-# MMU bench binary (P0-13, ADR-0016): runs the measurement plan on QEMU via
-# `cargo xtask qemu --mmu-bench` — never built/tested on the host.
-[[bin]]
-name = "mmu-bench"
-path = "src/bin/mmu-bench.rs"
-test = false
-bench = false
-required-features = ["firmware", "bench"]

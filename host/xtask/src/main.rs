@@ -264,16 +264,9 @@ fn cmd_build(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // `board-<device-dir>` selects the BSP package (ADR-0022); `firmware`
-    // gates the no_std bins.
-    let features = format!("board-{board},firmware");
-    match run_cargo_build(
-        "gl-runtime",
-        "payload",
-        &features,
-        &format!("boards/{board}/linker.ld"),
-        target,
-    ) {
+    // ADR-0022: each board package carries its own firmware bins — building
+    // a device never touches crates/.
+    match build_board_bin(&board, "payload", "payload", target) {
         Ok(()) => {
             println!("xtask build: OK");
             ExitCode::SUCCESS
@@ -282,6 +275,43 @@ fn cmd_build(args: &[String]) -> ExitCode {
             eprintln!("xtask build: FAILED: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Build a firmware bin that lives in a board package
+/// (`boards/<board>/src/bin/<bin>.rs`) via `--manifest-path`. Cargo's
+/// fingerprint does not include the linker script passed via RUSTFLAGS, so
+/// the bin source mtime is bumped to force a relink on script changes.
+fn build_board_bin(board: &str, bin: &str, features: &str, target: &str) -> Result<(), String> {
+    let manifest = format!("boards/{board}/Cargo.toml");
+    let bin_src = format!("boards/{board}/src/bin/{bin}.rs");
+    if let Ok(f) = std::fs::File::options().write(true).open(&bin_src)
+        && let Err(e) = f.set_modified(std::time::SystemTime::now())
+    {
+        eprintln!("xtask: warning: could not bump mtime of {bin_src}: {e}");
+    }
+    let link = format!("-C link-arg=-Tboards/{board}/linker.ld");
+    println!("xtask: cargo build --manifest-path {manifest} --bin {bin} (features={features})");
+    let status = Command::new("cargo")
+        .args([
+            "build",
+            "--manifest-path",
+            &manifest,
+            "--bin",
+            bin,
+            "--target",
+            target,
+            "--release",
+            "--features",
+            features,
+        ])
+        .env("RUSTFLAGS", &link)
+        .status()
+        .map_err(|e| format!("spawn cargo: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("cargo build --bin {bin} failed"))
     }
 }
 
@@ -803,18 +833,10 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let features = if board == "qemu-virt-aarch64" {
-        "board-qemu,firmware,bench"
-    } else {
-        "firmware,bench"
-    };
-    if let Err(e) = run_cargo_build(
-        "gl-runtime",
-        "mmu-bench",
-        features,
-        &format!("boards/{board}/linker.ld"),
-        AARCH64_TARGET,
-    ) {
+    // ADR-0022: the bench bin lives in the board package (boards/ only —
+    // crates/ never names a device). `payload` enables gl-runtime+firmware,
+    // `bench` pulls the gl-guard Verifier.
+    if let Err(e) = build_board_bin(&board, "mmu-bench", "payload,bench", AARCH64_TARGET) {
         eprintln!("xtask qemu --mmu-bench: FAILED: {e}");
         return ExitCode::FAILURE;
     }

@@ -43,11 +43,7 @@ const FB_H: u32 = 2340;
 
 const BANNER: &str = "GhostLoom MMU bench (P0-13 / ADR-0016) - inherit, don't init\r\n";
 
-#[cfg(feature = "board-qemu-virt-aarch64")]
-use board_qemu as board;
-
-#[cfg(not(feature = "board-qemu-virt-aarch64"))]
-compile_error!("mmu-bench requires --features board-qemu-virt-aarch64,firmware,bench");
+use qemu_virt_aarch64_board as board;
 
 /// Board wiring (mirrors `payload.rs`): install the device context (profile
 /// decode → console/allowlist), then the bench main. The bench needs a RAM

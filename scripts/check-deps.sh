@@ -31,7 +31,10 @@ check_toml() {
   local allowed deps dep
   case "$kind" in
     crate)   allowed=$(allowed_for "$name") ;;
-    board)   allowed="gl-hal gl-drivers" ;;
+    # Board packages are the firmware crate root (ADR-0022): the payload bin
+    # deps on gl-runtime; benches may pull gl-guard/gl-fdt. The lib itself
+    # stays glue-only (gl-hal + gl-drivers).
+    board)   allowed="gl-hal gl-drivers gl-runtime gl-guard gl-fdt" ;;
     host)
       case "$name" in
         gl-cli)    allowed="gl-profile gl-bootimg gl-link gl-ghost gl-diag gl-core" ;;

@@ -69,7 +69,7 @@ boards/acme-tab-7/
 ## 4. قواعد الاعتماد (يفرضها `scripts/check-deps.sh`)
 
 - crates المنطق (`ghost`, `guard`, `core`, `diag`, `loader`, `fs`, `link`, `fdt`, `profile`) تعتمد على `gl-hal` فقط (و`gl-fdt`/`gl-profile` حسب الجدول في `03`)، ولا تعتمد على `gl-drivers` أو أي لوحة.
-- `boards/*` تعتمد على `gl-hal` و`gl-drivers` فقط.
+- `boards/*` هي جذر حزمة الـ firmware (ADR-0022): الـ lib يعتمد على `gl-hal` و`gl-drivers` فقط، بينما الـ bins (`payload`، benches) قد تعتمد على `gl-runtime` (و`gl-guard`/`gl-fdt` للقياسات) — هكذا لا يذكر `crates/` أي جهاز إطلاقًا.
 - `host/*` لا تستورد crates الـ firmware باستثناء `gl-link` و`gl-profile` و`gl-ghost` و`gl-diag` (بميزة `std`) — إضافات بطلب المالك 2026-11-14 لأدوات العرض والتحليل فقط (أنواع البيانات، لا منطق التشغيل): `gl-ghost` لChaos/Trace (F-080/F-081) و`gl-diag` لعارض Black Box والـ patterns (F-084).
 - `gl-grm` مستقل.
 - `unsafe` مسموح في: `gl-drivers`, `gl-runtime`, `arch/`, `gl-grm`, وبعض الـ boards. الباقي `#![forbid(unsafe_code)]`.

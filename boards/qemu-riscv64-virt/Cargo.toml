@@ -10,9 +10,29 @@ license.workspace = true
 rust-version.workspace = true
 description = "GhostLoom device package: QEMU virt machine on RISC-V 64 (ns16550 console)."
 
-[lints]
-workspace = true
+# Not `workspace = true`: the workspace forbids unsafe_code, but the firmware
+# bins are the crate root (entry symbol + panic handler need it — the same
+# allowance gl-runtime's bins had, docs/13 §4). Clippy denies are kept.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
 
 [dependencies]
 gl-hal = { path = "../../crates/gl-hal" }
 gl-drivers = { path = "../../crates/gl-drivers" }
+gl-runtime = { path = "../../crates/gl-runtime", features = ["firmware"], optional = true }
+
+[features]
+# Firmware payload bin (ADR-0022): the device model needs no crates/ edits —
+# each board package carries its own payload target.
+payload = ["dep:gl-runtime"]
+
+[[bin]]
+name = "payload"
+path = "src/bin/payload.rs"
+test = false
+bench = false
+required-features = ["payload"]

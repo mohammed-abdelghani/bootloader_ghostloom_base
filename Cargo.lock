@@ -125,8 +125,6 @@ dependencies = [
  "gl-link",
  "gl-loader",
  "gl-profile",
- "qemu-riscv64-virt-board",
- "qemu-virt-aarch64-board",
 ]
 
 [[package]]
@@ -184,6 +182,7 @@ version = "0.1.0"
 dependencies = [
  "gl-drivers",
  "gl-hal",
+ "gl-runtime",
 ]
 
 [[package]]
@@ -191,7 +190,10 @@ name = "qemu-virt-aarch64-board"
 version = "0.1.0"
 dependencies = [
  "gl-drivers",
+ "gl-fdt",
+ "gl-guard",
  "gl-hal",
+ "gl-runtime",
 ]
 
 [[package]]
