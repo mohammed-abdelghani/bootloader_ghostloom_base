@@ -98,6 +98,8 @@
 
 `CONSOLE_DATA`/`TRACE_RECORD`/`DEBUG_PACKET` حمولات خام تُمرَّر كما هي (console = بايتات، trace = دفعة سجلات I/O، debug = حزمة gdb-remote) — لا تخطيط داخلي في v1.
 
+**`DEBUG_PACKET` opcodes (امتداد GhostLoom فوق "لا تخطيط داخلي"):** `payload[0]` يحدد العملية؛ الباقي حر. `opcode=1` = **panic injection** (conformance C-11): الجهاز يُشغّل مسار panic الحقيقي (Black Box + إيقاف آمن) — التنفيذ في `gl-link::payload::DEBUG_OP_PANIC` و`gl-runtime::link`.
+
 ## 4. الموثوقية
 
 - `seq` لكل اتجاه؛ التكرارات تُهمل.

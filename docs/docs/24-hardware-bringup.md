@@ -33,6 +33,16 @@ cargo xtask conformance --device <name>    # نفسه — QEMU أو HIL
 - C-03/C-06…C-11 تُفعَّل حسب `capabilities`/`storage`/`guard_levels`
   المعلنة — أضفها للـ profile فقط عندما تكون الميزة موجودة فعلًا.
 
+## 3.5 USB على العتاد
+
+- **USB device enumeration + CDC-ACM transport: Done, pending hardware
+  verification.** التنفيذ موجود (`gl-link/src/transport.rs`: `usb:` و
+  `usb-cdc:` على `/dev/ttyACM*`، و`usb:` على PTY للمحاكاة) ويعمل
+  end-to-end على `sim-usb-cdc` (الجهاز C في conformance matrix).
+- المتبقي هو التحقق على عتاد USB حقيقي: توصيل gadget CDC-ACM فعلي،
+  اكتشاف الـ enumeration من النواة، واستقرار النقل تحت الحمل.
+  لا تُوسم `verified on hardware` قبلها (قاعدة §4).
+
 ## 4. قواعد
 
 - لا تدّعِ `verified on hardware` قبل تشغيل conformance على العتاد نفسه.

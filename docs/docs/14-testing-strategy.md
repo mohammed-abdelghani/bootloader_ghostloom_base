@@ -36,6 +36,16 @@
 | C-10 | (إن ادُّعي) `dram_retention`: Black Box ينجو بعد reset |
 | C-11 | Panic → Black Box + إيقاف آمن |
 
+**آلية التنفيذ (xtask conformance):** C-03/C-07/C-08 عبر `SessionVerify`
+في `gl-runtime::verify` (قراءة كتل `storage` عبر `VirtioBlk` — BlockRead
+فقط، INV-1 — checksum CRC32C لكل كتلة، `VERIFY.pre/post` كـ LOG_EVENT +
+`SessionState`؛ C-08 يزرع بايتًا مختلفًا في كتلة قبل الجلسة فيرى
+TAMPERED)؛ C-05/C-06 عبر ضيف `conf-probe` (crate `gl-stub` بميزة
+`firmware`) يقلع على الـ DTB المُجهَّز ويتحقق من earlycon/initramfs وقواعد
+G1؛ C-11 عبر `DEBUG_PACKET` opcode 1 (panic injection). SKIP مقبول فقط
+لقيد قدرة غير مُعلنة في `profile.yaml`/`sim-device.yaml` (مثل غياب
+`storage` virtio أو `dram_retention`) — لا لـ "harness غير منفّذ".
+
 ## 5. فحوصات الـ CI المخصصة
 
 - `check-write-paths.sh`: لا `BlockWrite` خارج `gl-promote` (`13` قسم 5).
