@@ -3,4 +3,4 @@
 # comes bundled inside freetype-py wheels.
 fonttools==4.57.0
 uharfbuzz==0.51.0
-freetype-py==2.13.2
+freetype-py==2.5.1
