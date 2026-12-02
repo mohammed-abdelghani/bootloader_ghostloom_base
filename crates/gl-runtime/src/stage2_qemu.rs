@@ -5,8 +5,25 @@
 //! of the session — and the S7 guest — then runs under stage-2 translation.
 //!
 //! This is the Guard G3 skeleton: translation is installed and verified
-//! live, but no protected ranges are carved yet (the GRM RO windows land
-//! with the protected-partition wiring).
+//! live. Protected-range carving is supported by the builder; wiring real
+//! GRM windows lands with the EL2-resident monitor design.
+
+#[cfg(target_arch = "aarch64")]
+core::arch::global_asm!(include_str!("../../../arch/aarch64/el2_vectors.S"));
+
+/// UART base for the EL2 fault dump — QEMU virt PL011. Read only by
+/// `arch/aarch64/el2_vectors.S`; real boards set their console base.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals)]
+pub static mut gl_el2_uart_base: u64 = 0x0900_0000;
+
+/// Bring-up self-test (docs/06 §4): protect one 4 KiB page and poke it
+/// from EL1 after the drop — the stage-2 permission fault must print
+/// `G3FLT` via the EL2 vector and park. VERIFIED on QEMU
+/// (esr=0x9309004f DFSC=permission-fault-L3, far=0x4f000000); set true
+/// to re-run the check, false for normal boots.
+const S2_SELFTEST: bool = false;
 
 /// Install stage-2 and drop EL2→EL1 when entered at EL2h.
 ///
@@ -77,7 +94,18 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // never returns to this frame's caller in the normal sense — the code
     // continues at EL1 and keeps using the same memory).
     let buf = unsafe { core::slice::from_raw_parts_mut(ptr, gl_guard::stage2::TABLES_SIZE) };
-    let tables = match gl_guard::stage2::build_tables(buf, ptr as u64, &ranges, &[]) {
+    // Self-test window: one RO 4 KiB page inside the RAM region.
+    let prot_store;
+    let prot: &[gl_guard::stage2::ProtectedRange] = if S2_SELFTEST {
+        prot_store = [gl_guard::stage2::ProtectedRange {
+            base: 0x4f00_0000,
+            size: 0x1000,
+        }];
+        &prot_store
+    } else {
+        &[]
+    };
+    let tables = match gl_guard::stage2::build_tables(buf, ptr as u64, &ranges, prot) {
         Ok(t) => t,
         Err(e) => {
             emit_args(console, "G3: stage2 build failed: ", e);
@@ -104,14 +132,31 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // SAFETY: single core at EL2h, MMU off; the sequence installs stage-2
     // and returns to EL1h at the instruction after `eret`. See asm notes.
     unsafe {
+        // VBAR_EL2 → dump+park handler BEFORE stage-2 goes live: any fault
+        // (stage-2 permission/translation, trapped insn) must land here,
+        // not in the VBAR=0 crash loop.
+        unsafe extern "C" {
+            fn gl_el2_vectors();
+        }
+        core::arch::asm!(
+            "msr vbar_el2, {}",
+            in(reg) gl_el2_vectors as *const () as usize
+        );
         // Stage-2 leaf descriptors carry MemAttr inline — no MAIR_EL2 write.
         core::arch::asm!("msr vtcr_el2, {v}", v = in(reg) gl_guard::stage2::vtcr_el2());
         core::arch::asm!("msr vttbr_el2, {v}", v = in(reg) gl_guard::stage2::vttbr(tables.l1));
-        core::arch::asm!("dsb sy", "isb");
+        // Drop stale stage-2 TLB entries, then enable translation.
+        core::arch::asm!("tlbi vmalle1is", "dsb sy", "isb");
+        core::arch::asm!("isb");
         drop_el2_to_el1_continue();
     }
     // Reached only at EL1h — the caller's code continues translated.
     emit(console, "G3: stage-2 active, dropped to EL1h\r\n");
+    if S2_SELFTEST {
+        // Guest write into the RO window → stage-2 permission fault →
+        // EL2 vector dumps G3FLT and parks (proof the guard holds).
+        unsafe { core::ptr::write_volatile(0x4f00_0000 as *mut u8, 0x41) };
+    }
     true
 }
 
