@@ -80,7 +80,7 @@ jobs:
   qemu:
     name: qemu (P0-08/09/13/17)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -96,3 +96,20 @@ jobs:
       - run: cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench
       # G3/GRM stage-2 (docs/06 §4): EL2h entry → stage-2 tables → EL1h drop.
       - run: cargo xtask qemu --board qemu-virt-aarch64 --el2
+      # GRM guest e2e: the EL2 monitor must deny the protected vblk0 MMIO
+      # window (GRM.blk + skip-store) and pass PSCI through — the probe
+      # guest prints GRM1/HVC=/GRM2/GRM3-END on the guest UART.
+      - run: cargo xtask build-stub --board qemu-virt-aarch64
+      - name: grm guest e2e
+        run: |
+          cargo xtask qemu --board qemu-virt-aarch64 --el2 --link 4777 --link-secs 900 > /tmp/grm-qemu.log 2>&1 &
+          sleep 60
+          printf 'x' > /tmp/gl-initrd
+          cargo run -p gl-cli --bin gl -- run qemu-virt-aarch64 \
+            --kernel target/stub/grm-probe.bin \
+            --dtb target/qemu-virt-aarch64.dtb \
+            --initrd /tmp/gl-initrd \
+            --cmdline "console=ttyAMA0" \
+            --link tcp:127.0.0.1:4777 --timeout 240 | tee /tmp/grm-out.txt
+          grep -q "GRM3-END" /tmp/grm-out.txt
+          pkill -f "qemu-system-aarch64.*4777" || true

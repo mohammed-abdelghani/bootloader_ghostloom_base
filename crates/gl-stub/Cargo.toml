@@ -51,6 +51,15 @@ test = false
 bench = false
 required-features = ["firmware"]
 
+# GRM/G3 stage-2 probe guest (docs/06 §4): exercises the EL2 monitor —
+# PSCI HVC passthrough + denied store into the protected vblk0 MMIO window.
+[[bin]]
+name = "grm-probe"
+path = "src/bin/grm-probe.rs"
+test = false
+bench = false
+required-features = ["firmware"]
+
 # Host tool used by `cargo xtask build-stub`: assembles glb-stub.bin from the
 # linked stub + embedded kernel blob with the documented layout (docs/18 §2).
 # Keeping the layout in this crate gives one source of truth with the runtime

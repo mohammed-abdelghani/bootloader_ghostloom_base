@@ -164,9 +164,33 @@ fn objcopy(elf: &str, out: &str) -> Result<(), String> {
         ));
     }
     candidates.push("objcopy".to_string());
+    // rust-objcopy links against the toolchain's libLLVM — it is not on the
+    // default loader path (measured locally).
+    let sysroot_lib = if let Ok(outp) = Command::new("rustc").arg("--print").arg("sysroot").output()
+    {
+        let sysroot = String::from_utf8_lossy(&outp.stdout).trim().to_string();
+        Some(format!("{sysroot}/lib"))
+    } else {
+        None
+    };
     let mut last = "no objcopy candidate ran".to_string();
     for tool in &candidates {
-        match Command::new(tool).args(["-O", "binary", elf, out]).status() {
+        let mut cmd = Command::new(tool);
+        cmd.args(["-O", "binary", elf, out]);
+        if tool.contains("rust-objcopy")
+            && let Some(lib) = &sysroot_lib
+        {
+            let prev = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
+            cmd.env(
+                "LD_LIBRARY_PATH",
+                if prev.is_empty() {
+                    lib.clone()
+                } else {
+                    format!("{lib}:{prev}")
+                },
+            );
+        }
+        match cmd.status() {
             Ok(s) if s.success() => return Ok(()),
             Ok(_) => last = format!("{tool} failed on {elf} (unsupported target?)"),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -261,6 +285,12 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
             "firmware",
             format!("boards/{board}/dump.ld"),
         ),
+        (
+            "gl-stub",
+            "grm-probe",
+            "firmware",
+            format!("boards/{board}/dump.ld"),
+        ),
     ];
     for (pkg, bin, feat, script) in steps {
         if let Err(e) = run_cargo_build(pkg, bin, feat, &script) {
@@ -276,6 +306,10 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
     for (elf, out) in [
         (format!("{elf_dir}/glb-stub"), raw.to_string()),
         (format!("{elf_dir}/qemu-dump"), dump.to_string()),
+        (
+            format!("{elf_dir}/grm-probe"),
+            "target/stub/grm-probe.bin".to_string(),
+        ),
     ] {
         if let Err(e) = objcopy(&elf, &out) {
             eprintln!("xtask build-stub: FAILED: {e}");
