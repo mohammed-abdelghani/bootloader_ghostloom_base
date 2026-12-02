@@ -19,7 +19,9 @@ const REG_MAGIC: u64 = 0x000;
 const REG_VERSION: u64 = 0x004;
 const REG_DEVICE_ID: u64 = 0x008;
 const REG_DEVICE_FEATURES: u64 = 0x010;
-const REG_DRIVER_FEATURES: u64 = 0x014;
+const REG_DEVICE_FEATURES_SEL: u64 = 0x014;
+const REG_DRIVER_FEATURES: u64 = 0x020;
+const REG_DRIVER_FEATURES_SEL: u64 = 0x024;
 const REG_QUEUE_SEL: u64 = 0x030;
 const REG_QUEUE_NUM_MAX: u64 = 0x034;
 const REG_QUEUE_NUM: u64 = 0x038;
@@ -54,6 +56,7 @@ const VERSION_MMIO_V2: u32 = 2;
 const BLOCK_DEVICE_ID: u32 = 2;
 
 pub const MAX_QUEUE: usize = 256;
+const DESC_F_NEXT: u16 = 1;
 const DESC_F_WRITE: u16 = 2;
 const REQ_HEADER_SIZE: usize = 16;
 const STATUS_SIZE: usize = 1;
@@ -135,12 +138,22 @@ impl VirtioBlk {
             write_u32(base + REG_STATUS, 0, &allow);
             write_u32(base + REG_STATUS, ST_ACKNOWLEDGE, &allow);
             write_u32(base + REG_STATUS, ST_ACKNOWLEDGE | ST_DRIVER, &allow);
-            let features = read_u64(base + REG_DEVICE_FEATURES, &allow);
-            if features & (FEAT_VERSION_1_HI as u64) == 0 {
+            // Feature negotiation (virtio-mmio v2): DeviceFeatures is read
+            // through DeviceFeaturesSel halves; DriverFeatures is written
+            // the same way. VIRTIO_F_VERSION_1 (bit 32 = high-half bit 0)
+            // must be offered by the device and accepted by the driver.
+            write_u32(base + REG_DEVICE_FEATURES_SEL, 0, &allow);
+            let _feat_lo = read_u32(base + REG_DEVICE_FEATURES, &allow);
+            write_u32(base + REG_DEVICE_FEATURES_SEL, 1, &allow);
+            let feat_hi = read_u32(base + REG_DEVICE_FEATURES, &allow);
+            if feat_hi & FEAT_VERSION_1_HI == 0 {
                 write_u32(base + REG_STATUS, ST_FAILED, &allow);
                 return Err(BlkError::Unsupported);
             }
-            write_u64(base + REG_DRIVER_FEATURES, FEAT_VERSION_1_HI as u64, &allow);
+            write_u32(base + REG_DRIVER_FEATURES_SEL, 1, &allow);
+            write_u32(base + REG_DRIVER_FEATURES, FEAT_VERSION_1_HI, &allow);
+            write_u32(base + REG_DRIVER_FEATURES_SEL, 0, &allow);
+            write_u32(base + REG_DRIVER_FEATURES, 0, &allow);
             let cur = read_u32(base + REG_STATUS, &allow);
             write_u32(base + REG_STATUS, cur | ST_FEATURES_OK, &allow);
             if read_u32(base + REG_STATUS, &allow) & ST_FEATURES_OK == 0 {
@@ -190,8 +203,11 @@ impl VirtioBlk {
 
     /// Device-reported read-only flag (VIRTIO_BLK_F_RO, feature bit 5).
     pub fn read_only_device(&self) -> bool {
-        // SAFETY: features register read is inside the allowlisted range.
-        unsafe { read_u64(self.base + REG_DEVICE_FEATURES, &self.allow) & VIRTIO_BLK_F_RO != 0 }
+        // SAFETY: feature-register reads are inside the allowlisted range.
+        unsafe {
+            write_u32(self.base + REG_DEVICE_FEATURES_SEL, 0, &self.allow);
+            read_u32(self.base + REG_DEVICE_FEATURES, &self.allow) & (VIRTIO_BLK_F_RO as u32) != 0
+        }
     }
 
     /// Issue one IN request and poll for completion.
@@ -210,19 +226,19 @@ impl VirtioBlk {
             descs[0] = Desc {
                 addr: self.header.as_ptr() as u64,
                 len: REQ_HEADER_SIZE as u32,
-                flags: 0, // device reads the header
+                flags: DESC_F_NEXT, // device reads the header; chain on
                 next: 1,
             };
             descs[1] = Desc {
                 addr: data.as_ptr() as u64,
                 len: data.len() as u32,
-                flags: DESC_F_WRITE, // device writes the data
+                flags: DESC_F_NEXT | DESC_F_WRITE, // device writes data; chain on
                 next: 2,
             };
             descs[2] = Desc {
                 addr: self.status.as_ptr() as u64,
                 len: STATUS_SIZE as u32,
-                flags: DESC_F_WRITE, // device writes the status
+                flags: DESC_F_WRITE, // device writes the status (last)
                 next: 0,
             };
             let avail = &mut *self.queue.avail;
@@ -232,15 +248,21 @@ impl VirtioBlk {
             core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
             write_u32(self.base + REG_QUEUE_NOTIFY, 0, &self.allow);
 
-            // poll for completion (bounded by the device; QEMU completes fast;
-            // the watchdog in gl-diag covers pathological devices). The ring
-            // is device-updated: re-deref the raw pointer every iteration
-            // (plain reads for phase 0; volatile reads land with the MMIO
-            // register-access refactor in P0-09).
+            // poll for completion — bounded: a wedged device must not hang
+            // the link session forever (conformance C-03 surfaced this as a
+            // 120 s host timeout). ~1e8 spins ≈ seconds on QEMU TCG.
+            let mut spins = 0u32;
             loop {
-                let used_idx = (*self.queue.used).idx;
+                // Volatile: the device writes this ring — a plain read can
+                // be hoisted out of the spin by the optimizer.
+                let used_idx =
+                    core::ptr::read_volatile(core::ptr::addr_of!((*self.queue.used).idx));
                 if used_idx != self.last_used_idx {
                     break;
+                }
+                spins += 1;
+                if spins >= 10_000_000 {
+                    return Err(BlkError::Io);
                 }
                 core::hint::spin_loop();
             }

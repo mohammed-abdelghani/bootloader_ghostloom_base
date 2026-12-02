@@ -163,6 +163,10 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     };
     let info = device_info();
     let mut session = DeviceSession::new(info, RamSink::new());
+    // G0 Pre/Post Verify (docs/05 §9): armed by the session's verify_scope,
+    // consumed at session end — CLEAN/TAMPERED states on the wire.
+    let mut verify = crate::verify::SessionVerify::new();
+    let mut verify_pre = false;
     // Poll forever: the session ends on SESSION_CLOSE or a transport error.
     loop {
         if session.is_done() {
@@ -181,7 +185,24 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
                 break;
             }
         }
+        // Debug channel (docs/10 §3 ch.5): device-side policy hooks —
+        // DEBUG_OP_PANIC drives the real panic path (Black Box + safe
+        // halt) for conformance C-11.
+        for pkt in session.debug_rx.drain(..) {
+            if pkt.first() == Some(&payload::DEBUG_OP_PANIC) {
+                panic!("gl-link: debug panic inject (conformance C-11)");
+            }
+        }
+        // SESSION_OPEN landed → run Pre-Verify once (blocking MMIO reads;
+        // inbound frames wait in the UART FIFO, polled after).
+        if !verify_pre && session.session.is_some() {
+            verify_pre = true;
+            verify.pre_verify(&mut session, console);
+        }
     }
+    // Post-Verify while the link is still ours: CLEAN/TAMPERED frames queue
+    // behind the BB export below and flush on the same poll.
+    verify.post_verify(&mut session, console);
     // Telemetry export (docs/09 §2, docs/11 §5): while the UART is still
     // ours, stream the Black Box ring as LOG_EVENT frames — this is the
     // device side of the `.ghost` package (F-093). Records carry their

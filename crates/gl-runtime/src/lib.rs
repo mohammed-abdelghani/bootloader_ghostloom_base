@@ -35,6 +35,7 @@ pub mod mmu;
 pub mod panic;
 #[cfg(all(target_arch = "aarch64", feature = "guard"))]
 pub mod stage2;
+pub mod verify;
 
 use bump::GlobalBump;
 use core::cell::UnsafeCell;

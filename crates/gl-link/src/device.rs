@@ -71,6 +71,10 @@ pub struct DeviceSession<S: ImageSink> {
     pub session: Option<SessionOpen>,
     /// SESSION_CLOSE reason (docs/10 §3.1.2); `None` until the peer closes.
     close_reason: Option<u8>,
+    /// Debug-channel payloads received while `Open` (docs/10 §3 channel
+    /// 5). Drained by the firmware link runner — debug opcodes are
+    /// device-side policy, not session protocol.
+    pub debug_rx: Vec<Vec<u8>>,
 }
 
 /// Why `poll` failed (transport/decode only — protocol naks are replies).
@@ -128,6 +132,7 @@ impl<S: ImageSink> DeviceSession<S> {
             files: Vec::new(),
             session: None,
             close_reason: None,
+            debug_rx: Vec::new(),
         }
     }
 
@@ -239,6 +244,19 @@ impl<S: ImageSink> DeviceSession<S> {
         self.queue(MsgType::LogEvent, l.encode())
     }
 
+    /// Queue one SESSION_STATE frame (docs/10 §3.1.2). Public so the board
+    /// link runner can report session states the dispatcher does not own —
+    /// VERIFY/CLEAN/TAMPERED from the storage verify path (docs/05 §9).
+    pub fn push_state(&mut self, state: u8, stage: u8, detail: &[u8]) -> R<()> {
+        let s = SessionStateMsg {
+            state,
+            stage,
+            ts_ms: 0,
+            detail: detail.to_vec(),
+        };
+        self.queue(MsgType::SessionState, s.encode())
+    }
+
     fn nak(&mut self, id: u32, reason: u8, text: &str) -> R<()> {
         let n = FileNak {
             id,
@@ -282,6 +300,12 @@ impl<S: ImageSink> DeviceSession<S> {
             // Host console input is NOT echoed to the wire — raw bytes would
             // corrupt COBS framing; guest stdin plumbing lands with S8.
             (Phase::Open, MsgType::ConsoleData) => {}
+            // Debug channel (docs/10 §3 ch.5): payloads are opaque here —
+            // the firmware runner drains `debug_rx` and applies device-side
+            // policy (e.g. panic injection for conformance C-11).
+            (Phase::Open, MsgType::DebugPacket) => {
+                self.debug_rx.push(f.payload.clone());
+            }
             (_, MsgType::SessionClose) => {
                 let c = SessionClose::decode(&f.payload)?;
                 self.close_reason = Some(c.reason);

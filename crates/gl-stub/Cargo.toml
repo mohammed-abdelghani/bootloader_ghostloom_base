@@ -70,6 +70,16 @@ test = false
 bench = false
 required-features = ["firmware"]
 
+# Conformance guest (C-05/C-06): boots via the normal GL-Link handoff and
+# verifies earlycon + initramfs + the G1 DTB contract on the prepared
+# guest DTB. aarch64-only, same firmware gate as the other guests.
+[[bin]]
+name = "conf-probe"
+path = "src/bin/conf-probe.rs"
+test = false
+bench = false
+required-features = ["firmware"]
+
 # Host tool used by `cargo xtask build-stub`: assembles glb-stub.bin from the
 # linked stub + embedded kernel blob with the documented layout (docs/18 §2).
 # Keeping the layout in this crate gives one source of truth with the runtime

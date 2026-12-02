@@ -661,6 +661,11 @@ impl FileNak {
     }
 }
 
+// ---- DEBUG_PACKET opcodes (docs/10 §3 channel 5, payload[0])
+/// Payload[0] = 1: request the device panic path (conformance C-11 —
+/// Black Box record + safe halt). Payload is otherwise ignored.
+pub const DEBUG_OP_PANIC: u8 = 1;
+
 // ---- LOG_EVENT codes (docs/10 §3.1.2)
 pub const LOG_TRACE: u8 = 0;
 pub const LOG_DEBUG: u8 = 1;
