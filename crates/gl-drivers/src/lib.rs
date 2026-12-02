@@ -12,6 +12,7 @@
 
 #![no_std]
 #![allow(dead_code)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod allowlist;
 pub mod mmio;

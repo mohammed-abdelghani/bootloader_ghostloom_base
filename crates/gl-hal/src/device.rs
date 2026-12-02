@@ -222,3 +222,76 @@ pub struct RamDesc {
     pub base: u64,
     pub size: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_caps_contains_union_empty() {
+        let caps = DeviceCaps::CONSOLE.union(DeviceCaps::TIMER);
+        assert!(!caps.empty());
+        assert!(caps.contains(DeviceCaps::CONSOLE));
+        assert!(caps.contains(DeviceCaps::TIMER));
+        assert!(!caps.contains(DeviceCaps::STORAGE));
+        assert!(DeviceCaps::NONE.empty());
+        assert!(!DeviceCaps::NONE.contains(DeviceCaps::TIMER));
+    }
+
+    #[test]
+    fn device_caps_names_cover_every_bit() {
+        // for_each_name must name every defined capability exactly once.
+        let mut names = 0usize;
+        DeviceCaps(0x7fff).for_each_name(|_| names += 1);
+        assert_eq!(names, 15);
+        let mut seen_timer = false;
+        DeviceCaps::TIMER.for_each_name(|n| seen_timer |= n == "timer");
+        assert!(seen_timer);
+    }
+
+    #[test]
+    fn ghost_facts_none_is_disabled() {
+        assert!(!GhostFacts::NONE.enabled());
+        let mut g = GhostFacts::NONE;
+        g.mailbox = 0x8000_0000;
+        g.backing_base = 0x8000_1000;
+        g.shadow_base = 0x8000_2000;
+        assert!(g.enabled());
+        // Partial windows stay disabled — all three bases are required.
+        g.shadow_base = 0;
+        assert!(!g.enabled());
+    }
+
+    #[test]
+    fn bsp_facts_empty_is_neutral() {
+        assert_eq!(BspFacts::EMPTY.staged_dtb, 0);
+        assert_eq!(BspFacts::EMPTY.guest_cmdline, "");
+        assert!(!BspFacts::EMPTY.ghost.enabled());
+        assert!(BspFacts::EMPTY.grm_protected.is_empty());
+    }
+
+    #[test]
+    fn device_desc_new_carries_pointer_len_pairs() {
+        static GLB: &[u8] = b"glp-blob";
+        static CMD: &str = "console=ttyAMA0";
+        static GRM: &[(u64, u64)] = &[(0x1000, 0x100), (0x2000, 0x200)];
+        let facts = BspFacts {
+            staged_dtb: 0xdead_0000,
+            guest_cmdline: CMD,
+            ghost: GhostFacts::NONE,
+            grm_protected: GRM,
+        };
+        let d = DeviceDesc::new(GLB, facts);
+        // Pointer identity + lengths — dereferencing would need unsafe,
+        // which this crate forbids; the decode-side read is covered by
+        // gl-runtime's init_device tests on real board consts.
+        assert_eq!(d.profile_ptr, GLB.as_ptr());
+        assert_eq!(d.profile_len, GLB.len());
+        assert_eq!(d.staged_dtb, 0xdead_0000);
+        assert_eq!(d.guest_cmdline_ptr, CMD.as_ptr());
+        assert_eq!(d.guest_cmdline_len, CMD.len());
+        assert_eq!(d.grm_ptr, GRM.as_ptr());
+        assert_eq!(d.grm_len, GRM.len());
+        assert_eq!(d.ghost, GhostFacts::NONE);
+    }
+}
