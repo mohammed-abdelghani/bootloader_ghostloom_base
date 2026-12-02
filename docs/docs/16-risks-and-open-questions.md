@@ -58,6 +58,7 @@
 | O-23 | مصدر الصورة الأصلية بأمان (من firmware المستخدم أو نسخة احتياطية؛ هل `fastboot fetch` متاح؟) | المرحلة 2 |
 | O-24 | مواقع الكيرنال/ramdisk/DTB (`boot`/`init_boot`/`vendor_boot`) وأثرها على الحقن | المرحلة 1–2 |
 | O-25 | منطقة GLB المملوكة (ADR-0014): هل تُبنى؟ | المرحلة 5 |
+| O-26 | `format!` بـ argument من نوع `&str` وقت التشغيل يعلّق على guest `aarch64-unknown-none-softfloat` (الوسائط literal تعمل) — السبب الجذري غير معروف (مرشّح: `fmt::rt` machinery على bare-metal)؛ `gl-fs` يعمل حولها بـ concat يدوي | Phase 1+ (يؤثر على أي كود guest يستخدم `format!`) |
 
 كل سؤال يُغلق بـ ADR أو تحديث مواصفة، ثم يُنقل إلى سجل المغلقة (§4).
 

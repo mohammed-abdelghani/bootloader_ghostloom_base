@@ -20,6 +20,7 @@ allowed_for() {
     gl-promote)                        echo "gl-hal gl-core" ;;
     gl-grm)                            echo "gl-hal gl-guard" ;;
     gl-runtime)                        echo "gl-hal gl-fdt gl-profile gl-ghost gl-guard gl-link gl-fs gl-loader gl-diag gl-core gl-drivers gl-promote gl-bootimg" ;;
+    ghost-kernel)                      echo "gl-hal gl-fs" ;;
     *)                                 echo "UNKNOWN_CRATE" ;;
   esac
 }
@@ -60,6 +61,7 @@ check_toml() {
 }
 
 for toml in crates/*/Cargo.toml; do [ -e "$toml" ] && check_toml "$toml" crate; done
+for toml in guest/*/Cargo.toml;  do [ -e "$toml" ] && check_toml "$toml" crate; done
 for toml in host/*/Cargo.toml;  do [ -e "$toml" ] && check_toml "$toml" host;  done
 for toml in boards/*/Cargo.toml; do [ -e "$toml" ] && check_toml "$toml" board; done
 

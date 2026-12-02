@@ -116,8 +116,12 @@ fn run_cargo_build(
     // Cargo's fingerprint does not include the linker script passed via
     // RUSTFLAGS: editing boards/<board>/*.ld alone leaves a stale binary
     // (found on the first P0-17 QEMU runs). Bump the bin source mtime so a
-    // script change always relinks.
-    let src = format!("crates/{bin_pkg}/src/bin/{bin}.rs");
+    // script change always relinks. Sources live under crates/ or guest/.
+    let src = ["crates", "guest"]
+        .iter()
+        .map(|d| format!("{d}/{bin_pkg}/src/bin/{bin}.rs"))
+        .find(|p| std::path::Path::new(p).exists())
+        .unwrap_or_else(|| format!("crates/{bin_pkg}/src/bin/{bin}.rs"));
     match std::fs::File::options().write(true).open(&src) {
         Ok(f) => {
             if let Err(e) = f.set_modified(std::time::SystemTime::now()) {
@@ -252,17 +256,87 @@ fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
 }
 
 /// Deterministic ghost-blk backing image (docs/05 M2): 2 MiB = 512 pages of
-/// 4 KiB, page `i` filled with the u32 value `i`. The ghost-probe verifies
-/// fallthrough reads against this pattern. Regenerated on every `--el2`
-/// boot — cheap and keeps the artifact reproducible (INV-13).
+/// Ghost-blk backing image (docs/05 M2): 2 MiB = 512 × 4 KiB blocks. LBA0–255
+/// keep the `u32 = lba` pattern (ghost-probe fallthrough + M1 materialized
+/// window verify against it); LBA256+ holds a real FAT12 filesystem
+/// (sector = block = 4 KiB) carrying HELLO.TXT — the ghost-kernel guest
+/// mounts it through gl-fs at start_lba 256.
+/// Regenerated on every `--el2` boot — cheap and keeps the artifact
+/// reproducible (INV-13).
 fn ghost_backing() -> Result<String, String> {
     const PAGES: usize = 512; // 2 MiB / 4 KiB — mirrors GHOST_BACKING_SIZE
-    let mut img = Vec::with_capacity(PAGES * 4096);
+    const BS: usize = 4096;
+    let mut img = Vec::with_capacity(PAGES * BS);
     for i in 0..PAGES {
-        for _ in 0..1024 {
+        for _ in 0..(BS / 4) {
             img.extend_from_slice(&(i as u32).to_le_bytes());
         }
     }
+    fn blk(img: &mut [u8], i: usize) -> &mut [u8] {
+        &mut img[i * BS..(i + 1) * BS]
+    }
+
+    // FAT12 lives at LBA FS_BASE.. — NOT at 0: M1 materialization copies
+    // LBA0..256 and ghost-probe verifies the u32=lba pattern there, so the
+    // first 256 blocks must stay pure pattern. ghost-kernel mounts at
+    // start_lba = FS_BASE.
+    const FS_BASE: usize = 256;
+    // FS_BASE+0 — FAT12 BPB boot sector (sector_size = 4096, spc = 1,
+    // reserved = 1, fats = 1, root_entries = 16, total = 512,
+    // fat_sectors = 1, signature at sector_size-2/-1).
+    {
+        let b = blk(&mut img, FS_BASE);
+        for x in b.iter_mut() {
+            *x = 0;
+        }
+        b[0] = 0xEB;
+        b[1] = 0x3C;
+        b[2] = 0x90;
+        b[3..11].copy_from_slice(b"GLFS    ");
+        b[11..13].copy_from_slice(&4096u16.to_le_bytes()); // bytes/sector
+        b[13] = 1; // sectors/cluster
+        b[14..16].copy_from_slice(&1u16.to_le_bytes()); // reserved
+        b[16] = 1; // fats
+        b[17..19].copy_from_slice(&16u16.to_le_bytes()); // root entries
+        b[19..21].copy_from_slice(&((PAGES - FS_BASE) as u16).to_le_bytes()); // total16 = partition size
+        b[21] = 0xF8; // media
+        b[22..24].copy_from_slice(&1u16.to_le_bytes()); // fat sectors
+        b[24..26].copy_from_slice(&1u16.to_le_bytes()); // spt
+        b[26..28].copy_from_slice(&1u16.to_le_bytes()); // heads
+        b[54..62].copy_from_slice(b"FAT12   ");
+        b[BS - 2] = 0x55;
+        b[BS - 1] = 0xAA;
+    }
+    // FS_BASE+1 — FAT12: media + EOF marker + file cluster 2 → EOF.
+    {
+        let f = blk(&mut img, FS_BASE + 1);
+        for x in f.iter_mut() {
+            *x = 0;
+        }
+        // entries 0,1,2 packed 12-bit: 0xFF8 | 0xFFFF<<12 | 0xFFFF<<24
+        f[0..4].copy_from_slice(&0x0FFF_FFF8u32.to_le_bytes());
+        f[4..6].copy_from_slice(&0x0FFFu16.to_le_bytes());
+    }
+    // FS_BASE+2 — root directory: one 8.3 entry HELLO.TXT → cluster 2.
+    {
+        let d = blk(&mut img, FS_BASE + 2);
+        for x in d.iter_mut() {
+            *x = 0;
+        }
+        d[0..11].copy_from_slice(b"HELLO   TXT");
+        d[11] = 0x20; // archive
+        let content = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
+        d[26..28].copy_from_slice(&2u16.to_le_bytes()); // first cluster
+        d[28..32].copy_from_slice(&(content.len() as u32).to_le_bytes());
+    }
+    // FS_BASE+3 — cluster 2 data: the file content (rest of the sector keeps
+    // the lba pattern — harmless, reads are bounded by the dirent size).
+    // Must byte-match EXPECT_FILE in guest/ghost-kernel.
+    {
+        let content = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
+        blk(&mut img, FS_BASE + 3)[..content.len()].copy_from_slice(content);
+    }
+
     std::fs::create_dir_all("target").map_err(|e| format!("mkdir target: {e}"))?;
     let path = "target/ghost-backing.bin";
     std::fs::write(path, &img).map_err(|e| format!("write {path}: {e}"))?;
@@ -315,6 +389,12 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
             "firmware",
             format!("boards/{board}/dump.ld"),
         ),
+        (
+            "ghost-kernel",
+            "ghost-kernel",
+            "firmware",
+            format!("boards/{board}/dump.ld"),
+        ),
     ];
     for (pkg, bin, feat, script) in steps {
         if let Err(e) = run_cargo_build(pkg, bin, feat, &script) {
@@ -337,6 +417,10 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
         (
             format!("{elf_dir}/ghost-probe"),
             "target/stub/ghost-probe.bin".to_string(),
+        ),
+        (
+            format!("{elf_dir}/ghost-kernel"),
+            "target/stub/ghost-kernel.bin".to_string(),
         ),
     ] {
         if let Err(e) = objcopy(&elf, &out) {

@@ -154,3 +154,24 @@ jobs:
             --link tcp:127.0.0.1:4779 --exposure m1 --timeout 60 | tee /tmp/m1-out.txt
           grep -q "M1=materialized ok" /tmp/m1-out.txt
           pkill -f "qemu-system-aarch64.*4779" || true
+
+      # ghost-kernel e2e (docs/05 M2): a real guest kernel mounts a read-only
+      # FAT filesystem on top of the ghost-blk HVC block device — list_dir,
+      # lookup, read_file content verify, then a COW write/read-back through
+      # the EL2 shadow (GK.file ok / GK.cow ok / GK-END on the guest UART).
+      - run: cargo xtask qemu --board qemu-virt-aarch64 --el2 --link 4780 --link-secs 900 > /tmp/gk-qemu.log 2>&1 &
+      - name: ghost-kernel e2e
+        run: |
+          sleep 60
+          printf 'x' > /tmp/gl-initrd
+          cargo run -p gl-cli --bin gl -- run qemu-virt-aarch64 \
+            --kernel target/stub/ghost-kernel.bin \
+            --dtb target/qemu-virt-aarch64.dtb \
+            --initrd /tmp/gl-initrd \
+            --cmdline "console=ttyAMA0" \
+            --link tcp:127.0.0.1:4780 --timeout 60 | tee /tmp/gk-out.txt
+          grep -q "GK.mount ok" /tmp/gk-out.txt
+          grep -q "GK.file ok" /tmp/gk-out.txt
+          grep -q "GK.cow ok" /tmp/gk-out.txt
+          grep -q "GK-END" /tmp/gk-out.txt
+          pkill -f "qemu-system-aarch64.*4780" || true

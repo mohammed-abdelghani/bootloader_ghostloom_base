@@ -21,6 +21,7 @@ members = [
     "crates/gl-core",
     "crates/gl-stub",
     "crates/gl-ui",
+    "guest/ghost-kernel",
     "boards/qemu-virt-aarch64",
 ]
 

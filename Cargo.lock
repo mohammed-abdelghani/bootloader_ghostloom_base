@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "ghost-kernel"
+version = "0.1.0"
+dependencies = [
+ "gl-fs",
+ "gl-hal",
+]
+
+[[package]]
 name = "gl-bootimg"
 version = "0.1.0"
 

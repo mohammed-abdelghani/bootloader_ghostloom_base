@@ -396,7 +396,14 @@ impl<'a, B: BlockRead + ?Sized> FatFs<'a, B> {
         if ext.is_empty() {
             Some(String::from(base))
         } else {
-            Some(alloc::format!("{base}.{ext}"))
+            // Manual concat — `format!` with a runtime &str arg hangs on the
+            // bare-metal aarch64-none guest (fmt::rt machinery); keep the FS
+            // path fmt-free. Output is identical: "BASE.EXT".
+            let mut name = String::with_capacity(base.len() + ext.len() + 1);
+            name.push_str(base);
+            name.push('.');
+            name.push_str(ext);
+            Some(name)
         }
     }
 
@@ -435,7 +442,12 @@ impl<'a, B: BlockRead + ?Sized> FatFs<'a, B> {
             let name = if ext.is_empty() {
                 base
             } else {
-                alloc::format!("{base}.{ext}")
+                // Same fmt-free concat as to_short (see comment there).
+                let mut n = String::with_capacity(base.len() + ext.len() + 1);
+                n.push_str(&base);
+                n.push('.');
+                n.push_str(&ext);
+                n
             };
             if name == "." || name == ".." {
                 continue;

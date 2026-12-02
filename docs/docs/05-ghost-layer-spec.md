@@ -24,7 +24,7 @@ Ghost Layer طبقة copy-on-write في الذاكرة تفصل الـ Guest ع�
 
 في M0 وM1 الطبقة تخدم عمليًا مرحلة التحضير وتحمي Backing بإخفائه؛ المنطق الكامل لـ copy-on-write يُستخدم بالكامل في M1 (للـ materialize) وM2 (للطلبات الحية). **M2 يتطلب GRM مقيمًا.**
 
-> **حالة التنفيذ (QEMU bring-up):** M2 نُفّذ كخدمة HVC داخل GRM (`ghost_qemu`، docs/06 §4)؛ وM1 يُنسخ نطاق Backing المحدد إلى نافذة RAM مرئية للضيف عبر الـ mailbox نفسه أثناء S7 ثم يُعلَن `reserved-memory`/`no-map` — متحقق e2e على `qemu --el2` بجلسة `--exposure m1` (نسخ 256 كتلة + تحقق الضيف من الأنماط). اختيار الأقسام من الـ Profile بدل نطاق اللوحة الثابت يأتي مع التخزين الحقيقي.
+> **حالة التنفيذ (QEMU bring-up):** M2 نُفّذ كخدمة HVC داخل GRM (`ghost_qemu`، docs/06 §4)؛ وM1 يُنسخ نطاق Backing المحدد إلى نافذة RAM مرئية للضيف عبر الـ mailbox نفسه أثناء S7 ثم يُعلَن `reserved-memory`/`no-map` — متحقق e2e على `qemu --el2` بجلسة `--exposure m1` (نسخ 256 كتلة + تحقق الضيف من الأنماط). جانب الضيف من M2 منفَّذ كـ `guest/ghost-kernel`: كيرنال bring-up يملك تعريف `ghost-blk` (`BlockRead` عبر الـ HVC mailbox) ويُركِّب عليه نظام ملفات FAT للقراءة فقط عبر `gl-fs` — verified e2e على `qemu --el2` (list/lookup/read + كتابة COW وقراءتها راجعة). اختيار الأقسام من الـ Profile بدل نطاق اللوحة الثابت يأتي مع التخزين الحقيقي، والـ ring+notify transport يحلّ محل الخانة الواحدة عند وحدة الكيرنال الحقيقية.
 
 ## 4. تخطيط الذاكرة والترويسة
 
