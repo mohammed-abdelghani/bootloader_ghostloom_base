@@ -79,13 +79,9 @@ pub fn valid_name(name: &str) -> bool {
             && s.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
     };
-    let mut parts = name.split('-');
-    let first = parts.next().unwrap_or("");
-    ok(first)
-        && parts.next().is_some()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    // Every '-'-separated segment must be non-empty — "trail-" and
+    // "a--b" used to pass and produce broken directory names.
+    name.contains('-') && name.split('-').all(ok)
 }
 
 /// Create the board directory tree. Fails cleanly if it already exists.

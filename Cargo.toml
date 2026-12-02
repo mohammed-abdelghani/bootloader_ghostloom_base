@@ -23,10 +23,13 @@ members = [
     "crates/gl-stub",
     "crates/gl-ui",
     "guest/ghost-kernel",
-    "boards/qemu-virt-aarch64",
-    "boards/qemu-riscv64-virt",
-    "boards/ghost-port-proof",
+    # Every board package is a workspace member automatically — adding a
+    # device never touches this file (porting guide docs/22).
+    "boards/*",
 ]
+# boards/_template is an empty scaffold placeholder; boards/sim-usb-cdc is
+# a software device with no firmware package — neither is a crate.
+exclude = ["boards/_template", "boards/sim-usb-cdc"]
 
 [workspace.package]
 edition = "2024"

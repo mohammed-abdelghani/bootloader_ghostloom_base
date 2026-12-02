@@ -36,6 +36,18 @@ pub struct SimSpec {
     pub ghost_backing_addr: Option<u64>,
     /// Extra emulator args appended verbatim (e.g. `-device virtio-...`).
     pub extra_args: Vec<String>,
+    /// Block-device backing images referenced by `extra_args` (`-drive
+    /// file=...`): materialized as sparse files before every spawn so a
+    /// fresh checkout or `cargo clean` never breaks the boot.
+    pub block_images: Vec<BlockImage>,
+}
+
+/// One backing image `extra_args` expects on disk.
+#[derive(Debug, Clone)]
+pub struct BlockImage {
+    pub file: String,
+    /// Size in bytes (sparse allocation).
+    pub size: u64,
 }
 
 fn get<'a>(m: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
@@ -98,6 +110,7 @@ pub fn load(board: &str) -> Result<Option<SimSpec>, String> {
             dumpdtb: false,
             ghost_backing_addr: None,
             extra_args: Vec::new(),
+            block_images: Vec::new(),
         }));
     }
     let qemu = get(root, "qemu")
@@ -116,6 +129,19 @@ pub fn load(board: &str) -> Result<Option<SimSpec>, String> {
                 .collect()
         })
         .unwrap_or_default();
+    let block_images = get(qemu, "block_images")
+        .and_then(Value::as_seq)
+        .map(|s| {
+            s.iter()
+                .filter_map(|v| {
+                    let m = v.as_map()?;
+                    let file = as_str(get(m, "file")?)?.to_string();
+                    let size = as_u64(get(m, "size")?)?;
+                    Some(BlockImage { file, size })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Some(SimSpec {
         kind,
         qemu_binary: req_str(qemu, "binary", &path)?,
@@ -128,5 +154,26 @@ pub fn load(board: &str) -> Result<Option<SimSpec>, String> {
         dumpdtb: get(qemu, "dumpdtb").is_some_and(|v| matches!(v, Value::Bool(true))),
         ghost_backing_addr: opt_u64(qemu, "ghost_backing_addr"),
         extra_args,
+        block_images,
     }))
+}
+
+/// Create every `block_images` file that is missing (sparse, deterministic
+/// zeros — the conformance tamper test flips bytes itself). Existing files
+/// are left alone so a tampered image is never silently healed mid-run.
+pub fn materialize_block_images(spec: &SimSpec) -> Result<(), String> {
+    for img in &spec.block_images {
+        let p = Path::new(&img.file);
+        if p.exists() {
+            continue;
+        }
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+        }
+        let f = std::fs::File::create(p).map_err(|e| format!("create {}: {e}", img.file))?;
+        f.set_len(img.size)
+            .map_err(|e| format!("size {}: {e}", img.file))?;
+    }
+    Ok(())
 }

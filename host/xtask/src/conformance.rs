@@ -9,10 +9,11 @@ use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
+use gl_link::msgs::MsgType;
 use gl_profile::value::Value;
 
 use crate::sim::{self, PayloadFmt, SimSpec};
-use crate::{BANNER, arg_value, board_arg, cmd_build, device_target};
+use crate::{AARCH64_TARGET, BANNER, arg_value, board_arg, cmd_build, device_target, objcopy};
 
 /// One conformance row.
 struct Check {
@@ -135,15 +136,28 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
             _ if !has_console => Some("device declares no console (type: none)".into()),
             _ => None,
         },
-        "C-03" | "C-06" => {
-            if profile.storage.is_empty() {
-                Some("no storage declared in profile".into())
+        "C-03" | "C-07" | "C-08" => {
+            if spec.map(|s| s.kind.as_str()) == Some("software") {
+                Some("software device has no firmware verify path".into())
+            } else if !profile
+                .storage
+                .iter()
+                .any(|s| s.kind == gl_profile::StorageType::Virtio)
+            {
+                Some("no virtio storage — firmware verify reads virtio-mmio only".into())
             } else {
-                Some("block-device conformance harness not implemented (phase 3)".into())
+                None
             }
         }
-        "C-05" => Some("needs a bootable guest image — covered by docs/14 §6 e2e suites".into()),
-        "C-07" | "C-08" => Some("requires a guard-armed session (--exposure) harness".into()),
+        "C-05" | "C-06" => {
+            if spec.map(|s| s.kind.as_str()) == Some("software") {
+                Some("software device has no firmware guest handoff".into())
+            } else if profile.device.arch.as_str() != "aarch64" {
+                Some("guest handoff implemented for aarch64 only".into())
+            } else {
+                None
+            }
+        }
         "C-09" => {
             if profile.ghost.exposure == gl_profile::Exposure::M0 {
                 Some("ghost exposure M0 — no materialized layer to fill".into())
@@ -158,7 +172,13 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
                 Some("device does not claim dram_retention".into())
             }
         }
-        "C-11" => Some("panic injection harness not implemented".into()),
+        "C-11" => {
+            if spec.map(|s| s.kind.as_str()) == Some("software") {
+                Some("software device has no firmware panic path".into())
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }
@@ -166,6 +186,8 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
 /// QEMU command for capture runs (banner watch): spec-driven args, serial
 /// on stdio via -nographic.
 fn qemu_capture_command(spec: &SimSpec, board: &str, payload: &str) -> Command {
+    // -drive backing files must exist before QEMU parses its command line.
+    let _ = sim::materialize_block_images(spec);
     let mut q = Command::new(&spec.qemu_binary);
     q.args([
         "-M".to_string(),
@@ -210,6 +232,8 @@ fn spawn_link_endpoint(
     if spec.kind != "qemu" {
         return Ok(None);
     }
+    // -drive backing files must exist before QEMU parses its command line.
+    sim::materialize_block_images(spec)?;
     let target = device_target(board)?;
     let payload = format!("target/{target}/release/payload");
     // -display none + -monitor none + -serial tcp:… — the same shape
@@ -400,6 +424,359 @@ fn c02(profile: &gl_profile::Profile) -> Result<(), String> {
     Ok(())
 }
 
+// ---- GL-Link probe sessions (C-03/C-07/C-08/C-11) ----
+
+/// Spawn a fresh QEMU endpoint on `port` (one link session per boot) and
+/// return the child + `tcp:` link spec. Caller kills the child.
+fn qemu_endpoint(
+    board: &str,
+    spec: &SimSpec,
+    port: u16,
+) -> Result<(std::process::Child, String), String> {
+    let child = spawn_link_endpoint(board, Some(spec), port)?
+        .ok_or_else(|| "not a qemu device".to_string())?;
+    Ok((child, format!("tcp:127.0.0.1:{port}")))
+}
+
+/// Connect the probe and open a session with `scope` as verify_scope.
+fn probe_session(link: &str, scope: &[&str]) -> Result<crate::linkprobe::Probe, String> {
+    let mut p = crate::linkprobe::Probe::connect(link, Duration::from_secs(30))
+        .map_err(|e| format!("connect: {e}"))?;
+    let scope: Vec<String> = scope.iter().map(|s| s.to_string()).collect();
+    p.open_session(&scope, Duration::from_secs(120))
+        .map_err(|e| format!("session open: {e}"))?;
+    Ok(p)
+}
+
+/// LOG_EVENT text of an event, when decodable.
+fn log_text(e: &crate::linkprobe::Event) -> Option<String> {
+    if e.msg != MsgType::LogEvent {
+        return None;
+    }
+    let t = gl_link::payload::LogEvent::decode(&e.payload)
+        .ok()
+        .map(|l| String::from_utf8_lossy(&l.text).into_owned());
+    if std::env::var_os("GL_PROBE_DEBUG").is_some() {
+        eprintln!("[probe] log_event decode: {t:?}");
+    }
+    t
+}
+
+/// C-03: Pre-Verify reads the scoped partition and reports its checksum —
+/// partition read + checksum with a structurally read-only path (INV-1).
+fn c03_partition_read(board: &str, spec: &SimSpec, port: u16) -> Result<(), String> {
+    let (mut child, link) = qemu_endpoint(board, spec, port)?;
+    let result = (|| {
+        if !wait_port(&link[4..], Duration::from_secs(90)) {
+            return Err(format!("endpoint never listened on {link}"));
+        }
+        let mut p = probe_session(&link, &["rootfs"])?;
+        // VERIFY.pre lands after the block reads; the xor= checksum is the
+        // "checksum" half of the check.
+        let evs = p
+            .collect_until(Duration::from_secs(120), |e| {
+                log_text(e).is_some_and(|t| {
+                    t.contains("VERIFY.pre") && t.contains("blocks=") && t.contains("xor=")
+                })
+            })
+            .map_err(|e| format!("no VERIFY.pre: {e}"))?;
+        let hit = evs.iter().rev().find_map(log_text);
+        match hit {
+            Some(t) if t.contains("VERIFY.pre") => Ok(()),
+            other => Err(format!("unexpected verify output: {other:?}")),
+        }
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+/// C-07: a normal scoped session must end STATE_CLEAN (Post Verify).
+fn c07_post_clean(board: &str, spec: &SimSpec, port: u16) -> Result<(), String> {
+    let (mut child, link) = qemu_endpoint(board, spec, port)?;
+    let result = (|| {
+        if !wait_port(&link[4..], Duration::from_secs(90)) {
+            return Err(format!("endpoint never listened on {link}"));
+        }
+        let mut p = probe_session(&link, &["rootfs"])?;
+        p.close_session(Duration::from_secs(30))
+            .map_err(|e| format!("close: {e}"))?;
+        let evs = p
+            .collect_until(Duration::from_secs(120), |e| {
+                e.msg == MsgType::SessionState
+                    && gl_link::payload::SessionStateMsg::decode(&e.payload)
+                        .map(|s| s.state == gl_link::payload::STATE_CLEAN)
+                        .unwrap_or(false)
+            })
+            .map_err(|e| format!("no STATE_CLEAN: {e}"))?;
+        // Require the VERIFY.post CLEAN log too — the state alone could be
+        // a different path's clean.
+        if evs
+            .iter()
+            .any(|e| log_text(e).is_some_and(|t| t.contains("VERIFY.post CLEAN")))
+        {
+            Ok(())
+        } else {
+            Err("STATE_CLEAN without VERIFY.post CLEAN".into())
+        }
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+/// C-08: flip bytes in the block backing mid-session → Post Verify must
+/// report TAMPERED with the first bad LBA.
+fn c08_tamper(board: &str, spec: &SimSpec, port: u16) -> Result<(), String> {
+    let img = spec
+        .block_images
+        .first()
+        .map(|b| b.file.clone())
+        .ok_or("no block_images backing to tamper")?;
+    // The backing file persists between runs (materialize never rewrites
+    // it) — a previous tamper would already be inside the Pre baseline.
+    // Zero the tamper block first so pre≠post is guaranteed.
+    {
+        use std::io::{Seek as _, SeekFrom, Write as _};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&img)
+            .map_err(|e| format!("open {img}: {e}"))?;
+        f.seek(SeekFrom::Start(51200))
+            .and_then(|_| f.write_all(&[0u8; 512]))
+            .map_err(|e| format!("reset {img}: {e}"))?;
+        f.sync_all().ok();
+    }
+    let (mut child, link) = qemu_endpoint(board, spec, port)?;
+    let result = (|| {
+        if !wait_port(&link[4..], Duration::from_secs(90)) {
+            return Err(format!("endpoint never listened on {link}"));
+        }
+        let mut p = probe_session(&link, &["rootfs"])?;
+        // Wait for the Pre-Verify snapshot, THEN tamper — a write before
+        // the snapshot would be absorbed into the baseline.
+        p.collect_until(Duration::from_secs(120), |e| {
+            log_text(e).is_some_and(|t| t.contains("VERIFY.pre"))
+        })
+        .map_err(|e| format!("no VERIFY.pre: {e}"))?;
+        // LBA 100 (offset 51200) sits inside the verified head window.
+        {
+            use std::io::{Seek as _, SeekFrom, Write as _};
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&img)
+                .map_err(|e| format!("open {img}: {e}"))?;
+            f.seek(SeekFrom::Start(51200))
+                .map_err(|e| format!("seek {img}: {e}"))?;
+            f.write_all(&[0xA5u8; 512])
+                .map_err(|e| format!("write {img}: {e}"))?;
+            f.sync_all().ok();
+        }
+        p.close_session(Duration::from_secs(30))
+            .map_err(|e| format!("close: {e}"))?;
+        let evs = p
+            .collect_until(Duration::from_secs(120), |e| {
+                e.msg == MsgType::SessionState
+                    && gl_link::payload::SessionStateMsg::decode(&e.payload)
+                        .map(|s| s.state == gl_link::payload::STATE_TAMPERED)
+                        .unwrap_or(false)
+            })
+            .map_err(|e| format!("no STATE_TAMPERED: {e}"))?;
+        if evs
+            .iter()
+            .any(|e| log_text(e).is_some_and(|t| t.contains("VERIFY.post TAMPERED")))
+        {
+            Ok(())
+        } else {
+            Err("STATE_TAMPERED without VERIFY.post TAMPERED".into())
+        }
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+/// C-11: DEBUG_OP_PANIC drives the firmware panic path — the console echo
+/// ("PANIC: …") lands raw on the wire and the device safe-halts.
+fn c11_panic(board: &str, spec: &SimSpec, port: u16) -> Result<(), String> {
+    let (mut child, link) = qemu_endpoint(board, spec, port)?;
+    let result = (|| {
+        if !wait_port(&link[4..], Duration::from_secs(90)) {
+            return Err(format!("endpoint never listened on {link}"));
+        }
+        let mut p = probe_session(&link, &[])?;
+        p.send_debug(gl_link::payload::DEBUG_OP_PANIC)
+            .map_err(|e| format!("debug send: {e}"))?;
+        // Post-panic output is raw console text, not frames — read raw.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut acc = Vec::new();
+        let mut buf = [0u8; 512];
+        while Instant::now() < deadline {
+            match p.read_raw(&mut buf) {
+                Ok(0) => std::thread::sleep(Duration::from_millis(5)),
+                Ok(n) => {
+                    acc.extend_from_slice(&buf[..n]);
+                    if acc.windows(5).any(|w| w == b"PANIC") {
+                        return Ok(());
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        Err(format!(
+            "no PANIC console output ({} bytes seen)",
+            acc.len()
+        ))
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+/// `objcopy --dump-section` for boards whose machine FDT lives inside the
+/// payload image (no dumpdtb). Tries the same toolchain objcopy first.
+fn dump_section(elf: &str, section: &str, out: &str) -> Result<(), String> {
+    let mut candidates = vec![
+        "rust-objcopy".to_string(),
+        "llvm-objcopy".to_string(),
+        "objcopy".to_string(),
+    ];
+    if let Ok(o) = Command::new("rustc").arg("--print").arg("sysroot").output() {
+        let sysroot = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        candidates.push(format!(
+            "{sysroot}/lib/rustlib/{}-unknown-linux-gnu/bin/rust-objcopy",
+            std::env::consts::ARCH
+        ));
+        candidates.push(format!(
+            "{sysroot}/lib/rustlib/{}-unknown-linux-gnu/bin/llvm-objcopy",
+            std::env::consts::ARCH
+        ));
+    }
+    for tool in candidates {
+        let dst = format!("{out}.tmp");
+        let status = Command::new(&tool)
+            .args(["--dump-section", &format!("{section}={dst}"), elf])
+            .status();
+        match status {
+            Ok(s) if s.success() && Path::new(&dst).exists() => {
+                std::fs::rename(&dst, out).map_err(|e| format!("rename {dst}: {e}"))?;
+                return Ok(());
+            }
+            _ => continue,
+        }
+    }
+    Err(format!("no objcopy could dump {section} from {elf}"))
+}
+
+// ---- Guest boot harness (C-05/C-06) ----
+
+/// Build the conf-probe guest, stage initrd + machine DTB, boot the device
+/// under `gl run`, and return the captured guest console transcript.
+fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> {
+    // conf-probe: aarch64-only guest (the only arch with handoff today).
+    let link_arg = "-C link-arg=-Tboards/qemu-virt-aarch64/dump.ld".to_string();
+    let status = Command::new("cargo")
+        .args([
+            "build",
+            "-p",
+            "gl-stub",
+            "--bin",
+            "conf-probe",
+            "--target",
+            AARCH64_TARGET,
+            "--release",
+            "--features",
+            "firmware",
+        ])
+        .env("RUSTFLAGS", &link_arg)
+        .status()
+        .map_err(|e| format!("build conf-probe: {e}"))?;
+    if !status.success() {
+        return Err("conf-probe build failed".into());
+    }
+    let elf = format!("target/{AARCH64_TARGET}/release/conf-probe");
+    let kernel = "target/stub/conf-probe.bin".to_string();
+    std::fs::create_dir_all("target/stub").ok();
+    objcopy(&elf, &kernel)?;
+
+    // initrd: magic tag the guest verifies, padded small.
+    let dir = "target/conformance";
+    std::fs::create_dir_all(dir).ok();
+    let initrd = format!("{dir}/initrd.bin");
+    let mut img = b"GLCONF1!".to_vec();
+    img.resize(8192, 0);
+    std::fs::write(&initrd, &img).map_err(|e| format!("write {initrd}: {e}"))?;
+
+    // Machine DTB: dumpdtb where supported; boards without FDT (raspi4b)
+    // embed theirs in the payload's .machine_dtb section — extract it.
+    let dtb = match crate::machine_dtb(spec, board) {
+        Ok(p) => p,
+        Err(_) => {
+            let triple = device_target(board)?;
+            let elf = format!("target/{triple}/release/payload");
+            let out = format!("target/{board}-machine.dtb");
+            dump_section(&elf, ".machine_dtb", &out)?;
+            out
+        }
+    };
+
+    let (mut child, link) = qemu_endpoint(board, spec, port)?;
+    let result = (|| {
+        if !wait_port(&link[4..], Duration::from_secs(90)) {
+            return Err(format!("endpoint never listened on {link}"));
+        }
+        // uart base from the profile console; g1 paths from dtb_rules —
+        // the guest verifies the device's own declared contract.
+        let profile = gl_profile::Profile::from_yaml_file(&format!("boards/{board}/profile.yaml"))
+            .map_err(|e| format!("profile: {e}"))?;
+        let uart = profile.console.primary.base;
+        let g1 = profile.guard.dtb_rules.disable_nodes.join(",");
+        let cmdline = if g1.is_empty() {
+            format!("uart,{uart:#x}")
+        } else {
+            format!("uart,{uart:#x} g1={g1}")
+        };
+        let out = Command::new("cargo")
+            .args([
+                "run",
+                "-q",
+                "-p",
+                "gl-cli",
+                "--bin",
+                "gl",
+                "--",
+                "run",
+                board,
+                "--kernel",
+                &kernel,
+                "--dtb",
+                &dtb,
+                "--initrd",
+                &initrd,
+                "--cmdline",
+                &cmdline,
+                "--link",
+                &link,
+                "--timeout",
+                "25",
+            ])
+            .output()
+            .map_err(|e| format!("gl run: {e}"))?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if !out.status.success() && !text.contains("CONF.probe") {
+            return Err(format!("gl run failed: {text}"));
+        }
+        Ok(text)
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
 /// Run the whole suite for one device.
 pub fn run_device(board: &str) -> ExitCode {
     let profile = match gl_profile::Profile::from_yaml_file(&format!("boards/{board}/profile.yaml"))
@@ -429,8 +806,21 @@ pub fn run_device(board: &str) -> ExitCode {
     let mut qemu_child: Option<std::process::Child> = None;
     let mut sim_child: Option<std::process::Child> = None;
     let mut link_port: u16 = 4790;
+    // C-05 and C-06 share one guest boot — the transcript is the evidence
+    // for both (earlycon+initramfs and the G1 DTB contract).
+    let mut guest_cache: Option<Result<String, String>> = None;
+
+    // Debug aid: GL_ONLY=C-03,C-05 runs a subset (CI never sets it).
+    let only: Option<Vec<String>> = std::env::var("GL_ONLY")
+        .ok()
+        .map(|v| v.split(',').map(|s| s.trim().to_string()).collect());
 
     for check in CHECKS {
+        if let Some(o) = &only
+            && !o.iter().any(|id| id == check.id)
+        {
+            continue;
+        }
         // Documented skip wins over everything.
         if let Some((_, reason)) = skips.iter().find(|(id, _)| id == check.id) {
             rows.push(Row {
@@ -548,8 +938,70 @@ pub fn run_device(board: &str) -> ExitCode {
                     });
                     continue;
                 }
-                gl_run(board, &link)
+                let r = gl_run(board, &link);
+                // The endpoint's work is done — kill it NOW: a lingering
+                // QEMU keeps the block-image write lock and every later
+                // check's spawn would die on "Failed to get write lock".
+                if let Some(mut c) = qemu_child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                if let Some(mut c) = sim_child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                r
             }
+            "C-03" | "C-07" | "C-08" | "C-11" => match spec.as_ref() {
+                Some(s) if s.kind == "qemu" => {
+                    let port = link_port;
+                    link_port += 1;
+                    match check.id {
+                        "C-03" => c03_partition_read(board, s, port),
+                        "C-07" => c07_post_clean(board, s, port),
+                        "C-08" => c08_tamper(board, s, port),
+                        _ => c11_panic(board, s, port),
+                    }
+                }
+                _ => Err("not a qemu device".into()),
+            },
+            "C-05" | "C-06" => match spec.as_ref() {
+                Some(s) if s.kind == "qemu" => {
+                    if guest_cache.is_none() {
+                        let port = link_port;
+                        link_port += 1;
+                        guest_cache = Some(guest_boot(board, s, port));
+                    }
+                    // guest_cache was just populated above when empty.
+                    match guest_cache.as_ref() {
+                        Some(Err(e)) => Err(e.clone()),
+                        Some(Ok(text)) => {
+                            let ok = if check.id == "C-05" {
+                                text.contains("CONF.earlycon ok")
+                                    && text.contains("CONF.initramfs ok")
+                            } else {
+                                text.contains("CONF.g1 ok")
+                                    && !text.contains("CONF.g1 FAIL")
+                                    && !text.contains("CONF.g1 ENABLED")
+                            };
+                            if ok {
+                                Ok(())
+                            } else {
+                                Err(format!(
+                                    "guest markers missing ({})",
+                                    if check.id == "C-05" {
+                                        "earlycon/initramfs"
+                                    } else {
+                                        "g1 contract"
+                                    }
+                                ))
+                            }
+                        }
+                        None => Err("guest boot cache missing".into()),
+                    }
+                }
+                _ => Err("not a qemu device".into()),
+            },
             _ => unreachable!("auto_skip covers every remaining id"),
         };
         rows.push(Row {

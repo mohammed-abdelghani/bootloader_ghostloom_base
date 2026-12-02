@@ -205,13 +205,19 @@ SECTIONS {
 /// Create a device scaffold under `boards/<name>/`. `kind` is `software`
 /// (default — data only) or `qemu` (adds the firmware BSP skeleton).
 pub fn create(name: &str, kind: &str) -> Result<Vec<String>, String> {
+    create_at(Path::new("boards"), name, kind)
+}
+
+/// `create` with an explicit boards root — the seam unit tests use so they
+/// never touch the real `boards/` tree.
+pub fn create_at(boards_root: &Path, name: &str, kind: &str) -> Result<Vec<String>, String> {
     if !valid_name(name) {
         return Err(format!(
             "'{name}' is not a valid device name (lowercase kebab, e.g. vendor-board)"
         ));
     }
     let (vendor, rest) = name.split_once('-').unwrap_or((name, name));
-    let root = Path::new("boards").join(name);
+    let root = boards_root.join(name);
     if root.exists() {
         return Err(format!("{root:?} already exists"));
     }
@@ -281,3 +287,67 @@ pub const DEVICE_NEXT_STEPS: &[&str] = &[
     "gl-simdev --device <name> أو xtask qemu --board <name> للتشغيل.",
     "cargo xtask conformance --device <name> — يجب أن تمر أو تُتخطى بسبب موثق.",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn tmp_boards(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("device-new-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rejects_invalid_names() {
+        let root = tmp_boards("names");
+        for bad in ["", "Has-Caps", "under_score", "-lead", "trail-", "a b"] {
+            assert!(create_at(&root, bad, "software").is_err(), "{bad:?}");
+        }
+        assert!(create_at(&root, "ok-name", "bogus-kind").is_err());
+    }
+
+    #[test]
+    fn software_scaffold_emits_profile_sim_and_docs() {
+        let root = tmp_boards("sw");
+        let created = create_at(&root, "acme-gadget", "software").unwrap();
+        for rel in [
+            "profile.yaml",
+            "sim-device.yaml",
+            "tests/conformance.yaml",
+            "HARDWARE.md",
+        ] {
+            assert!(root.join("acme-gadget").join(rel).exists(), "{rel}");
+        }
+        assert_eq!(created.len(), 4);
+        // No firmware BSP for kind=software.
+        assert!(!root.join("acme-gadget/src/lib.rs").exists());
+        // Second create of the same name must fail.
+        assert!(create_at(&root, "acme-gadget", "software").is_err());
+    }
+
+    #[test]
+    fn qemu_scaffold_emits_full_bsp_package() {
+        let root = tmp_boards("qemu");
+        create_at(&root, "acme-board", "qemu").unwrap();
+        let dir = root.join("acme-board");
+        for rel in [
+            "Cargo.toml",
+            "src/lib.rs",
+            "src/bin/payload.rs",
+            "linker.ld",
+            "profile.yaml",
+            "sim-device.yaml",
+            "tests/conformance.yaml",
+            "HARDWARE.md",
+        ] {
+            assert!(dir.join(rel).exists(), "{rel}");
+        }
+        // lib.rs must carry the FFI device description, not just data.
+        let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+        assert!(lib.contains("DEVICE_DESC"));
+        assert!(lib.contains("DeviceDesc::new"));
+    }
+}

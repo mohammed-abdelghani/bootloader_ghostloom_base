@@ -687,4 +687,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&src);
         let _ = std::fs::remove_dir_all(&dst);
     }
+
+    #[test]
+    fn json_escape_covers_control_chars_and_quotes() {
+        assert_eq!(json_escape("plain"), "plain");
+        assert_eq!(json_escape("a\"b\\c\nd\te"), "a\\\"b\\\\c\\nd\\te");
+        assert_eq!(json_escape("\u{1}"), "\\u0001");
+    }
+
+    #[test]
+    fn rows_json_is_array_of_objects_with_null_error() {
+        let rows = vec![
+            SessionRow {
+                name: "s1".into(),
+                session_id: "id-1".into(),
+                board: "b".into(),
+                exposure: "M0".into(),
+                outcome: "EXITED".into(),
+                created: "2026-01-01".into(),
+                error: None,
+            },
+            SessionRow {
+                name: "s\"2".into(),
+                session_id: "id-2".into(),
+                board: "b".into(),
+                exposure: "M1".into(),
+                outcome: String::new(),
+                created: "2026-01-02".into(),
+                error: Some("boom".into()),
+            },
+        ];
+        let j = rows_json(&rows);
+        assert!(j.starts_with('[') && j.ends_with(']'));
+        assert!(j.contains("\"name\":\"s1\""));
+        assert!(j.contains("\"error\":null"));
+        assert!(j.contains("\"name\":\"s\\\"2\""));
+        assert!(j.contains("\"error\":\"boom\""));
+    }
+
+    #[test]
+    fn info_json_carries_manifest_fields() {
+        let info = load_manifest(&{
+            let d = tmp_dir("json-info");
+            let p = manifest_in(&d);
+            std::fs::write(&p, sample_manifest().to_yaml()).unwrap();
+            p
+        })
+        .unwrap();
+        let j = info_json(&info);
+        assert!(j.contains("\"session_id\":"));
+        assert!(j.contains("\"board\":\"qemu-virt-aarch64\""));
+        assert!(j.contains("\"post_verify\":{\"result\":\"CLEAN\""));
+        assert!(j.contains("\"outcome\":\"EXITED\""));
+        assert!(j.contains("\"images\":[{\"name\":\"dtb\""));
+    }
+
+    #[test]
+    fn replay_fails_cleanly_on_dead_link() {
+        // A manifest-backed dir + an unresolvable usb path must return Err,
+        // not panic or hang — the link layer rejects the spec up front.
+        let dir = tmp_dir("replay-dead");
+        std::fs::write(manifest_in(&dir), sample_manifest().to_yaml()).unwrap();
+        let err = replay_session(&dir, "usb:/nonexistent-tty", 1).unwrap_err();
+        assert!(!err.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -19,6 +19,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 mod conformance;
+mod linkprobe;
 mod sim;
 
 const COMMANDS: &[(&str, &str)] = &[
@@ -1139,6 +1140,12 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Backing images for -drive args in extra_args (sim spec block_images)
+    // must exist before QEMU opens them — materialize sparse files.
+    if let Err(e) = sim::materialize_block_images(&spec) {
+        eprintln!("xtask qemu: {e}");
+        return ExitCode::FAILURE;
+    }
     let target = match device_target(&board) {
         Ok(t) => t,
         Err(e) => {
