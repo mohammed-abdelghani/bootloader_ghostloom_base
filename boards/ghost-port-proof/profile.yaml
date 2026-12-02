@@ -1,22 +1,38 @@
-# Device Profile — <ghost-port-proof> (scaffolded by `gl device new`).
-# Software-simulated device: every concrete fact is ASSUMED/UNVERIFIED —
-# see docs/device-spec-assumed.md before claiming anything real (INV-9).
+# Device Profile — ghost-port-proof: QEMU `raspi4b` (Raspberry Pi 4B).
+# Porting-proof device (ADR-0022/0025): a REAL board — different SoC
+# (BCM2711), different memory map (RAM at 0x0), different UART instance
+# (PL011 @ 0xFE201000), different storage (SDHCI @ 0xFE300000), and a
+# different boot contract (EL3h entry, x0 = VideoCore params — the BSP
+# stub drops to EL1h and hands the embedded machine FDT in x0).
+# Every concrete address is MEASURED from QEMU 10.0.13 `info mtree`
+# (INV-9 — see HARDWARE.md for the measurement log).
 profile_version: 1
-device: {name: ghost-port-proof, vendor: ghost, soc: port-proof, arch: aarch64}
+device: {name: ghost-port-proof, vendor: raspberrypi, soc: bcm2711, arch: aarch64}
 maturity: experimental
 entry:
-  load_addr: 0x40080000      # ASSUMED — adjust to the real boot contract
-  el: EL1
-  dtb_in_x0: true
-  mmu_on_entry: disabled
+  # The payload ELF's e_entry is `gl_boot_stub` (BSP asm in src/lib.rs):
+  # EL3h → non-secure EL1h → `_entry` with x0 = __machine_dtb.
+  load_addr: 0x40080000      # inside RAM (0x0..0x7fffffff), MEASURED region
+  el: EL1                    # state AFTER the BSP stub (measured EL3h → EL1h)
+  dtb_in_x0: true            # stub hands __machine_dtb in x0 (build.rs FDT)
+  mmu_on_entry: disabled     # QEMU reset state; stub does not enable MMU
 memory:
-  ram: [{base: 0x40000000, size: 256MiB}]            # ASSUMED
-  image_addrs: {kernel: 0x48000000, dtb: 0x4a000000, initrd: 0x4c000000}
+  ram: [{base: 0x0, size: 2048MiB}]   # MEASURED: 0x0..0x7fffffff (-m fixed)
+  # Guest-image slots inside RAM, clear of the payload (0x40080000+) and
+  # the .machine_dtb section — ASSUMED placement, UNVERIFIED until a guest
+  # boot is exercised on this device.
+  image_addrs: {kernel: 0x50000000, dtb: 0x54000000, initrd: 0x56000000}
 console:
-  # `type: none` = headless device (usb-cdc/net link only). For a UART
-  # console use {type: ns16550|pl011, base: 0x…, baud: 115200, inherited: true}.
-  primary: {type: none, base: 0x0}
-storage: []
+  # PL011 at 0xFE201000 — MEASURED (`info mtree`: `pl011` node). This is
+  # the machine's only UART; `-nographic`/`-serial` lands here.
+  primary: {type: pl011, base: 0xFE201000, baud: 115200, inherited: true}
+storage:
+  - id: sd0
+    type: sd
+    base: 0xFE300000         # MEASURED: sdhci (SD host controller)
+    internal: false
+    partitions:
+      - {name: rootfs, role: system, protected: true}
 ghost:
   exposure: M0
   guard_levels: []
@@ -26,21 +42,26 @@ ghost:
   export_snapshot: []
 guard:
   levels: []
+  # No GRM stage-2 on this device: Cortex-A72 HAS EL2 (the BSP stub sets
+  # HCR_EL2.RW to make the EL3→EL1h drop legal) but the `guard` feature is
+  # not enabled for this board — GRM is out of scope for the porting proof.
   mmio_ranges: []
   dtb_rules:
     disable_nodes: []
 risk_map:
   forbidden: []
-  forbidden_none_reason: "simulated device: no fuses, OTP, RPMB or calibration data"
+  forbidden_none_reason: "QEMU/Raspberry Pi 4B: no fuses, OTP, RPMB or calibration data exposed to the bootloader path"
   watch: []
-  safe: [usb-cdc]
-hw_touch_allowlist: []
-link: {order: [usb-cdc]}
+  safe: [pl011, sdhci]
+hw_touch_allowlist:
+  - {base: 0xFE201000, size: 0x1000, class: T1, owner: pl011}
+  - {base: 0xFE300000, size: 0x100, class: T1, owner: sd0}
+link: {order: [uart]}
 capabilities:
   dram_retention: false
-  el2_available: false
+  el2_available: true        # Cortex-A72 implements EL2 (HCR_EL2.RW used by boot stub)
   wp_temporary: false
-  usb_gadget: true
+  usb_gadget: false          # DWC2/XHCI are host ports, not a gadget
   iommu: false
   watchdog: false
   rng: false

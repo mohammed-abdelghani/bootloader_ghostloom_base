@@ -25,6 +25,7 @@ members = [
     "guest/ghost-kernel",
     "boards/qemu-virt-aarch64",
     "boards/qemu-riscv64-virt",
+    "boards/ghost-port-proof",
 ]
 
 [workspace.package]

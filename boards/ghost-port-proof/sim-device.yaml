@@ -1,7 +1,20 @@
-# sim-device.yaml — <ghost-port-proof> (ADR-0025). kind: software runs
-# under `gl-simdev`; the usb-cdc link is a TCP endpoint on the host.
-kind: software
-listen: "127.0.0.1:4742"
-console: none        # none | stderr — where device Console output goes
-sessions: 4          # max GL-Link sessions before gl-simdev exits
-faults: {}           # drop_after_rx_bytes: N → disconnect-mid-upload fault
+# Host-side simulator description for ghost-port-proof (ADR-0025).
+# QEMU `raspi4b` — Raspberry Pi 4B: -kernel ELF boots at EL3h with x0 =
+# VideoCore params; the BSP stub (src/lib.rs) drops to EL1h and hands the
+# embedded machine FDT in x0, so NO staged DTB is needed (dumpdtb: the
+# machine has no FDT at all — measured).
+kind: qemu
+qemu:
+  binary: qemu-system-aarch64
+  machine: raspi4b
+  cpu: cortex-a72
+  memory: 2048M             # raspi4b RAM size is fixed at 2 GiB
+  smp: "4"                 # raspi4b minimum is 4 CPUs (measured: QEMU rejects <4)
+  payload: elf
+  dumpdtb: false
+  extra_args:
+    # SD card for sd0 (SDHCI @ 0xFE300000): sparse 512 MiB raw image —
+    # build.rs creates it (raspi4b requires power-of-2 card size; vvfat's
+    # ~504 MiB is rejected — measured).
+    - "-drive"
+    - "if=sd,index=0,format=raw,file=target/ghost-port-proof-sd0.img"

@@ -53,8 +53,31 @@ cargo xtask conformance --device <name>        # C-01…C-11
 - Driver جديد للـ HAL يعيش في `gl-drivers` ويُختار من `console.primary.type`
   أو BSP — ليس في `boards/<name>` إلا BSP facts.
 
-## 5. مثال مُنجز: Porting Proof
+## 5. مثال مُنجز: Porting Proof (Device D = `ghost-port-proof`)
 
-الجهاز `boards/ghost-port-proof/` أُنشئ بـ `gl device new` فقط (4 ملفات
-بيانات) ومرّت عليه conformance (C-02/C-04 PASS، الباقي SKIP بسبب موثّق).
-زمن التنفيذ: دقائق؛ الملفات: 4؛ تعديلات core: **صفر**.
+الجهاز `boards/ghost-port-proof/` أُنشئ بـ `gl device new ghost-port-proof
+--kind qemu` ثم مُلئ بمحتوى حقيقي — **جهاز مختلف جذريًا عن A/B/C**:
+
+| البُعد | A (`qemu-virt-aarch64`) | D (`ghost-port-proof`) |
+|---|---|---|
+| الجهاز | QEMU `virt` (VM مجرد) | QEMU `raspi4b` (Pi 4B حقيقي: BCM2711) |
+| الذاكرة | RAM @ `0x40000000` | RAM @ `0x0..0x7fffffff` |
+| UART | PL011 @ `0x9000000` | PL011 @ `0xFE201000` (نفس IP، عنوان مختلف) |
+| التخزين | virtio-blk | **SDHCI** @ `0xFE300000` (كارت SD حقيقي) |
+| الإقلاع | EL1/EL2h + DTB من QEMU | **EL3h**، x0 = VideoCore params، بلا FDT |
+
+ما احتاجه الـ BSP (كله داخل `boards/ghost-port-proof/` فقط):
+
+- `src/lib.rs`: stub إقلاع `gl_boot_stub` — إسقاط EL3→EL1h
+  (`SCR_EL3.NS|RW` + **`HCR_EL2.RW`** إجباري لأن raspi4b مفعّل EL2 — بدونه
+  `eret` = illegal return)، ثم `_entry` مع x0 = FDT مضمّن.
+- `build.rs`: مُرمّز FDT مصغّر (`/memory` فقط — ما يقرأه `ram_regions`)
+  في قسم `.machine_dtb` + إنشاء صورة SD خام 512MiB في `target/`.
+- `linker.ld`: `ENTRY(gl_boot_stub)` + `.text.el3boot` أول `.text`
+  (raspi4b يدخل عند load base لا `e_entry` — مقاس).
+
+**القياس:** ملفات الجهاز = 10 (scaffold + BSP)؛ أسطر BSP حقيقية ≈ 250؛
+زمن التنفيذ بعد الـ scaffold ≈ ساعة تنقيح/قياس؛ تعديلات `crates/` = **صفر**
+(`git diff --stat` يُظهر `boards/ghost-port-proof/` + سطر `Cargo.toml`
+workspace فقط). conformance: **C-01/C-02/C-04 PASS**، الباقي SKIP موثّق
+(نفس أسباب باقي الأجهزة: harnesses غير منفّذة بعد).

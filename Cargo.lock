@@ -17,6 +17,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghost-port-proof-board"
+version = "0.1.0"
+dependencies = [
+ "gl-hal",
+ "gl-runtime",
+]
+
+[[package]]
 name = "gl-bootimg"
 version = "0.1.0"
 

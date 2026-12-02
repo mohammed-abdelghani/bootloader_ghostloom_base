@@ -1,0 +1,36 @@
+# Board package for ghost-port-proof — HAL-facing BSP facts plus the
+# firmware payload bin (ADR-0022: adding a device never touches crates/).
+[package]
+name = "ghost-port-proof-board"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Not `workspace = true`: the workspace forbids unsafe_code, but the firmware
+# bins are the crate root (entry symbol + panic handler need it). Clippy
+# denies are kept.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+gl-hal = { path = "../../crates/gl-hal" }
+gl-runtime = { path = "../../crates/gl-runtime", features = ["firmware"], optional = true }
+
+[features]
+# No `gl-runtime/guard`: GRM stage-2 services are not part of this device's
+# contract (profile guard.levels is empty) — the boot stub only sets
+# HCR_EL2.RW so the EL3→EL1h drop is legal on this EL2-enabled machine.
+payload = ["dep:gl-runtime"]
+
+[[bin]]
+name = "payload"
+path = "src/bin/payload.rs"
+test = false
+bench = false
+required-features = ["payload"]

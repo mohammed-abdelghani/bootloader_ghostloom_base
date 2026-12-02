@@ -186,7 +186,7 @@ pub const DEVICE_DESC: DeviceDesc = DeviceDesc::new(PROFILE_GLP, FACTS);
 
 const LINKER_LD: &str = r#"/* <NAME> linker script — mirror entry.load_addr from
    profile.yaml (ASSUMED until measured). xtask passes -T boards/<name>/linker.ld. */
-ENTRY(_start)
+ENTRY(_entry)
 MEMORY { RAM (rwx) : ORIGIN = 0x40080000, LENGTH = 0x1000000 }
 SECTIONS {
     . = ORIGIN(RAM);
