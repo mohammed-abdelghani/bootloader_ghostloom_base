@@ -90,7 +90,7 @@ jobs:
           targets: aarch64-unknown-none, aarch64-unknown-none-softfloat, riscv64gc-unknown-none-elf
       - uses: Swatinem/rust-cache@v2
       - name: install QEMU
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
       - run: cargo xtask qemu --board qemu-virt-aarch64
       # Device B (ADR-0022): RISC-V virt + ns16550 — different arch, UART,
       # memory map; same firmware core, profile-driven.
@@ -205,5 +205,5 @@ jobs:
           targets: aarch64-unknown-none, aarch64-unknown-none-softfloat, riscv64gc-unknown-none-elf
       - uses: Swatinem/rust-cache@v2
       - name: install QEMU
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
       - run: cargo xtask conformance --device ${{ matrix.device }}
