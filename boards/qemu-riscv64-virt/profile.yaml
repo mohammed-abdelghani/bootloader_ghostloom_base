@@ -7,17 +7,19 @@ profile_version: 1
 device: {name: qemu-riscv64-virt, vendor: qemu, soc: virt, arch: riscv64}
 maturity: experimental
 entry:
-  # QEMU riscv64 -kernel ELF: starts in M-mode at the ELF entry, a0 = hartid,
-  # a1 = FDT pointer (UNVERIFIED until first boot — the firmware reads the
-  # DTB from a1 via boot.S; if the handover differs this is the fix point).
-  # Firmware itself runs at M-mode for bring-up (S-mode drop is future work).
+  # QEMU riscv64 -kernel ELF: OpenSBI (-bios default) enters the payload at
+  # S-mode — MEASURED on QEMU 10.0.13 (2026-12-03): OpenSBI reports
+  # "Domain0 Next Mode: S-mode", a0 = hartid, a1 = FDT pointer.
+  # Firmware runs at S-mode; the guest handoff is a same-privilege S-mode
+  # jump (handoff::jump_s_mode). An M-mode payload (-bios none) is future
+  # work — this is the fix point if the boot path changes.
   load_addr: 0x80200000    # UNVERIFIED: QEMU virt kernel link base convention
-  el: EL1                  # placeholder — riscv has no EL; firmware runs M-mode
+  el: EL1                  # placeholder — riscv has no EL; firmware runs S-mode
   dtb_in_x0: false         # riscv passes FDT in a1, not x0 — see boot.S
-  mmu_on_entry: disabled   # UNVERIFIED (QEMU starts with MMU off in M-mode)
+  mmu_on_entry: disabled   # MEASURED: S-mode entry, MMU off (QEMU virt)
 memory:
   ram: [{base: 0x80000000, size: 128MiB}]  # UNVERIFIED: QEMU virt -m 128M window
-  image_addrs: {kernel: 0x84000000, dtb: 0x86000000, initrd: 0x87000000}  # UNVERIFIED
+  image_addrs: {kernel: 0x84000000, dtb: 0x86000000, initrd: 0x87000000}  # MEASURED: C-05/C-06 guest handoff on QEMU 10.0.13
 console:
   primary: {type: ns16550, base: 0x10000000, baud: 115200, inherited: true}  # UNVERIFIED: QEMU virt UART0
 storage:

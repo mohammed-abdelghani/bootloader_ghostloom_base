@@ -12,14 +12,17 @@
 
 use std::process::ExitCode;
 
+mod advise;
 mod chaos_cmd;
 mod device_new;
+mod doctor;
 mod explain;
 mod gltoml;
 mod link_client;
 mod new_board;
 mod session_cmd;
 mod ui;
+mod webconsole;
 
 use ui::{Palette, SYM_BULLET, SYM_ERR, SYM_OK, SYM_WARN, Sev};
 
@@ -82,6 +85,26 @@ const COMMANDS: &[(&str, &str)] = &[
         "gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link <spec>",
         "يفتح جلسة GL-Link ويرسل الصور ثم يتابع الكونسول",
     ),
+    (
+        "gl doctor <board> [--link <spec>] [--json]",
+        "يفحص الجهاز ويقترح قيم Profile ويعرض النضج (docs/11 §1)",
+    ),
+    (
+        "gl bisect --build \"<cmd>\" [خيارات ci]",
+        "بحث git-bisect: يبني المرشح ويقيسه بأنماط ci (docs/11 §4)",
+    ),
+    (
+        "gl webconsole --link <spec> [--kernel K --dtb D --initrd I] [--port N]",
+        "كونسول ويب على localhost: صفحة + SSE + إدخال للضيف (docs/11 §2)",
+    ),
+    (
+        "gl advise <kernel> [--dtb D] [--cmdline C] [--profile P]",
+        "مستشار إعداد الكيرنال: earlycon/initramfs/pstore (docs/09 §7)",
+    ),
+    (
+        "gl passport <board> [--out PASSPORT.md]",
+        "يولّد Board Passport من الـ Profile واللين وconformance (P3-13)",
+    ),
 ];
 
 fn main() -> ExitCode {
@@ -111,7 +134,12 @@ fn main() -> ExitCode {
         Some("console") => cmd_console(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
         Some("duel") => cmd_duel(&args[1..]),
+        Some("doctor") => cmd_doctor(&args[1..]),
+        Some("advise") => cmd_advise(&args[1..]),
+        Some("passport") => cmd_passport(&args[1..]),
+        Some("webconsole") => cmd_webconsole(&args[1..]),
         Some("ci") => cmd_ci(&args[1..]),
+        Some("bisect") => cmd_bisect(&args[1..]),
         Some("install-plan") => cmd_install_plan(&args[1..]),
         Some("patch") => cmd_patch(&args[1..]),
         _ => usage(),
@@ -1193,19 +1221,37 @@ fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
 /// 0 success+clean, 1 guest failure, 2 TAMPERED, 3 device/link error,
 /// 4 profile/pre-flight error, 5 overall timeout.
 fn cmd_ci(args: &[String]) -> ExitCode {
+    ExitCode::from(ci_exec(args) as u8)
+}
+
+/// The `gl ci` body as a numeric exit code — shared with `gl bisect`,
+/// which maps it onto git-bisect's 0/1/125 vocabulary (docs/11 §4).
+fn ci_exec(args: &[String]) -> i32 {
     const CMD: &str = "ci";
     let toml = gltoml::defaults(arg_value(args, "--config"));
     let link = arg_value(args, "--link")
         .map(str::to_string)
         .or_else(|| toml.get("link").cloned());
     let Some(link) = link else {
-        return fail(CMD, "ci needs --link <spec> (or gl.toml)");
+        return ci_exit(
+            CMD,
+            4,
+            "ci needs --link <spec> (or gl.toml)",
+            args.iter().any(|a| a == "--json"),
+            None,
+        );
     };
     let kernel_path = arg_value(args, "--kernel")
         .map(str::to_string)
         .or_else(|| toml.get("kernel").cloned());
     let Some(kernel_path) = kernel_path else {
-        return fail(CMD, "ci needs --kernel <Image>");
+        return ci_exit(
+            CMD,
+            4,
+            "ci needs --kernel <Image>",
+            args.iter().any(|a| a == "--json"),
+            None,
+        );
     };
     let cmdline = arg_value(args, "--cmdline")
         .map(str::to_string)
@@ -1224,14 +1270,16 @@ fn cmd_ci(args: &[String]) -> ExitCode {
 
     let kernel = match read_file(&kernel_path, CMD) {
         Ok(b) => b,
-        Err(c) => return c,
+        // read_file already printed the cause; missing inputs are a
+        // usage/profile-class failure (ci exit 4).
+        Err(_) => return 4,
     };
-    let opt = |flag: &str, key: &str| -> Result<Option<Vec<u8>>, ExitCode> {
+    let opt = |flag: &str, key: &str| -> Result<Option<Vec<u8>>, i32> {
         match arg_value(args, flag)
             .map(str::to_string)
             .or_else(|| toml.get(key).cloned())
         {
-            Some(p) => read_file(&p, CMD).map(Some),
+            Some(p) => read_file(&p, CMD).map(Some).map_err(|_| 4),
             None => Ok(None),
         }
     };
@@ -1249,7 +1297,9 @@ fn cmd_ci(args: &[String]) -> ExitCode {
     let mut client =
         match link_client::LinkClient::connect(&link, caps, std::time::Duration::from_secs(10)) {
             Ok(c) => c,
-            Err(e) => return fail(CMD, &format!("{link}: {e}")),
+            Err(e) => {
+                return ci_exit(CMD, 3, &format!("{link}: {e}"), json, junit.as_deref());
+            }
         };
     let t = std::time::Duration::from_secs(30);
     let sid = gl_core::SessionId::from_entropy(link_client::session_id_entropy()).to_bytes();
@@ -1390,7 +1440,7 @@ fn cmd_ci(args: &[String]) -> ExitCode {
         println!("{mark} gl ci · {link} · {} bytes captured", sink.len());
     }
     ci_junit(junit.as_deref(), verdict, code, &text);
-    ExitCode::from(code as u8)
+    code
 }
 
 /// Emit the CI verdict: JSON summary already printed; JUnit XML on request.
@@ -1412,7 +1462,7 @@ fn ci_junit(path: Option<&str>, verdict: &str, code: i32, _output: &str) {
 }
 
 /// Shared CI exit path: optional JSON line + JUnit, then the code.
-fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> ExitCode {
+fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> i32 {
     if json {
         println!(
             "{{\"verdict\":\"ERROR\",\"exit\":{code},\"error\":\"{}\"}}",
@@ -1422,15 +1472,440 @@ fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> 
         eprintln!("{SYM_ERR} gl {cmd}: {msg}");
     }
     ci_junit(junit, "ERROR", code, msg);
+    code
+}
+
+/// git-bisect exit-code mapping (docs/11 §4): the session verdict comes
+/// from the same pattern judgement as `gl ci` — 0 good, 1 bad, and every
+/// infrastructure outcome (build failure, link/device error, pre-flight
+/// rejection, timeout) is 125 "skip" so bisect keeps looking instead of
+/// pinning the blame on an untestable revision.
+fn bisect_map(ci_code: i32) -> i32 {
+    match ci_code {
+        0 => 0,
+        1 => 1,
+        _ => 125,
+    }
+}
+
+/// `gl bisect` — automated search driver for `git bisect run`
+/// (docs/11 §4, P4-08): `--build "<cmd>"` produces the candidate kernel,
+/// then the ci session judges it by the success/fail patterns. Sessions
+/// never write protected storage, so dozens of boots cost nothing.
+fn cmd_bisect(args: &[String]) -> ExitCode {
+    const CMD: &str = "bisect";
+    if let Some(build) = arg_value(args, "--build") {
+        match std::process::Command::new("sh")
+            .args(["-c", build])
+            .status()
+        {
+            Ok(s) if s.success() => {}
+            Ok(s) => {
+                eprintln!("{SYM_ERR} gl {CMD}: --build exited {s} — cannot test this revision");
+                return ExitCode::from(125);
+            }
+            Err(e) => {
+                eprintln!("{SYM_ERR} gl {CMD}: --build: {e}");
+                return ExitCode::from(125);
+            }
+        }
+    }
+    // Forward every flag except --build <cmd> to the ci session.
+    let mut fwd: Vec<String> = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--build" {
+            i += 2;
+            continue;
+        }
+        fwd.push(args[i].clone());
+        i += 1;
+    }
+    let ci_code = ci_exec(&fwd);
+    let code = bisect_map(ci_code);
+    eprintln!("gl {CMD}: ci exit {ci_code} → bisect {code}");
     ExitCode::from(code as u8)
 }
 
-/// `gl install-plan <profile.yaml> --image IMG [--partition boot]
+/// `gl doctor <board> [--profile PATH] [--link SPEC] [--json]` — device
+/// check + Profile suggestions + maturity forecast (docs/11 §1,
+/// P2-11/P3-20). Lint is always run; the GL-Link handshake probe is
+/// read-only (HELLO/HELLO_ACK/LINK_PARAM — no session opened).
+fn cmd_doctor(args: &[String]) -> ExitCode {
+    const CMD: &str = "doctor";
+    let board = args.iter().find(|a| !a.starts_with("--")).cloned();
+    let profile_path = arg_value(args, "--profile")
+        .map(str::to_string)
+        .or_else(|| board.as_ref().map(|b| format!("boards/{b}/profile.yaml")));
+    let Some(path) = profile_path else {
+        return fail(CMD, "doctor needs <board> or --profile <path>");
+    };
+    let prof = match load(&path) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("{path}: {e}")),
+    };
+    let findings = gl_profile::lint_profile(&prof);
+
+    // sim-device kind for the conformance forecast (same file xtask reads).
+    let board_dir = std::path::Path::new(&path)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let sim_yaml = std::fs::read_to_string(format!("{board_dir}/sim-device.yaml")).ok();
+    let sim_kind = doctor::sim_kind(sim_yaml.as_deref());
+
+    // Optional read-only link probe.
+    let probe = arg_value(args, "--link").and_then(|spec| {
+        link_client::LinkClient::connect(
+            spec,
+            gl_link::payload::CAP_CONSOLE,
+            std::time::Duration::from_secs(5),
+        )
+        .ok()
+        .map(|c| doctor::ProbeInfo {
+            mtu: c.link_param.mtu,
+            window: c.link_param.window,
+            caps: c.hello_ack.caps,
+            device_maturity: c.hello_ack.maturity,
+            protocol_ver: c.hello_ack.ver,
+        })
+    });
+    let probe_failed = arg_value(args, "--link").is_some() && probe.is_none();
+
+    let report = doctor::assess(&prof, &findings, probe.clone(), sim_kind.as_deref());
+    if args.iter().any(|a| a == "--json") {
+        let runnable = report
+            .checks
+            .iter()
+            .filter(|c| c.skip_reason.is_none())
+            .count();
+        println!(
+            "{{\"device\":\"{}\",\"lint_errors\":{},\"lint_warnings\":{},\"probe\":{},\"checks_runnable\":{runnable}}}",
+            prof.device.name,
+            report.lint_errors,
+            report.lint_warnings,
+            if probe.is_some() { "ok" } else { "none" },
+        );
+        return if report.lint_errors == 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::banner(
+        &p,
+        &format!("doctor · {} · {}", prof.device.name, path),
+    ));
+    out.push('\n');
+    out.push_str(&ui::kv(
+        &p,
+        "lint",
+        &format!(
+            "{} error(s), {} warning(s)",
+            report.lint_errors, report.lint_warnings
+        ),
+    ));
+    out.push('\n');
+    match &report.probe {
+        Some(pr) => {
+            out.push_str(&ui::kv(
+                &p,
+                "link",
+                &format!(
+                    "ver={} mtu={} window={} caps={:#x} device_maturity={}",
+                    pr.protocol_ver, pr.mtu, pr.window, pr.caps, pr.device_maturity
+                ),
+            ));
+            out.push('\n');
+            for s in doctor::suggestions(Some(pr)) {
+                out.push_str(&format!("  {} {}\n", ui::tag(&p, Sev::Warn), p.dim(&s)));
+            }
+        }
+        None if probe_failed => {
+            out.push_str(&ui::kv(&p, "link", "probe FAILED — device unreachable"));
+            out.push('\n');
+        }
+        None => {
+            out.push_str(&ui::kv(&p, "link", "no --link given (skipped)"));
+            out.push('\n');
+        }
+    }
+    out.push_str(&ui::kv(&p, "sim", sim_kind.as_deref().unwrap_or("?")));
+    out.push('\n');
+    out.push_str(&format!("  {} {}\n", p.dim("check"), p.dim("forecast")));
+    for c in &report.checks {
+        match &c.skip_reason {
+            None => out.push_str(&format!(
+                "  {} {:<5} {}\n",
+                ui::tag(&p, Sev::Ok),
+                c.id,
+                c.title
+            )),
+            Some(why) => out.push_str(&format!(
+                "  {} {:<5} {} — {}\n",
+                ui::tag(&p, Sev::Warn),
+                c.id,
+                c.title,
+                p.dim(why)
+            )),
+        }
+    }
+    out.push('\n');
+    out.push_str(&p.accent("next: "));
+    out.push_str(&report.next_step);
+    out.push('\n');
+    println!("{out}");
+    if report.lint_errors == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `gl webconsole --link SPEC [--kernel K --dtb D --initrd I --cmdline C]
+///   [--bind 127.0.0.1] [--port 8080]` — browser console (docs/11 §2):
+/// boots the guest like `gl run` when images are given, then serves the
+/// page/SSE/input endpoints until Ctrl-C. Without --kernel it bridges
+/// the framed GL-Link console (ConsoleData/LOG_EVENT) instead.
+fn cmd_webconsole(args: &[String]) -> ExitCode {
+    const CMD: &str = "webconsole";
+    let toml = gltoml::defaults(arg_value(args, "--config"));
+    let link = arg_value(args, "--link")
+        .map(str::to_string)
+        .or_else(|| toml.get("link").cloned());
+    let Some(link) = link else {
+        return fail(CMD, "webconsole needs --link <spec> (or gl.toml)");
+    };
+    let bind = arg_value(args, "--bind").unwrap_or("127.0.0.1").to_string();
+    let port: u16 = arg_value(args, "--port")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8080);
+    let kernel_path = arg_value(args, "--kernel")
+        .map(str::to_string)
+        .or_else(|| toml.get("kernel").cloned());
+    let cmdline = arg_value(args, "--cmdline")
+        .map(str::to_string)
+        .or_else(|| toml.get("cmdline").cloned())
+        .unwrap_or_default();
+
+    let caps =
+        gl_link::payload::CAP_CONSOLE | gl_link::payload::CAP_SESSION | gl_link::payload::CAP_FILE;
+    let mut client =
+        match link_client::LinkClient::connect(&link, caps, std::time::Duration::from_secs(10)) {
+            Ok(c) => c,
+            Err(e) => return fail(CMD, &format!("{link}: {e}")),
+        };
+
+    let shared = std::sync::Arc::new(webconsole::Shared::new());
+
+    // Boot path (same contract as `gl run`): session + images + close →
+    // the UART turns into the guest's raw console at S8.
+    if let Some(kpath) = &kernel_path {
+        let kernel = match read_file(kpath, CMD) {
+            Ok(b) => b,
+            Err(c) => return c,
+        };
+        let opt = |flag: &str, key: &str| -> Option<Vec<u8>> {
+            arg_value(args, flag)
+                .map(str::to_string)
+                .or_else(|| toml.get(key).cloned())
+                .and_then(|p| std::fs::read(&p).ok())
+        };
+        let sid = gl_core::SessionId::from_entropy(link_client::session_id_entropy()).to_bytes();
+        let st = match client.open_session(
+            &gl_link::payload::SessionOpen {
+                session_id: sid,
+                exposure: gl_link::payload::EXP_M0,
+                on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
+                guard_levels: vec![gl_link::payload::GUARD_G0, gl_link::payload::GUARD_G1],
+                verify_scope: vec![b"boot".to_vec()],
+                cmdline: cmdline.clone().into_bytes(),
+            },
+            std::time::Duration::from_secs(30),
+        ) {
+            Ok(s) => s,
+            Err(e) => return fail(CMD, &format!("SESSION_OPEN: {e}")),
+        };
+        let _ = st;
+        let t = std::time::Duration::from_secs(60);
+        let mut up = |id: u32, role: u8, data: &[u8]| client.upload_file(id, role, data, t);
+        if let Err(e) = up(1, gl_link::payload::ROLE_KERNEL, &kernel)
+            .and_then(|_| match opt("--dtb", "dtb") {
+                Some(d) => up(2, gl_link::payload::ROLE_DTB, &d),
+                None => Ok(()),
+            })
+            .and_then(|_| match opt("--initrd", "initrd") {
+                Some(i) => up(3, gl_link::payload::ROLE_INITRD, &i),
+                None => Ok(()),
+            })
+        {
+            return fail(CMD, &format!("upload: {e}"));
+        }
+        if let Err(e) = client.close_session(gl_link::payload::CLOSE_NORMAL, "webconsole") {
+            return fail(CMD, &format!("SESSION_CLOSE: {e}"));
+        }
+    }
+
+    // Raw link both ways: rx thread broadcasts guest bytes to SSE
+    // subscribers; /input writes go through the shared sink.
+    let wire = std::sync::Arc::new(std::sync::Mutex::new(client.into_link()));
+    {
+        let wire = std::sync::Arc::clone(&wire);
+        let shared = std::sync::Arc::clone(&shared);
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            loop {
+                if shared.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let got = wire.lock().map(|mut l| l.recv(&mut buf));
+                match got {
+                    Ok(Ok(n)) if n > 0 => shared.broadcast(&buf[..n]),
+                    Ok(Ok(_)) => break,
+                    Ok(Err(gl_link::LinkError::WouldBlock)) => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    _ => break,
+                }
+            }
+        });
+    }
+    let sink: webconsole::InputSink =
+        std::sync::Arc::new(std::sync::Mutex::new(Box::new(move |bytes: &[u8]| {
+            let mut off = 0;
+            while off < bytes.len() {
+                match wire.lock().map(|mut l| l.send(&bytes[off..])) {
+                    Ok(Ok(0)) | Err(_) => break,
+                    Ok(Ok(w)) => off += w,
+                    Ok(Err(gl_link::LinkError::WouldBlock)) => {
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                    Ok(Err(_)) => break,
+                }
+            }
+        })));
+
+    let p = Palette::stdout();
+    println!(
+        "{} webconsole · {} · http://{}:{}",
+        p.ok_bold(&format!("{SYM_OK} serving")),
+        link,
+        bind,
+        port
+    );
+    println!("{} Ctrl-C to stop", p.dim("press"));
+    let shared_srv = std::sync::Arc::clone(&shared);
+    let res = webconsole::serve(&bind, port, shared_srv, sink);
+    shared
+        .stop
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(CMD, &e),
+    }
+}
 ///   [--locked] [--part-size BYTES] [--stock-sha256 HEX] [--backup PATH]
 ///   [--battery N] [--yes] [--json]` — the seven mandatory pre-install
 ///   safety checks of docs/18 §8, evaluated host-side against the Profile
 ///   plus device facts supplied as flags (real device probing lands with
 ///   the install transport). Exit 0 = all checks pass, 1 = any refusal.
+/// `gl advise <kernel> [--dtb D] [--cmdline C] [--profile P]` — Kernel
+/// Config Advisor (docs/09 §7, F-026): warns on missing earlycon,
+/// initramfs and a ramoops/pstore capture path; reports IKCONFIG presence.
+fn cmd_advise(args: &[String]) -> ExitCode {
+    const CMD: &str = "advise";
+    let path = match args.first() {
+        Some(p) if !p.starts_with("--") => p.clone(),
+        _ => return fail(CMD, "advise needs <kernel Image>"),
+    };
+    let kernel = match read_file(&path, CMD) {
+        Ok(b) => b,
+        Err(c) => return c,
+    };
+    let opt = |flag: &str| -> Option<Vec<u8>> {
+        arg_value(args, flag).and_then(|p| std::fs::read(p).ok())
+    };
+    let dtb = opt("--dtb");
+    let cmdline = arg_value(args, "--cmdline").map(str::to_string);
+    let console_hint = arg_value(args, "--profile")
+        .and_then(|p| load(p).ok().map(|prof| prof.console.primary.kind));
+    let findings = advise::advise(
+        &kernel,
+        dtb.as_deref(),
+        cmdline.as_deref(),
+        console_hint.as_deref(),
+    );
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::banner(&p, &format!("advise · {path}")));
+    out.push('\n');
+    let mut warns = 0;
+    for f in &findings {
+        let sev = match f.level {
+            "WARN" => Sev::Warn,
+            "OK" => Sev::Ok,
+            _ => Sev::Info,
+        };
+        if f.level == "WARN" {
+            warns += 1;
+        }
+        out.push_str(&format!(
+            "  {} {} — {}\n",
+            ui::tag(&p, sev),
+            p.dim(f.check),
+            f.detail
+        ));
+    }
+    out.push('\n');
+    let summary = if warns == 0 {
+        p.ok_bold(&format!("{SYM_OK} no contract gaps found"))
+    } else {
+        p.warn(&format!("{SYM_WARN} {warns} warning(s) — see docs/09 §7"))
+    };
+    out.push_str(&summary);
+    out.push('\n');
+    println!("{out}");
+    if warns == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `gl passport <board> [--out PASSPORT.md]` — Board Passport generator
+/// (P3-13/P2-14): Profile + lint + conformance forecast → markdown.
+fn cmd_passport(args: &[String]) -> ExitCode {
+    const CMD: &str = "passport";
+    let board = match args.first() {
+        Some(b) if !b.starts_with("--") => b.clone(),
+        _ => return fail(CMD, "passport needs <board>"),
+    };
+    let path = format!("boards/{board}/profile.yaml");
+    let prof = match load(&path) {
+        Ok(p) => p,
+        Err(e) => return fail(CMD, &format!("{path}: {e}")),
+    };
+    let findings = gl_profile::lint_profile(&prof);
+    let board_dir = format!("boards/{board}");
+    let sim_yaml = std::fs::read_to_string(format!("{board_dir}/sim-device.yaml")).ok();
+    let sim_kind = doctor::sim_kind(sim_yaml.as_deref());
+    let md = doctor::passport_markdown(&board, &prof, &findings, sim_kind.as_deref());
+    let out = arg_value(args, "--out")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{board_dir}/PASSPORT.md"));
+    match std::fs::write(&out, &md) {
+        Ok(()) => {
+            let p = Palette::stdout();
+            println!("{} {}", p.ok_bold(&format!("{SYM_OK} passport")), out);
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(CMD, &format!("write {out}: {e}")),
+    }
+}
+
 fn cmd_install_plan(args: &[String]) -> ExitCode {
     const CMD: &str = "install-plan";
     let path = match args.first() {

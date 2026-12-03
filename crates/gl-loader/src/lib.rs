@@ -18,6 +18,11 @@ use gl_fdt::DeviceTree;
 
 /// Linux arm64 Image magic at header offset 0x38 ("ARM\x64").
 pub const IMAGE_MAGIC: [u8; 4] = *b"ARM\x64";
+/// RISC-V Linux Image `magic2` at header offset 0x38 ("RSC\x05") — placed at
+/// the same offset as the arm64 magic by design (header v0.2, see
+/// `arch/riscv/include/asm/image.h` `RISCV_IMAGE_MAGIC2`). The deprecated
+/// `magic` field "RISCV\0\0\0" sits at 0x30.
+pub const RV64_IMAGE_MAGIC2: [u8; 4] = *b"RSC\x05";
 /// 2 MiB placement alignment (docs/04 §4.1).
 pub const ALIGN_2M: u64 = 2 * 1024 * 1024;
 /// DTB size budget (docs/04 §4.2: ≤ 2 MiB, must not cross a 2 MiB boundary).
@@ -56,7 +61,9 @@ impl From<gl_fdt::FdtError> for LoaderError {
 
 type R<T> = Result<T, LoaderError>;
 
-/// Parsed Linux arm64 Image header fields (docs/04 §4.1).
+/// Parsed Linux Image header fields (docs/04 §4.1). The arm64 and RISC-V
+/// Image headers share the same 64-byte layout; only the magic at 0x38
+/// differs (`ARM\x64` vs `RSC\x05`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImageHeader {
     /// Where the kernel text starts relative to the Image base.
@@ -72,7 +79,7 @@ pub fn parse_image(img: &[u8]) -> R<ImageHeader> {
         return Err(LoaderError::TooShort);
     }
     let magic = <[u8; 4]>::try_from(&img[0x38..0x3C]).map_err(|_| LoaderError::BadMagic)?;
-    if magic != IMAGE_MAGIC {
+    if magic != IMAGE_MAGIC && magic != RV64_IMAGE_MAGIC2 {
         return Err(LoaderError::BadMagic);
     }
     let rd = |off: usize| -> u64 {
@@ -248,6 +255,17 @@ mod tests {
         img[0x38] = b'X';
         assert_eq!(parse_image(&img), Err(LoaderError::BadMagic));
         assert_eq!(parse_image(&img[..0x20]), Err(LoaderError::TooShort));
+    }
+
+    #[test]
+    fn riscv64_image_header_accepted() {
+        // spec: 04-boot §4.1 — RISC-V Image v0.2 shares the arm64 layout;
+        // magic2 "RSC\x05" sits at 0x38 where arm64 keeps "ARM\x64".
+        let mut img = mk_image(0, 0x8000);
+        img[0x38..0x3C].copy_from_slice(&RV64_IMAGE_MAGIC2);
+        let h = ok(parse_image(&img), "parse rv64");
+        assert_eq!(h.text_offset, 0);
+        assert_eq!(h.image_size, 0x8000);
     }
 
     #[test]

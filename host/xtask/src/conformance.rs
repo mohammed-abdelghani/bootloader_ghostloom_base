@@ -13,7 +13,7 @@ use gl_link::msgs::MsgType;
 use gl_profile::value::Value;
 
 use crate::sim::{self, PayloadFmt, SimSpec};
-use crate::{AARCH64_TARGET, BANNER, arg_value, board_arg, cmd_build, device_target, objcopy};
+use crate::{BANNER, arg_value, board_arg, cmd_build, device_target, objcopy};
 
 /// One conformance row.
 struct Check {
@@ -153,12 +153,6 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
         "C-05" | "C-06" => {
             if spec.map(|s| s.kind.as_str()) == Some("software") {
                 Some("software device has no firmware guest handoff".into())
-            } else if profile.device.arch.as_str() != "aarch64" {
-                Some(
-                    "harness gap — riscv64 guest handoff not implemented \
-                     (S8 jump_to_guest is aarch64-only; conf-probe is aarch64)"
-                        .into(),
-                )
             } else {
                 None
             }
@@ -684,8 +678,21 @@ fn dump_section(elf: &str, section: &str, out: &str) -> Result<(), String> {
 /// Build the conf-probe guest, stage initrd + machine DTB, boot the device
 /// under `gl run`, and return the captured guest console transcript.
 fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> {
-    // conf-probe: aarch64-only guest (the only arch with handoff today).
-    let link_arg = "-C link-arg=-Tboards/qemu-virt-aarch64/dump.ld".to_string();
+    // conf-probe per device arch: aarch64 (PL011, ARM64 Image header,
+    // dump.ld) or riscv64 (ns16550, RISC-V Image header, conf-probe.ld —
+    // its ORIGIN mirrors the board's profile image_addrs.kernel).
+    let target = device_target(board)?;
+    let (link_arg, bin_name) = if target.starts_with("riscv64") {
+        (
+            "-C link-arg=-Tboards/qemu-riscv64-virt/conf-probe.ld".to_string(),
+            "conf-probe-rv.bin",
+        )
+    } else {
+        (
+            "-C link-arg=-Tboards/qemu-virt-aarch64/dump.ld".to_string(),
+            "conf-probe.bin",
+        )
+    };
     let status = Command::new("cargo")
         .args([
             "build",
@@ -694,7 +701,7 @@ fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> 
             "--bin",
             "conf-probe",
             "--target",
-            AARCH64_TARGET,
+            target,
             "--release",
             "--features",
             "firmware",
@@ -705,8 +712,8 @@ fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> 
     if !status.success() {
         return Err("conf-probe build failed".into());
     }
-    let elf = format!("target/{AARCH64_TARGET}/release/conf-probe");
-    let kernel = "target/stub/conf-probe.bin".to_string();
+    let elf = format!("target/{target}/release/conf-probe");
+    let kernel = format!("target/stub/{bin_name}");
     std::fs::create_dir_all("target/stub").ok();
     objcopy(&elf, &kernel)?;
 

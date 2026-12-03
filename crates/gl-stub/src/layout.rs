@@ -79,7 +79,7 @@ impl Default for AssembleOptions {
 /// Assemble `glb-stub.bin` (docs/18 §2): `[header][target/size][stub][config][kernel]`.
 /// Deterministic: same inputs produce byte-identical output (INV-13, docs/18 §12).
 /// Host-side only: the firmware never links an allocator (PT-1).
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 pub fn build_stub_image(
     stub_raw: &[u8],
     kernel_blob: &[u8],
@@ -136,7 +136,7 @@ pub fn build_stub_image(
     Ok(out)
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 fn write_u64(out: &mut [u8], off: u64, v: u64) {
     let off = off as usize;
     out[off..off + 8].copy_from_slice(&v.to_le_bytes());

@@ -3,9 +3,8 @@
  * Device B). Park secondary harts, remember the DTB pointer, zero BSS, set
  * the stack, call the Rust entry with a0 = DTB.
  *
- * QEMU riscv64 -kernel handover (UNVERIFIED until first boot — measured
- * facts land in profile.yaml/STATUS.md):
- *   - ELF entry runs in M-mode at the ELF e_entry.
+ * QEMU riscv64 -kernel handover (MEASURED on QEMU 10.0.13, 2026-12-03):
+ *   - OpenSBI is the -bios default; it enters the payload at S-mode.
  *   - a0 = hartid (mhartid), a1 = FDT pointer.
  *
  * Linker symbols (board linker script, docs/13 §6):

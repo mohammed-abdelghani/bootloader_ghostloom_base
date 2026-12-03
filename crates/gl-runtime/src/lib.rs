@@ -26,7 +26,7 @@ pub mod bump;
 pub mod ghost;
 #[cfg(all(target_arch = "aarch64", feature = "guard"))]
 pub mod grm;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
 pub mod guest_handoff;
 pub mod handoff;
 pub mod link;

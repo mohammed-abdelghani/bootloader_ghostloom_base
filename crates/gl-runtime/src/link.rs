@@ -230,7 +230,7 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
         // guest-UART mode on this LOG_EVENT, so nothing the guest prints
         // can be eaten by the frame decoder. Flushed with a NullConsole:
         // the link is already closed, no ConsoleData can arrive.
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
         {
             let mut uart = uart;
             let mut session = session;
@@ -246,7 +246,7 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
             };
             crate::guest_handoff::guest_handoff(console, &open, &finished, &mut pre_jump);
         }
-        #[cfg(not(target_arch = "aarch64"))]
+        #[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
         {
             let _ = (&uart, &session, &open, &finished);
             let mut s = String::new();

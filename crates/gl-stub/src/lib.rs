@@ -17,7 +17,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 // Host-side assembler + tests link std; the firmware build (aarch64) never does.
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 extern crate std;
 
 pub mod config;
@@ -29,7 +29,7 @@ pub mod window;
 
 // Host-side asset builder (glyph table, shaping, PNG preview) — the firmware
 // never links this: the stub receives the message as a baked 1bpp bitmap.
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 pub mod message;
 
 use config::StubConfig;

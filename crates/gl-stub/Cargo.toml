@@ -72,7 +72,7 @@ required-features = ["firmware"]
 
 # Conformance guest (C-05/C-06): boots via the normal GL-Link handoff and
 # verifies earlycon + initramfs + the G1 DTB contract on the prepared
-# guest DTB. aarch64-only, same firmware gate as the other guests.
+# guest DTB. aarch64/riscv64 guests (per-device arch), same firmware gate.
 [[bin]]
 name = "conf-probe"
 path = "src/bin/conf-probe.rs"

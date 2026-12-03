@@ -28,10 +28,22 @@ pub fn safe_halt() -> ! {
 }
 
 /// Host-check fallback (never runs): spin forever like the device path.
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 pub fn safe_halt() -> ! {
     loop {
         core::hint::spin_loop();
+    }
+}
+
+/// Fail-safe termination on RISC-V: mask M-mode interrupts and park on WFI.
+#[cfg(target_arch = "riscv64")]
+pub fn safe_halt() -> ! {
+    loop {
+        // SAFETY: csrci mstatus,MIE + wfi is the documented safe-halt
+        // sequence; no state is modified and execution never returns.
+        unsafe {
+            core::arch::asm!("csrci mstatus, 8", "wfi");
+        }
     }
 }
 
@@ -124,7 +136,40 @@ pub fn jump_to_guest(entry: u64, dtb: u64, target: El) -> Result<(), &'static st
 }
 
 /// Host-check fallback (never runs): refuse every transition.
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 pub fn jump_to_guest(_entry: u64, _dtb: u64, _target: El) -> Result<(), &'static str> {
-    Err("no aarch64 target")
+    Err("no aarch64/riscv64 target")
+}
+
+/// RISC-V guest jump (docs/04 §4, riscv64 bring-up level): MEASURED on
+/// QEMU 10.0.13 — `-kernel` boots through OpenSBI, which enters the
+/// payload at S-mode (a0 = hartid, a1 = FDT). The handoff is therefore a
+/// same-privilege S-mode jump with the standard RISC-V boot register
+/// contract: a0 = hartid (0 = BSP; multi-hart needs the real mhartid —
+/// profile `entry.smp` is 1), a1 = DTB pointer, SIE masked. An M-mode
+/// payload (no OpenSBI, e.g. `-bios none`) needs a different drop —
+/// profile.yaml `entry.el` stays the placeholder until then.
+#[cfg(target_arch = "riscv64")]
+fn jump_s_mode(entry: u64, dtb: u64) -> ! {
+    // SAFETY: single core, pre-handoff (AP-7); S-mode same-privilege jump,
+    // no context is preserved because the payload never returns. `dtb`
+    // lands directly in a1 and `entry` in t0 (neither is written by the
+    // asm body), so no clobber declaration is needed under `noreturn`.
+    unsafe {
+        core::arch::asm!(
+            "csrci sstatus, 2", // SIE = 0
+            "li a0, 0",         // hartid = BSP
+            "jr t0",            // t0 = entry, a1 = dtb (explicit regs)
+            in("t0") entry,
+            in("a1") dtb,
+            options(noreturn),
+        )
+    }
+}
+
+/// RISC-V `jump_to_guest`: `target` is accepted for signature parity — the
+/// S-mode bring-up path enters every guest at S-mode regardless.
+#[cfg(target_arch = "riscv64")]
+pub fn jump_to_guest(entry: u64, dtb: u64, _target: El) -> Result<(), &'static str> {
+    jump_s_mode(entry, dtb)
 }

@@ -76,6 +76,8 @@ pub fn guest_handoff(
     // ghost mailbox at EL2 (the engine state is shadow-resident), then the
     // window is announced reserved-memory/no-map via `ghost_region`.
     // Fail-open (INV-11): no armed Ghost Layer → warn and boot normally.
+    // aarch64-only: the ghost mailbox lives in the GRM/stage-2 path.
+    #[cfg(target_arch = "aarch64")]
     let ghost_region = if open.exposure == payload::EXP_M1 {
         match crate::ghost::materialize(
             crate::ctx().facts.ghost.mat_base,
@@ -104,6 +106,8 @@ pub fn guest_handoff(
     } else {
         None
     };
+    #[cfg(not(target_arch = "aarch64"))]
+    let ghost_region: Option<(u64, u64)> = None;
 
     let Some(plan) = boot::prep(
         console,

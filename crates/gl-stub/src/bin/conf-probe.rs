@@ -1,26 +1,33 @@
 //! conf-probe — conformance guest (C-05 earlycon+initramfs, C-06 G1 DTB).
 //!
-//! Boots via the normal GL-Link handoff (no EL2). Reads its DTB (x0),
-//! prints markers on the PL011 named by `uart,0xBASE` in /chosen/bootargs,
-//! verifies the initrd magic the host staged, and checks every
-//! `g1=<path>[,<path>…]` cmdline entry is disabled-or-absent in the
+//! Boots via the normal GL-Link handoff (no EL2). Reads its DTB (x0 on
+//! aarch64, a1 on riscv64 — the trampoline normalizes it to `dtb_ptr`),
+//! prints markers on the UART named by `uart,0xBASE` in
+//! /chosen/bootargs (PL011 on aarch64, ns16550 on riscv64 — picked by
+//! target arch), verifies the initrd magic the host staged, and checks
+//! every `g1=<path>[,<path>…]` cmdline entry is disabled-or-absent in the
 //! prepared guest DTB — the device's own G1 contract, end to end.
 //!
-//! `conf_probe.S` is only the entry trampoline; all logic is here.
+//! `conf_probe.S` / `conf_probe_rv.S` are only the entry trampolines; all
+//! logic is here.
 
 #![no_std]
 #![no_main]
 
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(include_str!("conf_probe.S"));
+#[cfg(target_arch = "riscv64")]
+core::arch::global_asm!(include_str!("conf_probe_rv.S"));
 
-// ---- PL011 polled UART ----
+// ---- polled UART: PL011 (aarch64) / ns16550 (riscv64) ----
 
 struct Uart {
     base: usize,
 }
 
 impl Uart {
+    /// PL011: FR.TXFF @+0x18 bit5, DR @+0x00 (32-bit MMIO).
+    #[cfg(target_arch = "aarch64")]
     fn putc(&self, c: u8) {
         // SAFETY: PL011 registers at the cmdline-declared base; polled TX.
         unsafe {
@@ -34,6 +41,24 @@ impl Uart {
             core::ptr::write_volatile(dr, c as u32);
         }
     }
+
+    /// NS16550A: LSR @+0x05 bit5 (THRE), THR @+0x00 — byte-wide MMIO
+    /// (a u32 access would fault on some RISC-V buses).
+    #[cfg(target_arch = "riscv64")]
+    fn putc(&self, c: u8) {
+        // SAFETY: ns16550 registers at the cmdline-declared base; polled TX.
+        unsafe {
+            let lsr = (self.base + 0x05) as *const u8;
+            let thr = self.base as *mut u8;
+            let mut spins = 0u32;
+            while core::ptr::read_volatile(lsr) & 0x20 == 0 && spins < 10_000_000 {
+                spins += 1;
+                core::arch::asm!("nop", options(nomem, nostack));
+            }
+            core::ptr::write_volatile(thr, c);
+        }
+    }
+
     fn puts(&self, s: &str) {
         for &b in s.as_bytes() {
             self.putc(b);
@@ -284,12 +309,19 @@ pub extern "C" fn conf_kmain(dtb_ptr: u64) -> ! {
 
 fn park() -> ! {
     loop {
-        // SAFETY: wfe parks the core forever; execution never returns.
-        unsafe { core::arch::asm!("wfe") };
+        // SAFETY: wfe/wfi parks the core forever; execution never returns.
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            core::arch::asm!("wfe");
+        }
+        #[cfg(target_arch = "riscv64")]
+        unsafe {
+            core::arch::asm!("wfi");
+        }
     }
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
 #[panic_handler]
 fn conf_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     park()

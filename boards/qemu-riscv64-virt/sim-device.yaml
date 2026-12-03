@@ -1,7 +1,7 @@
 # Host-side simulator description for qemu-riscv64-virt (ADR-0025, Device B).
-# QEMU riscv64 -kernel provides the FDT in a1 itself — no staged DTB needed
-# (UNVERIFIED until first boot; if the handover differs, boot.S/profile are
-# the fix points).
+# QEMU riscv64 boots via OpenSBI → payload at S-mode (MEASURED QEMU 10.0.13);
+# a0 = hartid, a1 = FDT. The machine DTB is still staged via `loader` for
+# the firmware's own S2 discovery + the GL-Link DTB handoff.
 kind: qemu
 qemu:
   binary: qemu-system-riscv64
