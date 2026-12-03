@@ -13,8 +13,8 @@ use crate::frame::{Decoder, Frame, FrameError, MTU_DEFAULT};
 use crate::handshake::{DeviceHandshake, DeviceInfo, HandshakeError, device_link};
 use crate::msgs::MsgType;
 use crate::payload::{
-    self, Counter, FileAck, FileBegin, FileChunk, FileEnd, FileNak, Hello, PayloadError,
-    SessionClose, SessionOpen, SessionStateMsg,
+    self, Counter, FileAck, FileBegin, FileChunk, FileChunkZ, FileEnd, FileNak, FileSkip, Hello,
+    PayloadError, SessionClose, SessionOpen, SessionStateMsg,
 };
 use alloc::vec::Vec;
 use gl_hal::{ByteLink, Console, LinkError};
@@ -75,6 +75,9 @@ pub struct DeviceSession<S: ImageSink> {
     /// 5). Drained by the firmware link runner — debug opcodes are
     /// device-side policy, not session protocol.
     pub debug_rx: Vec<Vec<u8>>,
+    /// Completed files this session: id → sha256 (P3-14 hash-skip). A
+    /// repeated FILE_BEGIN with the same pair gets FILE_SKIP.
+    done_files: alloc::collections::BTreeMap<u32, [u8; 32]>,
 }
 
 /// Why `poll` failed (transport/decode only — protocol naks are replies).
@@ -133,6 +136,7 @@ impl<S: ImageSink> DeviceSession<S> {
             session: None,
             close_reason: None,
             debug_rx: Vec::new(),
+            done_files: alloc::collections::BTreeMap::new(),
         }
     }
 
@@ -282,6 +286,7 @@ impl<S: ImageSink> DeviceSession<S> {
                 self.phase = Phase::Handshake;
                 self.session = None;
                 self.files.clear();
+                self.done_files.clear();
                 self.close_reason = None;
             }
             (Phase::AwaitOpen, MsgType::SessionOpen) => {
@@ -292,6 +297,7 @@ impl<S: ImageSink> DeviceSession<S> {
             }
             (Phase::Open, MsgType::FileBegin) => self.on_file_begin(&f.payload)?,
             (Phase::Open, MsgType::FileChunk) => self.on_file_chunk(&f.payload)?,
+            (Phase::Open, MsgType::FileChunkZ) => self.on_file_chunk_z(&f.payload)?,
             (Phase::Open, MsgType::FileEnd) => self.on_file_end(&f.payload)?,
             (Phase::Open, MsgType::Ping) => {
                 let c = Counter::decode(&f.payload)?;
@@ -323,6 +329,11 @@ impl<S: ImageSink> DeviceSession<S> {
 
     fn on_file_begin(&mut self, payload: &[u8]) -> R<()> {
         let b = FileBegin::decode(payload)?;
+        // P3-14 hash-skip: identical id+sha256 already staged this session.
+        if self.done_files.get(&b.id) == Some(&b.sha256) {
+            let skip = FileSkip { id: b.id };
+            return self.queue(MsgType::FileSkip, skip.encode());
+        }
         match self.sink.begin(b.id, b.role, b.size) {
             Ok(()) => {
                 self.files.push(RxFile {
@@ -393,6 +404,7 @@ impl<S: ImageSink> DeviceSession<S> {
         }
         match self.sink.end(e.id) {
             Ok(()) => {
+                self.done_files.insert(e.id, sha256);
                 let ack = FileAck {
                     id: e.id,
                     next_offset: size,
@@ -400,6 +412,40 @@ impl<S: ImageSink> DeviceSession<S> {
                 self.queue(MsgType::FileAck, ack.encode())
             }
             Err((reason, text)) => self.nak(e.id, reason, text),
+        }
+    }
+
+    /// P3-14: `FILE_CHUNK_Z` — LZ4-block payload covering `raw_len` bytes at
+    /// `offset`. Decompressed then fed through the same offset-checked write
+    /// path as `FILE_CHUNK`.
+    fn on_file_chunk_z(&mut self, payload: &[u8]) -> R<()> {
+        let c = FileChunkZ::decode(payload)?;
+        let raw = match crate::lz4::decompress_block(&c.data, c.raw_len as usize) {
+            Ok(v) if v.len() == c.raw_len as usize => v,
+            _ => return self.nak(c.id, NAK_BAD_OFFSET, "bad compressed chunk"),
+        };
+        // Same offset/order validation as on_file_chunk.
+        let bad = match self.files.iter().find(|f| f.id == c.id) {
+            Some(f) if c.offset == f.next && f.next + raw.len() as u64 <= f.size => None,
+            Some(_) => Some("offset out of order"),
+            None => Some("unknown file id"),
+        };
+        if let Some(text) = bad {
+            return self.nak(c.id, NAK_BAD_OFFSET, text);
+        }
+        match self.sink.write(c.id, c.offset, &raw) {
+            Ok(next) => {
+                if let Some(f) = self.file_mut(c.id) {
+                    f.hasher.update(&raw);
+                    f.next = next;
+                }
+                let ack = FileAck {
+                    id: c.id,
+                    next_offset: next,
+                };
+                self.queue(MsgType::FileAck, ack.encode())
+            }
+            Err((reason, text)) => self.nak(c.id, reason, text),
         }
     }
 }
@@ -689,6 +735,144 @@ mod tests {
         hl.rx.append(&mut dl.tx);
         let frames = take_frames(&mut hl, &mut host_dec);
         assert!(frames.iter().any(|f| f.type_ == MsgType::SessionClose.id()));
+    }
+
+    /// P3-14: FILE_CHUNK_Z (LZ4 block) lands byte-exact, and a repeated
+    /// FILE_BEGIN with the same id+sha256 gets FILE_SKIP with no chunks.
+    #[test]
+    fn compressed_chunk_and_hash_skip() {
+        let mut dev = DeviceSession::new(info(), VecSink::default());
+        let hello = payload::Hello {
+            max_ver: crate::PROTOCOL_VERSION,
+            caps: CAP_CONSOLE | CAP_FILE | CAP_SESSION,
+            nonce: [9; 16],
+        };
+        let mut host = HostHandshake::new(
+            hello,
+            payload::LinkParam {
+                baud: payload::LINK_KEEP,
+                mtu: 0,
+                window: 0,
+            },
+            0,
+        )
+        .unwrap();
+        let mut dl = QueueLink::new();
+        let mut hl = QueueLink::new();
+        let mut con = NullConsole;
+        let mut host_seq = 100u16;
+        let mut host_dec = Decoder::new(MTU_DEFAULT * 2);
+
+        for _ in 0..32 {
+            pump_pair(&mut dev, &mut host, &mut dl, &mut hl, &mut con);
+            if host.result().is_some() && !matches!(dev.phase, Phase::Handshake) {
+                break;
+            }
+        }
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::SessionOpen,
+            SessionOpen {
+                session_id: [0x44; 16],
+                exposure: payload::EXP_M1,
+                on_full: payload::ONFULL_ENOSPC,
+                guard_levels: vec![payload::GUARD_G1],
+                verify_scope: vec![b"boot".to_vec()],
+                cmdline: b"".to_vec(),
+            }
+            .encode(),
+        );
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        hl.rx.append(&mut dl.tx);
+        let _ = take_frames(&mut hl, &mut host_dec);
+        assert_eq!(dev.phase, Phase::Open);
+
+        // Compressible payload → FILE_CHUNK_Z path.
+        let mut data = Vec::new();
+        for i in 0..5000u32 {
+            data.push((i % 7) as u8);
+        }
+        let sha = crate::sha256::sha256(&data);
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::FileBegin,
+            FileBegin {
+                id: 7,
+                role: payload::ROLE_KERNEL,
+                size: data.len() as u64,
+                sha256: sha,
+            }
+            .encode(),
+        );
+        // Two compressed chunks covering the file.
+        let mid = data.len() / 2;
+        for (off, slice) in [(0usize, &data[..mid]), (mid, &data[mid..])] {
+            let z = crate::lz4::compress_block(slice);
+            assert!(z.len() < slice.len(), "test data must compress");
+            host_send(
+                &mut hl,
+                &mut host_seq,
+                MsgType::FileChunkZ,
+                FileChunkZ {
+                    id: 7,
+                    offset: off as u64,
+                    raw_len: slice.len() as u32,
+                    data: z,
+                }
+                .encode(),
+            );
+        }
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::FileEnd,
+            FileEnd { id: 7 }.encode(),
+        );
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        hl.rx.append(&mut dl.tx);
+        let frames = take_frames(&mut hl, &mut host_dec);
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|f| f.type_ == MsgType::FileAck.id())
+                .count(),
+            4,
+            "BEGIN + 2×CHUNK_Z + END acks"
+        );
+        assert_eq!(dev.sink.files.get(&7).map(|(_, b)| b.clone()), Some(data));
+
+        // Hash-skip: same id + same sha256 → FILE_SKIP, no transfer.
+        host_send(
+            &mut hl,
+            &mut host_seq,
+            MsgType::FileBegin,
+            FileBegin {
+                id: 7,
+                role: payload::ROLE_KERNEL,
+                size: 5000,
+                sha256: sha,
+            }
+            .encode(),
+        );
+        dl.rx.append(&mut hl.tx);
+        dev.poll(&mut dl, &mut con).unwrap();
+        dev.poll(&mut dl, &mut con).unwrap();
+        hl.rx.append(&mut dl.tx);
+        let frames = take_frames(&mut hl, &mut host_dec);
+        assert!(
+            frames.iter().any(|f| f.type_ == MsgType::FileSkip.id()),
+            "repeat upload must produce FILE_SKIP"
+        );
+        assert!(
+            !frames.iter().any(|f| f.type_ == MsgType::FileAck.id()),
+            "skipped file must not be re-acked as transferred"
+        );
     }
 
     /// A fresh HELLO before SESSION_OPEN restarts the handshake so a dropped

@@ -1,0 +1,5 @@
+[book]
+title = "GhostLoom Docs"
+language = "en"
+multilingual = false
+src = "src"

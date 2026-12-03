@@ -1,6 +1,7 @@
 //! Layer chain implementation (docs/05 §5–§8, §10).
 
 use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -19,8 +20,10 @@ pub const MAP_COMPRESSED: u16 = 1 << 3;
 // spec: 05-ghost §5 (write/discard/zero semantics)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageState {
-    /// Full block contents held in the shadow store (DIRTY).
-    Data(Vec<u8>),
+    /// Full block contents held in the shadow store (DIRTY). The bytes are
+    /// shared through the layer's content-addressed dedup pool (docs/05
+    /// §13 Page Elision): identical pages across LBAs cost one allocation.
+    Data(Rc<[u8]>),
     /// Reads as zeros; no page is stored (docs/05 §4 ZERO flag).
     Zero,
     /// Reads as zeros; deallocated in the guest view (docs/05 §5 Discard).
@@ -35,8 +38,6 @@ struct Layer {
     #[allow(dead_code)]
     name: Option<String>,
     entries: BTreeMap<u64, PageState>,
-    bytes_used: usize,
-    data_pages: usize,
 }
 
 /// Handle to a checkpoint boundary (the frozen layer id).
@@ -113,7 +114,12 @@ pub struct GhostLayer<B: BlockRead> {
     branches: BTreeMap<u64, Branch>,
     next_branch_id: u64,
     generation: u64,
-    total_data_bytes: usize,
+    /// Content-addressed dedup pool (docs/05 §13 Page Elision): content hash
+    /// → shared page bytes. Entries hold `Rc` clones, so identical pages
+    /// across LBAs (or layers) occupy one allocation. The pool retains its
+    /// pages for the session — the RAM budget bounds the high-water mark.
+    pool: BTreeMap<u64, Rc<[u8]>>,
+    pool_bytes: usize,
     stats_reads: u64,
     stats_writes: u64,
     stats_read_hits_shadow: u64,
@@ -147,7 +153,8 @@ impl<B: BlockRead> GhostLayer<B> {
             branches: BTreeMap::new(),
             next_branch_id: 1,
             generation: 0,
-            total_data_bytes: 0,
+            pool: BTreeMap::new(),
+            pool_bytes: 0,
             stats_reads: 0,
             stats_writes: 0,
             stats_read_hits_shadow: 0,
@@ -214,11 +221,12 @@ impl<B: BlockRead> GhostLayer<B> {
                 tmp[..take].copy_from_slice(&data[off..off + take]);
                 tmp
             };
-            // Page elision for full-zero blocks (docs/05 §4 ZERO flag).
+            // Page elision for full-zero blocks (docs/05 §4 ZERO flag) and
+            // content-hash dedup for identical pages (docs/05 §13).
             let state = if page.iter().all(|&b| b == 0) {
                 PageState::Zero
             } else {
-                PageState::Data(page)
+                PageState::Data(self.intern(&page)?)
             };
             self.insert_top(cur, state)?;
             self.generation = self.generation.wrapping_add(1);
@@ -267,9 +275,7 @@ impl<B: BlockRead> GhostLayer<B> {
             return Err(GhostError::UnknownCheckpoint);
         }
         while self.layers.len() > idx + 1 {
-            if let Some(dropped) = self.layers.pop() {
-                self.total_data_bytes = self.total_data_bytes.saturating_sub(dropped.bytes_used);
-            }
+            self.layers.pop();
         }
         self.generation = self.generation.wrapping_add(1);
         Ok(())
@@ -390,7 +396,7 @@ impl<B: BlockRead> GhostLayer<B> {
             writes: self.stats_writes,
             read_hits_shadow: self.stats_read_hits_shadow,
             read_misses: self.stats_read_misses,
-            pages_used: self.total_data_bytes / self.block_size(),
+            pages_used: self.pool.len(),
             map_entries: self.merged_overlay().len(),
             compress_ratio_permille: 1000,
             blocked_write_attempts: self.stats_blocked,
@@ -423,43 +429,43 @@ impl<B: BlockRead> GhostLayer<B> {
         None
     }
 
-    /// Insert/replace one block in the top layer under the RAM budget.
+    /// Insert/replace one block in the top layer. The RAM budget is enforced
+    /// by [`Self::intern`] on unique page bytes — dedup hits cost nothing.
     fn insert_top(&mut self, lba: u64, state: PageState) -> Result<(), GhostError> {
-        let bs = self.block_size();
-        let prev_data = self
-            .layers
-            .last()
-            .and_then(|l| l.entries.get(&lba))
-            .map(|s| matches!(s, PageState::Data(_)))
-            .unwrap_or(false);
-        let new_data = matches!(state, PageState::Data(_));
-        let delta: isize = match (prev_data, new_data) {
-            (false, true) => bs as isize,
-            (true, false) => -(bs as isize),
-            _ => 0,
-        };
-        let projected = self.total_data_bytes as isize + delta;
-        if projected > self.cfg.ram_budget as isize {
-            self.stats_blocked += 1;
-            // Fail-safe: abort the write; the session layer snapshots and
-            // stops (docs/05 §8). Enospc reports ENOSPC to the guest.
-            // Compress/SpillRemote need vetted LZ4 (ADR-0008) / phase 4.
-            return Err(match self.cfg.on_full {
-                OnFull::SnapshotAbort | OnFull::Enospc => GhostError::Full,
-                OnFull::Compress | OnFull::SpillRemote => GhostError::PolicyUnsupported,
-            });
-        }
-        let page_delta: isize = match (prev_data, new_data) {
-            (false, true) => 1,
-            (true, false) => -1,
-            _ => 0,
-        };
         let top = self.layers.last_mut().ok_or(GhostError::BadConfig)?;
         top.entries.insert(lba, state);
-        top.bytes_used = (top.bytes_used as isize + delta) as usize;
-        top.data_pages = (top.data_pages as isize + page_delta) as usize;
-        self.total_data_bytes = projected as usize;
         Ok(())
+    }
+
+    /// The `on_full` error for a budget overflow (docs/05 §8).
+    fn on_full_err(&self) -> GhostError {
+        match self.cfg.on_full {
+            OnFull::SnapshotAbort | OnFull::Enospc => GhostError::Full,
+            OnFull::Compress | OnFull::SpillRemote => GhostError::PolicyUnsupported,
+        }
+    }
+
+    /// Return the shared bytes for `page`, storing them in the dedup pool on
+    /// first sight. Identical content hashes to the same slot (verified by a
+    /// full compare — a hash collision can never alias different bytes).
+    /// `ram_budget` bounds the pool's unique bytes.
+    fn intern(&mut self, page: &[u8]) -> Result<Rc<[u8]>, GhostError> {
+        let mut h = content_hash(page);
+        loop {
+            match self.pool.get(&h) {
+                Some(rc) if &**rc == page => return Ok(rc.clone()),
+                Some(_) => h = h.wrapping_add(0x9e37_79b9_7f4a_7c15),
+                None => break,
+            }
+        }
+        if self.pool_bytes + page.len() > self.cfg.ram_budget {
+            self.stats_blocked += 1;
+            return Err(self.on_full_err());
+        }
+        let rc: Rc<[u8]> = Rc::from(page);
+        self.pool_bytes += page.len();
+        self.pool.insert(h, rc.clone());
+        Ok(rc)
     }
 
     /// Merged overlay of the whole chain (upper layers win).
@@ -472,6 +478,18 @@ impl<B: BlockRead> GhostLayer<B> {
         }
         merged
     }
+}
+
+/// FNV-1a 64-bit content hash for the dedup pool key. Not a security hash —
+/// collisions are harmless because `intern` verifies full contents before
+/// sharing (docs/05 §13 dedup by content hash).
+fn content_hash(page: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in page {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 fn validate_cfg(cfg: &GhostConfig) -> Result<(), GhostError> {

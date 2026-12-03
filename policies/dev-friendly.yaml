@@ -1,0 +1,6 @@
+# Policy Pack: dev-friendly — للتطوير والتجربة على المحاكي (P5-08)
+name: dev-friendly
+version: 1
+description: "حد أدنى للتطوير: G0 مقبول، لا قيود على التعرّض أو الأوضاع"
+requires:
+  guard_levels_min: [G0]

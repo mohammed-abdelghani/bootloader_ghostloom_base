@@ -1,0 +1,459 @@
+# TASKS.yaml — تصنيف مهام المراحل 1–5 (91 مهمة)
+#
+# مصدر الحقيقة للحالة: docs/STATUS.md (ملف متتبَّع في git).
+# يتحقق scripts/accept.sh من تطابق هذا الملف مع STATUS.md — أي
+# تغيير حالة يجب أن ينعكس في الملفين معًا.
+#
+# الحالات المسموحة (فقط — ممنوع حالات أخرى):
+#   done_sim           منفَّذة ومُختبرة على المحاكي، لا قبول عتاد متبقٍ
+#   done_pending_hw   منفَّذة ومُختبرة على المحاكي، القبول ينتظر عتادًا
+#   blocked_lawyer     محجوبة على مراجعة قانونية/ترخيص بشرية
+#   blocked_hw         بلا تنفيذ — تتطلب hardware_fact_needed محددة
+#
+# blocked_hw يتطلب:
+#   reason_class: needs_hardware | needs_external_human
+#   reason:        وصف السبب
+#   hardware_fact_needed: الحاجة الفيزيائية/الخارجية المحددة بدقة
+#
+version: 1
+min_workspace_tests: 283
+tasks:
+  - id: P1-01
+    title: "هاتفان + `gl learn`"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "هاتفان مرجعيان فعليان + `gl learn` غير منفَّذ"
+    hardware_fact_needed: "هاتفان مرجعيان فعليان — قياس `gl learn` على SoC/bootloader حقيقي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P1-02
+    title: "GLB boot + fastboot"
+    status: done_pending_hw
+    evidence: "`gl-bootimg`/`gl patch` منفَّذان ومُختبران؛ fastboot على هاتف ⏸"
+  - id: P1-03
+    title: "كشف EL/MMU/DTB/ذاكرة"
+    status: done_sim
+    evidence: "`xtask qemu` + C-02 على 4 أجهزة"
+  - id: P1-04
+    title: "framebuffer/mIU"
+    status: done_pending_hw
+    evidence: "gl-ui renderer مُختبَر على sim؛ شاشة هاتف ⏸"
+  - id: P1-05
+    title: "تسليم Linux/Android"
+    status: done_sim
+    evidence: "S8 handoff + C-05 (conf-probe على A وB وD)"
+  - id: P1-06
+    title: "display.flush"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "display.flush على لوحة/وضع أمري لهاتف فعلي"
+    hardware_fact_needed: "display.flush hook على لوحة/وضع AMLC لهاتف فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P1-07
+    title: "مفاتيح صوت/طاقة"
+    status: done_pending_hw
+    evidence: "allowlist مفروضة ومختبَرة؛ GPIO هاتف ⏸"
+  - id: P1-08
+    title: "نافذة المفتاح + تمرير"
+    status: done_sim
+    evidence: "stub key-window + fail-open، PT-1…PT-8 على QEMU"
+  - id: P1-09
+    title: "كونسول الشاشة"
+    status: done_pending_hw
+    evidence: "gl-ui sim PNG؛ عرض على شاشة هاتف ⏸"
+  - id: P1-10
+    title: "GLB main menu"
+    status: done_pending_hw
+    evidence: "widgets gl-ui؛ تنقّل على هاتف ⏸"
+  - id: P1-11
+    title: "Safe Test M0+G1"
+    status: done_sim
+    evidence: "`gl run` + C-06 (G1 disable) على A وB وD"
+  - id: P1-12
+    title: "Black Box v1"
+    status: done_sim
+    evidence: "blackbox.bin export + C-10/C-11"
+  - id: P1-13
+    title: "سياسة اللمس T0–T2"
+    status: done_pending_hw
+    evidence: "MMIO allowlist مفروضة (INV-5)؛ لمسات هاتف ⏸"
+  - id: P1-14
+    title: "fail-open injection"
+    status: done_sim
+    evidence: "PT-1…PT-8 على QEMU stub"
+  - id: P1-15
+    title: "C-01…C-07 على الهاتف"
+    status: done_pending_hw
+    evidence: "conformance كاملة على QEMU (A=B=D=9)؛ تكرارها على هاتف ⏸"
+  - id: P1-16
+    title: "إثبات عدم الكتابة"
+    status: done_sim
+    evidence: "`check-write-paths` CI + C-03/C-08 (verify فعلي على virtio+SDHCI)"
+  - id: P2-01
+    title: "Profile v1 + schema + `profile-build`"
+    status: done_sim
+    evidence: "gl-profile + `.glp` + profile-lint"
+  - id: P2-02
+    title: "`gl-bootimg` كامل"
+    status: done_pending_hw
+    evidence: "v0–v4 منفَّذ ومُختبر؛ صور هواتف حقيقية ⏸"
+  - id: P2-03
+    title: "`gl patch` حتمي + manifest"
+    status: done_sim
+    evidence: "`gl patch` + install-plan + sha256"
+  - id: P2-04
+    title: "`gl install` خانات + backup/restore"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "كتابة خانات A/B وbackup/restore على تخزين جهاز فعلي"
+    hardware_fact_needed: "fastboot flash على خانات A/B لتخزين eMMC/UFS فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P2-05
+    title: "vbmeta flags"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "صور vbmeta/Android AVB حقيقية على جهاز فعلي"
+    hardware_fact_needed: "صور vbmeta/AVB حقيقية + سلوك التحقق على جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P2-06
+    title: "تقوية stub (PT)"
+    status: done_sim
+    evidence: "PT-1…PT-8 خضراء على QEMU"
+  - id: P2-07
+    title: "`gl new-board`/`learn`/`dry-run`/PF"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "`gl learn` + PF-001…010 تحتاج حقائق مقاسة من جهاز فعلي"
+    hardware_fact_needed: "حقائق PF-001…010 وlearn مقاسة من جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P2-08
+    title: "الواجهة v1 (قوائم/ثيمات/عربي RTL)"
+    status: done_sim
+    evidence: "gl-ui renderer + themes + RTL + خط CC0 (O-17 محسوم)"
+  - id: P2-09
+    title: "Checkpoints/`.ghost`/Replay"
+    status: done_sim
+    evidence: "`gl session replay`/`export`/`duel` + checkpoint في gl-ghost + اختبار replay الناجح"
+  - id: P2-10
+    title: "هاتف ثانٍ SoC مختلف"
+    status: done_sim
+    evidence: "`qemu-riscv64-virt` + `ghost-port-proof` (raspi4b) — بلا تعديل crates"
+  - id: P2-11
+    title: "سلم إقلاع + `gl doctor`"
+    status: done_pending_hw
+    evidence: "`gl doctor` منفَّذ (lint + conformance forecast + اقتراحات)؛ bring-up ladder على جهاز ⏸"
+  - id: P2-12
+    title: "`gl config push` + cmdline presets"
+    status: done_pending_hw
+    evidence: "cmdline presets تعمل عبر `gl run`/SESSION_OPEN؛ `config push` ⏸"
+  - id: P2-13
+    title: "دليل «يوم واحد» + مطور خارجي"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "إكمال «يوم واحد» يحتاج مطورًا بشريًا خارجيًا يجرب الدليل"
+    hardware_fact_needed: "مطور بشري خارجي يجرب دليل «يوم واحد» على جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P2-14
+    title: "حزمة مطابقة PASSPORT"
+    status: done_pending_hw
+    evidence: "`gl passport` يولّد PASSPORT.md (lint + conformance forecast)؛ مطابقة على عتاد ⏸"
+  - id: P3-01
+    title: "USB gadget CDC-ACM"
+    status: done_pending_hw
+    evidence: "`usb:`/`usb-cdc:` transport + sim-usb-cdc e2e؛ gadget على هاتف ⏸"
+  - id: P3-02
+    title: "WebConsole"
+    status: done_pending_hw
+    evidence: "`gl webconsole` منفَّذ (HTTP + SSE على localhost + إدخال للضيف)؛ WebUSB/WASM في المتصفح يحتاج عتادًا"
+  - id: P3-03
+    title: "Crash Card + Failure Patterns"
+    status: done_pending_hw
+    evidence: "gl-diag + Black Box export؛ بطاقة UI ⏸"
+  - id: P3-04
+    title: "Kernel Config Advisor"
+    status: done_pending_hw
+    evidence: "`gl advise` منفَّذ (قواعد cmdline/DTB + كشف IKCONFIG)؛ تحقق على كيرنالات هواتف ⏸"
+  - id: P3-05
+    title: "Exposure M1 Materialized"
+    status: done_sim
+    evidence: "EXP_M1 + on_full + qemu e2e (m1 step)"
+  - id: P3-06
+    title: "Guard G2 Write-Protect"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "تحكم تخزين بحماية كتابة على عتاد حقيقي"
+    hardware_fact_needed: "متحكم تخزين write-protect دائم (eMMC/UFS WP/RPMB) — قياس على عتاد"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P3-07
+    title: "Hardware Guard"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "مستشعرات حرارة/جهد/بطارية على هاتف فعلي"
+    hardware_fact_needed: "قراءة حرارة/جهد/بطارية عبر PMIC/ADC على هاتف فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P3-08
+    title: "`gl duel` + Timeline"
+    status: done_sim
+    evidence: "`gl duel` + `timeline_ms` في manifest"
+  - id: P3-09
+    title: "ramoops guest logs"
+    status: done_pending_hw
+    evidence: "ramoops/pstore منفَّذ؛ UNVERIFIED على عتاد"
+  - id: P3-10
+    title: "Chaos Mode"
+    status: done_sim
+    evidence: "`gl chaos-check` + chaos_cmd"
+  - id: P3-11
+    title: "I/O Trace & Replay"
+    status: done_sim
+    evidence: "session replay + events.log + duel diff"
+  - id: P3-12
+    title: "`gl ci` + JUnit"
+    status: done_sim
+    evidence: "`gl ci` + `--json` + junit + exit codes"
+  - id: P3-13
+    title: "Board Passport آلي"
+    status: done_pending_hw
+    evidence: "`gl passport` يولّد PASSPORT.md من lint + forecast؛ اعتماد على عتاد ⏸"
+  - id: P3-14
+    title: "نقل مضغوط + hash skip"
+    status: done_sim
+    evidence: "GL-Link: `FILE_CHUNK_Z` (LZ4 block/chunk) + `FILE_SKIP` hash dedup في gl-link+gl-cli؛ device+host tests"
+  - id: P3-15
+    title: "DT overlays «ماذا لو»"
+    status: done_pending_hw
+    evidence: "`dtb_rules` G1 منفَّذة؛ overlays تفاعلية على جهاز ⏸"
+  - id: P3-16
+    title: "Page Elision"
+    status: done_sim
+    evidence: "ZERO-flag elision + content-hash dedup pool في gl-ghost (docs/05 §13)؛ property tests"
+  - id: P3-17
+    title: "Heartbeat Dead-man"
+    status: done_pending_hw
+    evidence: "heartbeat dead-man nucleus في gl-diag (F-086)؛ watchdog keep-alive على عتاد ⏸"
+  - id: P3-18
+    title: "gdb-remote debug"
+    status: done_sim
+    evidence: "`gl gdb` عميل RSP (read/write/regs/step/break/status) + fake-stub tests"
+  - id: P3-19
+    title: "Android boot.img"
+    status: done_pending_hw
+    evidence: "O-11 محسوم (v0–v4 مدعومة)؛ صور هواتف ⏸"
+  - id: P3-20
+    title: "`gl doctor` + Bring-up Ladder"
+    status: done_pending_hw
+    evidence: "`gl doctor` منفَّذ ومُختبَر؛ ladder على جهاز ⏸"
+  - id: P3-21
+    title: "UFS/eMMC read + Verify على الجهاز"
+    status: done_pending_hw
+    evidence: "verify يعمل على virtio-blk + SDHCI (C-03/07/08)؛ eMMC/UFS هاتف ⏸"
+  - id: P3-22
+    title: "مدخلات إقلاع من التخزين"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "اختيار قسم الإقلاع يحتاج تخطيط تخزين جهاز فعلي"
+    hardware_fact_needed: "تخطيط أقسام حقيقي (bootctrl/ls /dev/block) على جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P3-23
+    title: "USB gadget هاتف ثانٍ"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "USB gadget على هاتف ثانٍ فعلي"
+    hardware_fact_needed: "USB gadget enumeration على هاتف ثانٍ فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P3-24
+    title: "ثيمات/شعارات مجتمع"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "ثيمات مجتمع — مساهمات بشرية خارجية"
+    hardware_fact_needed: "مساهمات ثيمات/شعارات من مجتمع بشري خارجي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-01
+    title: "هيكل GRM + Stage-2"
+    status: done_sim
+    evidence: "EL2 + stage-2 tables + qemu e2e (grm step)"
+  - id: P4-02
+    title: "G3 MMIO storage guard"
+    status: done_sim
+    evidence: "grm_protected + e2e"
+  - id: P4-03
+    title: "تمرير PSCI"
+    status: done_sim
+    evidence: "e2e grm"
+  - id: P4-04
+    title: "M2 Ghost-blk"
+    status: done_sim
+    evidence: "HVC mailbox + ghost-kernel e2e"
+  - id: P4-05
+    title: "GL-Link عبر TCP"
+    status: done_sim
+    evidence: "`tcp:` transport + e2e"
+  - id: P4-06
+    title: "Remote Ghost"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "جهاز بعيد فعلي لـ Remote Ghost"
+    hardware_fact_needed: "GL-Link TCP إلى جهاز بعيد فعلي — قياس زمن/موثوقية على شبكة حقيقية"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-07
+    title: "Ghost Branches"
+    status: done_sim
+    evidence: "`branch()` لقطة مجمّدة + مقارنة لقطات الفروع — property test في gl-ghost"
+  - id: P4-08
+    title: "`gl bisect`"
+    status: done_pending_hw
+    evidence: "`gl bisect` منفَّذ (git-bisect يقود `gl ci`)؛ استخدام على انحدارات حقيقية ⏸"
+  - id: P4-09
+    title: "Wear Estimator"
+    status: done_pending_hw
+    evidence: "`gl wear` estimator + 4 unit tests؛معاملات datasheet الفلاش ⏸ (O-06)"
+  - id: P4-10
+    title: "Tethered Persistence"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "USB gadget على هاتف فعلي"
+    hardware_fact_needed: "USB gadget مستمر (tethered) على هاتف فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-11
+    title: "`gl-promote` كامل"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "`gl-promote` — كتابة ترقية على تخزين جهاز فعلي"
+    hardware_fact_needed: "كتابة ترقية على partitionool تخزين جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-12
+    title: "اختبارات سلبية Guards/Promote"
+    status: done_pending_hw
+    evidence: "C-08 TAMPERED + guard e2e؛ اختبارات promote ⏸"
+  - id: P4-13
+    title: "IOMMU/SMMU"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "IOMMU/SMMU — لا محاكاة متاحة، تحقيق عتاد"
+    hardware_fact_needed: "SMMU stream/context faults على SoC فعلي (smmuv3 في QEMU محاكاة جزئية)"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-14
+    title: "مراجعة أمان"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "تدقيق أمني خارجي — مورد بشري"
+    hardware_fact_needed: "مراجع أمني بشري خارجي للتدقيق"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-15
+    title: "إدخال اللمس هاتف"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "إدخال لمس على هاتف فعلي"
+    hardware_fact_needed: "touch controller/input events على هاتف بلمس فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-16
+    title: "نمط Standalone"
+    status: done_pending_hw
+    evidence: "`install-plan --mode S` (Standalone→boot manager)؛ إقلاع فعلي على جهاز ⏸"
+  - id: P4-17
+    title: "نمط Recovery"
+    status: done_pending_hw
+    evidence: "`install-plan --mode R` → قسم recovery؛ دخول recovery حقيقي ⏸"
+  - id: P4-18
+    title: "Remote UI"
+    status: done_pending_hw
+    evidence: "webconsole `--bind` + `--token` auth (cookie/query/header)؛ جهاز بعيد فعلي ⏸"
+  - id: P4-19
+    title: "Android تحت G3+Ghost"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "Android تحت G3+Ghost على جهاز فعلي"
+    hardware_fact_needed: "إقلاع Android كامل تحت G3+Ghost على جهاز فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P4-20
+    title: "أداء الواجهة هاتف"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "قياس أداء الواجهة على هاتف فعلي"
+    hardware_fact_needed: "قياس fps/latency للواجهة على هاتف فعلي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-01
+    title: "تثبيت ABI (gl-hal/GL-Link/Profile v1)"
+    status: done_pending_hw
+    evidence: "الواجهات مستقرة ومختبَرة؛ سياسة توافق منشورة ⏸"
+  - id: P5-02
+    title: "موقع وثائق + إنجليزية"
+    status: done_sim
+    evidence: "`docs-site/` mdbook + صفحات إنجليزية + `scripts/check-docs-site.sh`"
+  - id: P5-03
+    title: "Board Zoo ≥5 أجهزة"
+    status: done_sim
+    evidence: "5 أجهزة وهمية: `xlnx-versal-virt` (aarch64، EL3→EL1h stub) conformance 9PASS/2SKIP"
+  - id: P5-04
+    title: "HIL ليلي"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "HIL ليلي — مختبر عتاد"
+    hardware_fact_needed: "مقعد مختبر HIL ليلي مع لوحة جهاز حقيقي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-05
+    title: "تدقيق أمني"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "تدقيق أمني خارجي — مورد بشري"
+    hardware_fact_needed: "مراجع أمني خارجي للتدقيق النهائي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-06
+    title: "بناء قابل للإعادة + توقيع + SBOM"
+    status: done_pending_hw
+    evidence: "`scripts/sbom.py` (CycloneDX) + sign/verify.test key + `check-sbom-sign.sh`؛ مفاتيح إنتاج ⏸"
+  - id: P5-07
+    title: "حوكمة"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "حوكمة — قرار مجتمع بشري"
+    hardware_fact_needed: "قرار حوكمة مجتمع بشري"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-08
+    title: "Policy Packs"
+    status: done_sim
+    evidence: "`policies/` + `gl policy list|show|check` + unit tests"
+  - id: P5-09
+    title: "Shared Bench"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "Shared Bench — بنية مختبر مشتركة خارجية"
+    hardware_fact_needed: "بنية مختبر مشترك (Shared Bench) خارجية"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-10
+    title: "مراجعة ترخيص نهائية"
+    status: blocked_lawyer
+    evidence: "O-09/O-14 مفتوحتان — مراجعة قانونية بشرية مطلوبة قبل الإصدار"
+  - id: P5-11
+    title: "الإطلاق"
+    status: blocked_lawyer
+    evidence: "بوابة إصدار — تتبع P5-10 (O-09/O-14 مراجعة قانونية أولًا)"
+  - id: P5-12
+    title: "خطة صيانة"
+    status: done_sim
+    evidence: "`docs/MAINTENANCE.md` — إصدارات مدعومة/إبلاغ/دورة صيانة/EOL"
+  - id: P5-13
+    title: "فصل boards/ (O-10)"
+    status: done_sim
+    evidence: "بنية `boards/*` منفصلة فعلًا (workspace glob، صفر تعديل crates — `0d812c9`)؛ O-10 محسوم (يبقى في المستودع — ADR-0026)"
+  - id: P5-14
+    title: "تطبيق مصاحب"
+    status: done_sim
+    evidence: "`gl companion <dir> [--watch]` عرض manifest+events + tests"
+  - id: P5-15
+    title: "إعادة حقن بعد OTA"
+    status: blocked_hw
+    reason_class: needs_hardware
+    reason: "إعادة حقن بعد OTA — جهاز فعلي بـ OTA"
+    hardware_fact_needed: "جهاز فعلي يمر بدورة OTA حقيقية ثم إعادة حقن"
+    evidence: "docs/STATUS.md §بلا تنفيذ"
+  - id: P5-16
+    title: "ADR-0014 منطقة GLB"
+    status: done_sim
+    evidence: "ADR-0027 مقبول + رفض `owned_regions` غير الفارغة في gl-profile + test"
+  - id: P5-17
+    title: "حزم ثيمات مجتمع"
+    status: blocked_hw
+    reason_class: needs_external_human
+    reason: "حزم ثيمات مجتمع — مساهمات بشرية"
+    hardware_fact_needed: "مساهمات حزم ثيمات من مجتمع بشري خارجي"
+    evidence: "docs/STATUS.md §بلا تنفيذ"

@@ -195,7 +195,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [qemu-virt-aarch64, qemu-riscv64-virt, sim-usb-cdc, ghost-port-proof]
+        device: [qemu-virt-aarch64, qemu-riscv64-virt, sim-usb-cdc, ghost-port-proof, xlnx-versal-virt]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -207,3 +207,22 @@ jobs:
       - name: install QEMU
         run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
       - run: cargo xtask conformance --device ${{ matrix.device }}
+
+  # Closure gate (docs/TASKS.yaml): workspace tests green at the recorded
+  # floor, conformance clean for every device, TASKS.yaml consistent with
+  # docs/STATUS.md, and no blocked_hw without an allowed reason class.
+  accept:
+    name: accept (closure gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: aarch64-unknown-none, aarch64-unknown-none-softfloat, riscv64gc-unknown-none-elf
+      - uses: Swatinem/rust-cache@v2
+      - name: install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
+      - run: scripts/accept.sh

@@ -60,6 +60,10 @@ pub enum MsgType {
     FileEnd = 0x32,
     FileAck = 0x33,
     FileNak = 0x34,
+    /// P3-14: LZ4-block-compressed chunk (payload: id+offset+raw_len+data).
+    FileChunkZ = 0x35,
+    /// P3-14: device already staged this exact file (id+sha256) — skip.
+    FileSkip = 0x36,
     TraceRecord = 0x40,
     DebugPacket = 0x50,
 }
@@ -87,6 +91,8 @@ impl MsgType {
             0x32 => Some(Self::FileEnd),
             0x33 => Some(Self::FileAck),
             0x34 => Some(Self::FileNak),
+            0x35 => Some(Self::FileChunkZ),
+            0x36 => Some(Self::FileSkip),
             0x40 => Some(Self::TraceRecord),
             0x50 => Some(Self::DebugPacket),
             _ => None,
@@ -98,9 +104,13 @@ impl MsgType {
         match self {
             Self::ConsoleData => Channel::Console,
             Self::LogEvent => Channel::Log,
-            Self::FileBegin | Self::FileChunk | Self::FileEnd | Self::FileAck | Self::FileNak => {
-                Channel::File
-            }
+            Self::FileBegin
+            | Self::FileChunk
+            | Self::FileChunkZ
+            | Self::FileEnd
+            | Self::FileAck
+            | Self::FileSkip
+            | Self::FileNak => Channel::File,
             Self::TraceRecord => Channel::Trace,
             Self::DebugPacket => Channel::Debug,
             _ => Channel::Control,
@@ -110,14 +120,18 @@ impl MsgType {
     /// Direction per docs/10 §3 (م = host, ج = device).
     pub const fn direction(self) -> Direction {
         match self {
-            Self::Hello | Self::SessionOpen | Self::FileBegin | Self::FileChunk | Self::FileEnd => {
-                Direction::HostToDevice
-            }
+            Self::Hello
+            | Self::SessionOpen
+            | Self::FileBegin
+            | Self::FileChunk
+            | Self::FileChunkZ
+            | Self::FileEnd => Direction::HostToDevice,
             Self::HelloAck
             | Self::SessionState
             | Self::Error
             | Self::LogEvent
             | Self::FileAck
+            | Self::FileSkip
             | Self::FileNak
             | Self::TraceRecord => Direction::DeviceToHost,
             _ => Direction::Both,

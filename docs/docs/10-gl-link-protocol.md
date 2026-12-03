@@ -48,6 +48,8 @@
 | `FILE_CHUNK` | 3 | م→ج | `id`, `offset`, بيانات |
 | `FILE_END` | 3 | م→ج | `id` |
 | `FILE_ACK` / `FILE_NAK` | 3 | ج→م | `id`, الإزاحة التالية أو سبب الرفض |
+| `FILE_CHUNK_Z` | 3 | م→ج | `id`, `offset`, `raw_len`, كتلة LZ4 (امتداد P3-14) |
+| `FILE_SKIP` | 3 | ج→م | `id` — الملف مُرحَّل مسبقًا بنفس sha256 (امتداد P3-14) |
 | `TRACE_RECORD` | 4 | ج→م | دفعة سجلات I/O |
 | `DEBUG_PACKET` | 5 | كلاهما | حزمة gdb-remote |
 
@@ -93,6 +95,8 @@
 **`FILE_END` (م→ج):** `id:u32`.
 **`FILE_ACK` (ج→م):** `id:u32 | next_offset:u64`.
 **`FILE_NAK` (ج→م):** `id:u32 | reason:u8 | text:str16`.
+**`FILE_CHUNK_Z` (م→ج، P3-14):** `id:u32 | offset:u64 | raw_len:u32 | lz4_block` — ضغط LZ4 **block** (وليس frame) يغطي `raw_len` بايت غير مضغوطة عند `offset`؛ يجوز مزجه مع `FILE_CHUNK` لكل مقطع على حدة.
+**`FILE_SKIP` (ج→م، P3-14):** `id:u32` — الجهاز أنهى مسبقًا ملفًا بنفس `id`+`sha256` في الجلسة نفسها؛ على المضيف عدم إرسال مقاطع له والاعتبار بالمنجز.
 
 **`LOG_EVENT` (ج→م):** `ts_us:u64 | stage:u8 | level:u8 | text:str16`؛ `level`: `0=trace,1=debug,2=info,3=warn,4=error`.
 

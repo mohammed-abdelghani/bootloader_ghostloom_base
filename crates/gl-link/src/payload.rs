@@ -661,6 +661,67 @@ impl FileNak {
     }
 }
 
+/// `FILE_CHUNK_Z` (host→device, P3-14): id, offset, raw_len u32, then an
+/// LZ4 *block* (not frame) covering `raw_len` uncompressed bytes at `offset`.
+/// Mix freely with `FILE_CHUNK` — the device decompresses per message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChunkZ {
+    pub id: u32,
+    pub offset: u64,
+    pub raw_len: u32,
+    pub data: Vec<u8>,
+}
+
+// spec: 10-link §3.1.2 (FILE_CHUNK_Z payload — P3-14 extension)
+impl FileChunkZ {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + self.data.len());
+        push_u32(&mut out, self.id);
+        push_u64(&mut out, self.offset);
+        push_u32(&mut out, self.raw_len);
+        out.extend_from_slice(&self.data);
+        out
+    }
+
+    pub fn decode(buf: &[u8]) -> R<Self> {
+        let mut c = Cur::new(buf);
+        let id = c.u32()?;
+        let offset = c.u64()?;
+        let raw_len = c.u32()?;
+        let data = c.bytes(c.b.len() - c.i)?.to_vec();
+        Ok(Self {
+            id,
+            offset,
+            raw_len,
+            data,
+        })
+    }
+}
+
+/// `FILE_SKIP` (device→host, P3-14): the device already holds a completed
+/// file with this id and the same sha256 announced in `FILE_BEGIN` — the
+/// host must not send chunks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileSkip {
+    pub id: u32,
+}
+
+// spec: 10-link §3.1.2 (FILE_SKIP payload — P3-14 extension)
+impl FileSkip {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(4);
+        push_u32(&mut out, self.id);
+        out
+    }
+
+    pub fn decode(buf: &[u8]) -> R<Self> {
+        let mut c = Cur::new(buf);
+        let id = c.u32()?;
+        c.done()?;
+        Ok(Self { id })
+    }
+}
+
 // ---- DEBUG_PACKET opcodes (docs/10 §3 channel 5, payload[0])
 /// Payload[0] = 1: request the device panic path (conformance C-11 —
 /// Black Box record + safe halt). Payload is otherwise ignored.

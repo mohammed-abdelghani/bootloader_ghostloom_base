@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gl_link::handshake::{HandshakeError, HostHandshake};
 use gl_link::msgs::{ErrorCode, MsgType};
 use gl_link::payload::{
-    self, ErrorMsg, FileAck, FileBegin, FileChunk, FileEnd, FileNak, Hello, LINK_KEEP, LinkParam,
-    LogEvent, PayloadError, SessionClose, SessionOpen, SessionStateMsg,
+    self, ErrorMsg, FileAck, FileBegin, FileChunk, FileChunkZ, FileEnd, FileNak, Hello, LINK_KEEP,
+    LinkParam, LogEvent, PayloadError, SessionClose, SessionOpen, SessionStateMsg,
 };
 use gl_link::{ByteLink, Decoder, Frame, FrameError, LinkError, MTU_DEFAULT, PROTOCOL_VERSION};
 
@@ -336,11 +336,15 @@ impl LinkClient {
         let f = self.transact(
             MsgType::FileBegin,
             begin.encode(),
-            &[MsgType::FileAck, MsgType::FileNak],
+            &[MsgType::FileAck, MsgType::FileNak, MsgType::FileSkip],
             timeout,
         )?;
         if Self::is_nak(&f) {
             return Err(Self::nak_error(&f));
+        }
+        // P3-14 hash-skip: the device already staged this exact file.
+        if f.type_ == MsgType::FileSkip.id() {
+            return Ok(());
         }
         let ack = FileAck::decode(&f.payload).map_err(ClientError::Payload)?;
         if ack.id != id {
@@ -354,14 +358,38 @@ impl LinkClient {
         while offset < data.len() as u64 {
             let start = offset as usize;
             let end = (start + chunk_cap).min(data.len());
-            let chunk = FileChunk {
-                id,
-                offset,
-                data: data[start..end].to_vec(),
+            // P3-14: try an LZ4 block per chunk; send FILE_CHUNK_Z only when
+            // it actually shrinks the payload, else plain FILE_CHUNK.
+            let raw = &data[start..end];
+            let z = gl_link::lz4::compress_block(raw);
+            // FILE_CHUNK_Z header is 16 B (vs 12 for FILE_CHUNK) — only use
+            // it when the compressed frame still fits the negotiated MTU.
+            let z_fits = z.len() + 16 <= self.mtu;
+            let (mtype, payload) = if z.len() < raw.len() && z_fits {
+                (
+                    MsgType::FileChunkZ,
+                    FileChunkZ {
+                        id,
+                        offset,
+                        raw_len: raw.len() as u32,
+                        data: z,
+                    }
+                    .encode(),
+                )
+            } else {
+                (
+                    MsgType::FileChunk,
+                    FileChunk {
+                        id,
+                        offset,
+                        data: raw.to_vec(),
+                    }
+                    .encode(),
+                )
             };
             let f = self.transact(
-                MsgType::FileChunk,
-                chunk.encode(),
+                mtype,
+                payload,
                 &[MsgType::FileAck, MsgType::FileNak],
                 timeout,
             )?;
@@ -611,6 +639,26 @@ mod tests {
                                     FileAck {
                                         id: c.id,
                                         next_offset: c.offset + c.data.len() as u64,
+                                    }
+                                    .encode(),
+                                );
+                            }
+                            MsgType::FileChunkZ => {
+                                let c = FileChunkZ::decode(&f.payload).unwrap();
+                                // Verify the LZ4 payload actually decodes.
+                                assert_eq!(
+                                    gl_link::lz4::decompress_block(&c.data, c.raw_len as usize)
+                                        .unwrap()
+                                        .len(),
+                                    c.raw_len as usize
+                                );
+                                dev_send(
+                                    &mut link,
+                                    &mut seq,
+                                    MsgType::FileAck,
+                                    FileAck {
+                                        id: c.id,
+                                        next_offset: c.offset + c.raw_len as u64,
                                     }
                                     .encode(),
                                 );

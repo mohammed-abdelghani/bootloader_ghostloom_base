@@ -1,0 +1,33 @@
+# Host-side simulator description for xlnx-versal-virt (ADR-0025).
+# Data-only: xtask qemu/conformance read this instead of hard-coding flags.
+kind: qemu
+qemu:
+  binary: qemu-system-aarch64
+  machine: xlnx-versal-virt
+  cpu: cortex-a72
+  # RAM is at 0x0 and scales with -m (MEASURED QEMU 10.0.13: -m 512M →
+  # memory@0 size 0x20000000). 2048M covers the shared image_addrs and
+  # ghost windows (max 0x78800000).
+  memory: 2048M
+  # MEASURED: xlnx-versal-virt requires >= 4 CPUs.
+  smp: "4"
+  payload: elf
+  # ELF -kernel gets no QEMU-generated DTB in x0 (same contract as virt —
+  # MEASURED on the virt board); stage the machine DTB inside RAM instead.
+  staged_dtb_addr: 0x48000000
+  dumpdtb: true
+  ghost_backing_addr: 0x60000000
+  extra_args:
+    # vblk0 (profile storage): virtio-blk over a sparse raw image —
+    # MEASURED on QEMU 10.0.13: virtio-blk-device lands at virtio-mmio
+    # 0xa0000e00 (slot 7 of 8, /soc/virtio_mmio@a0000e00 in the DTB).
+    # QEMU's virtio-mmio transports default to the LEGACY v1 register ABI;
+    # the firmware driver speaks modern v2 → force-legacy=off.
+    - "-global"
+    - "virtio-mmio.force-legacy=off"
+    - "-drive"
+    - "if=none,id=vd0,format=raw,file=target/conformance/vblk0-versal.img"
+    - "-device"
+    - "virtio-blk-device,drive=vd0"
+  block_images:
+    - {file: target/conformance/vblk0-versal.img, size: 8388608}  # 8 MiB

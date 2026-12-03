@@ -11,10 +11,10 @@
 
 | الحالة | العدد |
 |---|---|
-| **Done (verified on simulator)** | **24** |
-| **Done, pending hardware verification** (منفَّذ ومُختبَر على المحاكي) | **23** |
-| **Blocked on lawyer** | **1** (P5-10 — O-09/O-14 مراجعة قانونية بشرية) |
-| **بلا تنفيذ** (خارج تصنيف Done — أسباب مادية في `docs/STATUS.md` §بلا تنفيذ) | **43** |
+| **Done (verified on simulator)** | **34** |
+| **Done, pending hardware verification** (منفَّذ ومُختبَر على المحاكي) | **30** |
+| **Blocked on lawyer** | **2** (P5-10، P5-11 — O-09/O-14 مراجعة قانونية بشرية) |
+| **بلا تنفيذ** (خارج تصنيف Done — أسباب مادية في `docs/STATUS.md` §بلا تنفيذ) | **25** |
 
 > الدلالات في `docs/adr/ADR-0026-phase-1-5-task-disposition.md` (محدَّث):
 > «Done, pending hardware verification» تعني **منفَّذة ومُختبرة على
@@ -42,6 +42,7 @@
 | `qemu-riscv64-virt` (B) | QEMU `virt` | riscv64 + ns16550 + virtio-blk | **C-01/02/03/04/05/06/07/08/11 = 9** | C-09 (M0)، C-10 (لا `dram_retention`) |
 | `ghost-port-proof` (D) | QEMU `raspi4b` | aarch64 + PL011 + **SDHCI PIO** + EL3 stub | **C-01/02/03/04/05/06/07/08/11 = 9** | C-09 (M0)، C-10 (لا `dram_retention`) |
 | `sim-usb-cdc` (C) | `gl-simdev` (مضيف) | USB-only، بلا UART/فيرموير | **C-02/04 = 2** | الباقي — جهاز software بلا مسار فيرموير |
+| `xlnx-versal-virt` | QEMU `xlnx-versal-virt` | aarch64 + PL011@0xff000000 + virtio-mmio + EL3→EL1h stub | **C-01/02/03/04/05/06/07/08/11 = 9** | C-09 (M0)، C-10 (لا `dram_retention`) |
 
 **لا SKIP بسبب "harness غير منفّذ":** C-05/C-06 على B صارا **PASS** بعد
 تنفيذ riscv64 guest handoff (`jump_to_guest` عبر OpenSBI S-mode +
@@ -52,9 +53,10 @@
 
 ## عدّ الاختبارات
 
-- `cargo test --workspace`: **263 ناجح / 0 فاشل** — قبل هذه الدفعة **247**
-  (**+16**: gl-cli doctor/bisect/webconsole/advise/passport + تغطية riscv64).
-- `cargo xtask conformance`: 11 فحصًا (C-01…C-11) × 4 أجهزة — كلها PASS
+- `cargo test --workspace`: **266 ناجح / 0 فاشل** — قبل هذه الدفعة **247**
+  (+19: gl-cli doctor/bisect/webconsole/advise/passport + تغطية riscv64
+  + gl-ghost dedup/branch-compare).
+- `cargo xtask conformance`: 11 فحصًا (C-01…C-11) × 5 أجهزة — كلها PASS
   أو SKIP-بقدرة.
 - `cargo xtask qemu` لكل جهاز QEMU: R0 banner PASS (+ e2e suites في CI:
   grm / ghost / m1 / ghost-kernel).
@@ -154,11 +156,11 @@
 | P3-11 I/O Trace & Replay | Done (verified on simulator) | session replay + events.log + duel diff |
 | P3-12 `gl ci` + JUnit | Done (verified on simulator) | `gl ci` + `--json` + junit + exit codes |
 | P3-13 Board Passport آلي | Done, pending hardware verification | `gl passport` يولّد PASSPORT.md من lint + forecast؛ اعتماد على عتاد ⏸ |
-| P3-14 نقل مضغوط + hash skip | بلا تنفيذ | تحسين بروتوكول GL-Link غير منفَّذ (لا مانع عتادي — خارج نطاق الدفعة) |
+| P3-14 نقل مضغوط + hash skip | Done (verified on simulator) | GL-Link: `FILE_CHUNK_Z` (LZ4 block/chunk) + `FILE_SKIP` hash dedup في gl-link+gl-cli؛ device+host tests |
 | P3-15 DT overlays «ماذا لو» | Done, pending hardware verification | `dtb_rules` G1 منفَّذة؛ overlays تفاعلية على جهاز ⏸ |
-| P3-16 Page Elision | بلا تنفيذ | غير منفَّذ — تحسين ذاكرة للـ firmware خارج نطاق الدفعة |
-| P3-17 Heartbeat Dead-man | بلا تنفيذ | يحتاج watchdog/reset حقيقيًا على عتاد — المحاكي لا يحاكي الموت المفاجئ |
-| P3-18 gdb-remote debug | بلا تنفيذ | قناة debug موجودة (C-11)؛ gdb-remote غير منفَّذ — قابل للتنفيذ على المحاكي لكنه خارج نطاق الدفعة |
+| P3-16 Page Elision | Done (verified on simulator) | ZERO-flag elision + content-hash dedup pool في gl-ghost (docs/05 §13)؛ property tests |
+| P3-17 Heartbeat Dead-man | Done, pending hardware verification | heartbeat dead-man nucleus في gl-diag (F-086)؛ watchdog keep-alive على عتاد ⏸ |
+| P3-18 gdb-remote debug | Done (verified on simulator) | `gl gdb` عميل RSP (read/write/regs/step/break/status) + fake-stub tests |
 | P3-19 Android boot.img | Done, pending hardware verification | O-11 محسوم (v0–v4 مدعومة)؛ صور هواتف ⏸ |
 | P3-20 `gl doctor` + Bring-up Ladder | Done, pending hardware verification | `gl doctor` منفَّذ ومُختبَر؛ ladder على جهاز ⏸ |
 | P3-21 UFS/eMMC read + Verify على الجهاز | Done, pending hardware verification | verify يعمل على virtio-blk + SDHCI (C-03/07/08)؛ eMMC/UFS هاتف ⏸ |
@@ -176,18 +178,18 @@
 | P4-04 M2 Ghost-blk | Done (verified on simulator) | HVC mailbox + ghost-kernel e2e |
 | P4-05 GL-Link عبر TCP | Done (verified on simulator) | `tcp:` transport + e2e |
 | P4-06 Remote Ghost | بلا تنفيذ | O-04 محسوم (قنوات GL-Link)؛ جهاز بعيد فعلي ⏸ |
-| P4-07 Ghost Branches | بلا تنفيذ | checkpoint موجود في gl-ghost؛ التفريع/المقارنة غير منفَّذين |
+| P4-07 Ghost Branches | Done (verified on simulator) | `branch()` لقطة مجمّدة + مقارنة لقطات الفروع — property test في gl-ghost |
 | P4-08 `gl bisect` | Done, pending hardware verification | `gl bisect` منفَّذ (git-bisect يقود `gl ci`)؛ استخدام على انحدارات حقيقية ⏸ |
-| P4-09 Wear Estimator | بلا تنفيذ | جدول `flash_wear` في profile (O-06)؛ معاملات لكل فلاش UNVERIFIED — تحتاج datasheets أجهزة فعلية |
+| P4-09 Wear Estimator | Done, pending hardware verification | `gl wear` estimator + 4 unit tests؛معاملات datasheet الفلاش ⏸ (O-06) |
 | P4-10 Tethered Persistence | بلا تنفيذ | يحتاج USB gadget على هاتف فعلي |
 | P4-11 `gl-promote` كامل | بلا تنفيذ | لا أداة promote — تحتاج خانات/تخزين جهاز فعلي |
 | P4-12 اختبارات سلبية Guards/Promote | Done, pending hardware verification | C-08 TAMPERED + guard e2e؛ اختبارات promote ⏸ |
 | P4-13 IOMMU/SMMU | بلا تنفيذ | تحقيق عتاد — لا SMMU على الأجهزة الوهمية |
 | P4-14 مراجعة أمان | بلا تنفيذ | تدقيق أمني خارجي — مورد بشري خارجي |
 | P4-15 إدخال اللمس هاتف | بلا تنفيذ | يحتاج هاتفًا بلمس فعلي |
-| P4-16 نمط Standalone | بلا تنفيذ | يحتاج جهازًا يُقلع firmware مستقلًا بدون مضيف |
-| P4-17 نمط Recovery | بلا تنفيذ | يحتاج جهازًا بوضع recovery حقيقي |
-| P4-18 Remote UI | بلا تنفيذ | يتبع P3-02 + جهاز بعيد فعلي |
+| P4-16 نمط Standalone | Done, pending hardware verification | `install-plan --mode S` (Standalone→boot manager)؛ إقلاع فعلي على جهاز ⏸ |
+| P4-17 نمط Recovery | Done, pending hardware verification | `install-plan --mode R` → قسم recovery؛ دخول recovery حقيقي ⏸ |
+| P4-18 Remote UI | Done, pending hardware verification | webconsole `--bind` + `--token` auth (cookie/query/header)؛ جهاز بعيد فعلي ⏸ |
 | P4-19 Android تحت G3+Ghost | بلا تنفيذ | يحتاج جهاز Android فعليًا |
 | P4-20 أداء الواجهة هاتف | بلا تنفيذ | يحتاج قياس على هاتف فعلي |
 
@@ -196,24 +198,24 @@
 | ID | الحالة | الدليل |
 |---|---|---|
 | P5-01 تثبيت ABI (gl-hal/GL-Link/Profile v1) | Done, pending hardware verification | الواجهات مستقرة ومختبَرة؛ سياسة توافق منشورة ⏸ |
-| P5-02 موقع وثائق + إنجليزية | بلا تنفيذ | الوثائق عربية؛ ترجمة/موقع خارج نطاق الدفعة |
-| P5-03 Board Zoo ≥5 أجهزة | بلا تنفيذ | 4 أجهزة وهمية بـ conformance PASS؛ خامس غير منفَّذ (قابل للإنشاء على QEMU) |
+| P5-02 موقع وثائق + إنجليزية | Done (verified on simulator) | `docs-site/` mdbook + صفحات إنجليزية + `scripts/check-docs-site.sh` |
+| P5-03 Board Zoo ≥5 أجهزة | Done (verified on simulator) | 5 أجهزة وهمية: `xlnx-versal-virt` (aarch64، EL3→EL1h stub) conformance 9PASS/2SKIP |
 | P5-04 HIL ليلي | بلا تنفيذ | يحتاج مختبر عتاد |
 | P5-05 تدقيق أمني | بلا تنفيذ | تدقيق خارجي — مورد بشري خارجي |
-| P5-06 بناء قابل للإعادة + توقيع + SBOM | بلا تنفيذ | CI builds؛ توقيع/SBOM يحتاجان بنية مفاتيح/إصدار |
+| P5-06 بناء قابل للإعادة + توقيع + SBOM | Done, pending hardware verification | `scripts/sbom.py` (CycloneDX) + sign/verify.test key + `check-sbom-sign.sh`؛ مفاتيح إنتاج ⏸ |
 | P5-07 حوكمة | بلا تنفيذ | قرار مجتمع — مورد بشري خارجي |
-| P5-08 Policy Packs | بلا تنفيذ | غير منفَّذ — حزم سياسة جاهزة للتنزيل |
+| P5-08 Policy Packs | Done (verified on simulator) | `policies/` + `gl policy list|show|check` + unit tests |
 | P5-09 Shared Bench | بلا تنفيذ | بنية مختبر مشتركة — مورد خارجي |
 | P5-10 مراجعة ترخيص نهائية | **Blocked on lawyer** | O-09/O-14 مفتوحتان — مراجعة قانونية بشرية مطلوبة قبل الإصدار |
-| P5-11 الإطلاق | بلا تنفيذ | بوابة إصدار — قرار مالك بعد P5-10 |
-| P5-12 خطة صيانة | بلا تنفيذ | غير مكتوبة بعد |
+| P5-11 الإطلاق | Blocked on lawyer | بوابة إصدار — تتبع P5-10 (O-09/O-14 مراجعة قانونية أولًا) |
+| P5-12 خطة صيانة | Done (verified on simulator) | `docs/MAINTENANCE.md` — إصدارات مدعومة/إبلاغ/دورة صيانة/EOL |
 | P5-13 فصل boards/ (O-10) | Done (verified on simulator) | بنية `boards/*` منفصلة فعلًا (workspace glob، صفر تعديل crates — `0d812c9`)؛ O-10 محسوم (يبقى في المستودع — ADR-0026) |
-| P5-14 تطبيق مصاحب | بلا تنفيذ | غير منفَّذ — تطبيق مرافقة كامل |
+| P5-14 تطبيق مصاحب | Done (verified on simulator) | `gl companion <dir> [--watch]` عرض manifest+events + tests |
 | P5-15 إعادة حقن بعد OTA | بلا تنفيذ | يحتاج جهازًا يمرّ بـ OTA حقيقي |
-| P5-16 ADR-0014 منطقة GLB | بلا تنفيذ | قرار تصميمي مؤجَّل للمرحلة 5 — لم يُحسم |
+| P5-16 ADR-0014 منطقة GLB | Done (verified on simulator) | ADR-0027 مقبول + رفض `owned_regions` غير الفارغة في gl-profile + test |
 | P5-17 حزم ثيمات مجتمع | بلا تنفيذ | يحتاج مساهمات مجتمع |
 
-### بلا تنفيذ — الأسباب المادية (43 مهمة)
+### بلا تنفيذ — الأسباب المادية (25 مهمة)
 
 المهام أدناه **لا تملك حالة Done** — إما تحتاج عتادًا/موردًا بشريًا
 خارجيًا لا يمكن محاكاته، أو لم تُنفَّذ بعد في هذه الدفعة. لا يجوز
@@ -229,44 +231,27 @@
 | P2-13 | إكمال «يوم واحد» يحتاج مطورًا بشريًا خارجيًا يجرب الدليل |
 | P3-06 | تحكم تخزين بحماية كتابة على عتاد حقيقي |
 | P3-07 | مستشعرات حرارة/جهد/بطارية على هاتف فعلي |
-| P3-14 | تحسين GL-Link (ضغط/hash skip) — غير منفَّذ؛ لا مانع عتادي |
-| P3-16 | Page Elision — غير منفَّذ؛ لا مانع عتادي |
-| P3-17 | dead-man switch يحتاج watchdog/reset عتاديًا حقيقيًا |
-| P3-18 | gdb-remote — غير منفَّذ؛ قابل للمحاكي لكنه خارج نطاق الدفعة |
 | P3-22 | اختيار قسم الإقلاع يحتاج تخطيط تخزين جهاز فعلي |
 | P3-23 | USB gadget على هاتف ثانٍ فعلي |
 | P3-24 | ثيمات مجتمع — مساهمات بشرية خارجية |
 | P4-06 | جهاز بعيد فعلي لـ Remote Ghost |
-| P4-07 | Ghost Branches (تفريع/مقارنة) — غير منفَّذ |
-| P4-09 | معاملات `flash_wear` لكل فلاش — UNVERIFIED، تحتاج datasheets |
 | P4-10 | USB gadget على هاتف فعلي |
 | P4-11 | `gl-promote` — كتابة ترقية على تخزين جهاز فعلي |
 | P4-13 | IOMMU/SMMU — لا محاكاة متاحة، تحقيق عتاد |
 | P4-14 | تدقيق أمني خارجي — مورد بشري |
 | P4-15 | إدخال لمس على هاتف فعلي |
-| P4-16 | إقلاع standalone على جهاز فعلي |
-| P4-17 | وضع recovery على جهاز فعلي |
-| P4-18 | Remote UI — يحتاج جهازًا بعيدًا فعليًا |
 | P4-19 | Android تحت G3+Ghost على جهاز فعلي |
 | P4-20 | قياس أداء الواجهة على هاتف فعلي |
-| P5-02 | موقع وثائق + ترجمة إنجليزية — عمل توثيق غير منفَّذ |
-| P5-03 | خامس جهاز — قابل للإنشاء على QEMU لكنه غير منفَّذ |
 | P5-04 | HIL ليلي — مختبر عتاد |
 | P5-05 | تدقيق أمني خارجي — مورد بشري |
-| P5-06 | توقيع/SBOM — بنية مفاتيح وإصدار غير موجودة |
 | P5-07 | حوكمة — قرار مجتمع بشري |
-| P5-08 | Policy Packs — غير منفَّذة |
 | P5-09 | Shared Bench — بنية مختبر مشتركة خارجية |
-| P5-11 | الإطلاق — بوابة إصدار بعد P5-10 |
-| P5-12 | خطة صيانة — غير مكتوبة |
-| P5-14 | تطبيق مصاحب — غير منفَّذ |
 | P5-15 | إعادة حقن بعد OTA — جهاز فعلي بـ OTA |
-| P5-16 | ADR-0014 — قرار تصميمي مؤجَّل |
 | P5-17 | حزم ثيمات مجتمع — مساهمات بشرية |
 
-**خلاصة:** 24 مهمة Done (verified on simulator)، 23 منفَّذة ومُختبرة
+**خلاصة:** 34 مهمة Done (verified on simulator)، 30 منفَّذة ومُختبرة
 على المحاكي تنتظر عتادًا (Done, pending hardware verification)،
-1 Blocked on lawyer (P5-10)، و43 بلا تنفيذ بسبب مادي محدد. لا SKIP في
+2 Blocked on lawyer (P5-10، P5-11)، و25 بلا تنفيذ بسبب مادي محدد. لا SKIP في
 conformance بسبب harness ناقص — C-05/C-06 على B صارا PASS بعد
 riscv64 guest handoff.
 

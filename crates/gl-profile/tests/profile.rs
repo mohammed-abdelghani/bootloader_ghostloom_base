@@ -159,6 +159,18 @@ fn unknown_keys_are_rejected() {
     }
 }
 
+#[test]
+fn owned_regions_nonempty_rejected_per_adr_0027() {
+    // ADR-0027 (O-25): the key is schema-visible but any non-empty value is
+    // refused in 1.x — runtime never writes storage (INV-1).
+    let src = format!("{PHONE}\nowned_regions: [{{base: 0x1000, size: 4KiB}}]\n");
+    let err = load_err(&src);
+    assert!(err.to_string().contains("ADR-0027"), "got: {err}");
+    // An explicitly empty declaration stays legal.
+    let ok_src = format!("{PHONE}\nowned_regions: []\n");
+    load(&ok_src);
+}
+
 fn l(into: &str, with: &str) -> Vec<String> {
     let src = PHONE.replace(into, with);
     let p = load(&src);

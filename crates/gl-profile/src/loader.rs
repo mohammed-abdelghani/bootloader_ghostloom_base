@@ -43,9 +43,25 @@ impl Profile {
                 "install",
                 "boot_image",
                 "ui",
+                "owned_regions",
             ],
             "",
         )?;
+        // ADR-0027 (O-25 closed for 1.x): the key stays schema-visible so
+        // profiles can declare intent, but any non-empty value is refused —
+        // runtime never writes storage (INV-1).
+        if let Some(v) = get(m, "owned_regions") {
+            let empty = match v {
+                Value::Seq(s) => s.is_empty(),
+                Value::Map(mm) => mm.is_empty(),
+                _ => false,
+            };
+            if !empty {
+                return Err(ProfileError::Yaml(String::from(
+                    "owned_regions: not supported in 1.x (ADR-0027)",
+                )));
+            }
+        }
         let profile_version = req_u64(m, "profile_version", "/")?;
         let device = parse_device(req_map(m, "device", "/")?, "/device")?;
         let maturity = req_enum(m, "maturity", "/", Maturity::from_word)?;

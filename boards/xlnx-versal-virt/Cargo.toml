@@ -1,0 +1,49 @@
+# xlnx-versal-virt Board Package (docs/08 §4) — the CI reference board.
+# Glue between the Device Profile and generic drivers; depends on gl-hal and
+# gl-drivers only (docs/13 §4).
+[package]
+name = "xlnx-versal-virt-board"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "GhostLoom board package for xlnx-versal-virt (CI reference)."
+
+# Not `workspace = true`: the workspace forbids unsafe_code, but the firmware
+# bins are the crate root (entry symbol + panic handler need it — the same
+# allowance gl-runtime's bins had, docs/13 §4). Clippy denies are kept.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+gl-hal = { path = "../../crates/gl-hal", default-features = false }
+gl-drivers = { path = "../../crates/gl-drivers" }
+gl-runtime = { path = "../../crates/gl-runtime", features = ["firmware"], optional = true }
+gl-guard = { path = "../../crates/gl-guard", optional = true }
+gl-fdt = { path = "../../crates/gl-fdt", optional = true }
+
+[features]
+# Firmware payload bin: enables the gl-runtime dep plus the EL2 guard
+# services this board's `--el2` path exercises.
+payload = ["dep:gl-runtime", "gl-runtime/guard"]
+# ADR-0016 MMU measurement bin (P0-13): pulls the real gl-guard Verifier.
+bench = ["dep:gl-guard", "dep:gl-fdt"]
+
+[[bin]]
+name = "payload"
+path = "src/bin/payload.rs"
+test = false
+bench = false
+required-features = ["payload"]
+
+[[bin]]
+name = "mmu-bench"
+path = "src/bin/mmu-bench.rs"
+test = false
+bench = false
+required-features = ["payload", "bench"]

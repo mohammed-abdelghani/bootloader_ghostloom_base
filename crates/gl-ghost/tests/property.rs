@@ -5,7 +5,7 @@
 //! read-your-writes, discard idempotence, rollback exact restore. The backing
 //! fake must never change by even one byte.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::vec::Vec;
 
 use gl_ghost::{
@@ -89,7 +89,10 @@ struct Model {
     budget: usize,
     backing: Vec<u8>,
     layers: Vec<BTreeMap<u64, MPage>>,
-    total: usize,
+    /// Dedup pool mirror (docs/05 §13): unique non-zero page contents ever
+    /// interned. Like `GhostLayer::pool` it never shrinks — rollback drops
+    /// entries but the pool keeps its high-water mark.
+    pool: BTreeSet<Vec<u8>>,
 }
 
 impl Model {
@@ -99,7 +102,7 @@ impl Model {
             budget,
             backing,
             layers: vec![BTreeMap::new()],
-            total: 0,
+            pool: BTreeSet::new(),
         }
     }
 
@@ -116,25 +119,22 @@ impl Model {
         self.backing[s..s + self.bs].to_vec()
     }
 
-    /// Mirror of `GhostLayer::insert_top` budget semantics.
+    /// Mirror of `GhostLayer` budget semantics: the RAM budget bounds the
+    /// dedup pool's unique page bytes (docs/05 §13), not per-LBA entries.
     fn insert(&mut self, cur: u64, st: MPage) -> Result<(), ()> {
+        if let MPage::Data(v) = &st
+            && !self.pool.contains(v)
+        {
+            if (self.pool.len() + 1) * self.bs > self.budget {
+                return Err(());
+            }
+            self.pool.insert(v.clone());
+        }
         let top = match self.layers.last_mut() {
             Some(l) => l,
             None => panic!("model has no layers"),
         };
-        let prev_data = matches!(top.get(&cur), Some(MPage::Data(_)));
-        let new_data = matches!(st, MPage::Data(_));
-        let delta: isize = match (prev_data, new_data) {
-            (false, true) => self.bs as isize,
-            (true, false) => -(self.bs as isize),
-            _ => 0,
-        };
-        let projected = self.total as isize + delta;
-        if projected > self.budget as isize {
-            return Err(());
-        }
         top.insert(cur, st);
-        self.total = projected as usize;
         Ok(())
     }
 
@@ -177,13 +177,9 @@ impl Model {
     }
 
     fn rollback(&mut self, idx: usize) {
+        // Dropped layers release their entries, but the dedup pool keeps its
+        // pages — the model's pool is untouched, mirroring GhostLayer.
         self.layers.truncate(idx + 1);
-        // dropped layers release their pages: recompute the budget total
-        self.total = self
-            .layers
-            .iter()
-            .map(|l| l.values().filter(|s| matches!(s, MPage::Data(_))).count() * self.bs)
-            .sum();
     }
 }
 
@@ -371,6 +367,86 @@ fn zero_write_costs_no_page() {
 }
 
 #[test]
+fn dedup_shares_identical_pages() {
+    // spec: 05-ghost §13 (Page Elision: dedup by content hash) + §14
+    // (measured memory saving). N identical non-zero pages occupy ONE
+    // pool entry — pages_used stays 1 and reads still return the data.
+    const BS: usize = 512;
+    let backing = vec![0x5Au8; 8 * BS];
+    let cfg = GhostConfig {
+        block_shift: 9,
+        // Budget fits exactly ONE unique page: without dedup the second
+        // identical write would already fail.
+        ram_budget: BS,
+        on_full: OnFull::SnapshotAbort,
+        compress: false,
+        warm_survive: false,
+    };
+    let mut region = vec![0u8; HEADER_SIZE];
+    let mut g = ok(GhostLayer::new(
+        RamBacking {
+            bs: BS as u32,
+            data: backing,
+        },
+        &mut region,
+        cfg,
+    ));
+    let page = vec![0xC3u8; BS];
+    for lba in 0..4u64 {
+        ok(g.write(lba, &page));
+    }
+    assert_eq!(g.stats().pages_used, 1, "4 identical pages → 1 stored page");
+    let mut buf = vec![0u8; BS];
+    ok(g.read(3, &mut buf));
+    assert!(
+        buf.iter().all(|&b| b == 0xC3),
+        "dedup must not corrupt reads"
+    );
+
+    // A different page is a second unique entry → budget exhausted.
+    let other = vec![0x5Eu8; BS];
+    assert_eq!(g.write(4, &other), Err(GhostError::Full));
+}
+
+#[test]
+fn dedup_pool_survives_rollback() {
+    // spec: 05-ghost §13 + §6: the pool is a session high-water mark —
+    // rollback frees entries, not the shared page bytes (bounded by
+    // ram_budget, so this can never exceed the configured cap).
+    const BS: usize = 512;
+    let backing = vec![0x11u8; 8 * BS];
+    let cfg = GhostConfig {
+        block_shift: 9,
+        ram_budget: 2 * BS,
+        on_full: OnFull::SnapshotAbort,
+        compress: false,
+        warm_survive: false,
+    };
+    let mut region = vec![0u8; HEADER_SIZE];
+    let mut g = ok(GhostLayer::new(
+        RamBacking {
+            bs: BS as u32,
+            data: backing,
+        },
+        &mut region,
+        cfg,
+    ));
+    let a = vec![0xAAu8; BS];
+    let b = vec![0xBBu8; BS];
+    ok(g.write(0, &a));
+    ok(g.write(1, &b));
+    assert_eq!(g.stats().pages_used, 2);
+    let cid = ok(g.checkpoint("cp"));
+    ok(g.rollback(cid));
+    // The two pages remain pooled: a *third* distinct page still overflows.
+    let c = vec![0xCCu8; BS];
+    assert_eq!(g.write(2, &c), Err(GhostError::Full));
+    // …but rewriting a known page is free again.
+    ok(g.write(2, &a));
+    assert_eq!(g.stats().pages_used, 2);
+}
+
+#[test]
 fn rollback_restores_exact_state() {
     const BS: usize = 512;
     let mut rng = Xorshift::new(11);
@@ -435,10 +511,17 @@ fn on_full_policies_block_or_report_unsupported() {
         &mut region,
         cfg,
     ));
-    let page = vec![1u8; BS];
+    // Distinct page contents per LBA — identical pages dedup to one pool
+    // entry (docs/05 §13) and would never exhaust the budget.
+    let mut page = vec![0u8; BS];
+    page[0] = 1;
     ok(g.write(0, &page));
-    ok(g.write(1, &page));
-    assert_eq!(g.write(2, &page), Err(GhostError::Full));
+    let mut page2 = vec![0u8; BS];
+    page2[0] = 2;
+    ok(g.write(1, &page2));
+    let mut page3 = vec![0u8; BS];
+    page3[0] = 3;
+    assert_eq!(g.write(2, &page3), Err(GhostError::Full));
     assert_eq!(g.stats().blocked_write_attempts, 1);
     assert_eq!(g.backing().bytes(), &backing[..]);
 
@@ -460,7 +543,9 @@ fn on_full_policies_block_or_report_unsupported() {
         cfg2,
     ));
     ok(g2.write(0, &page));
-    assert_eq!(g2.write(1, &page), Err(GhostError::PolicyUnsupported));
+    // A *different* page must overflow the 1-page budget (dedup would
+    // otherwise share the identical content for free).
+    assert_eq!(g2.write(1, &page2), Err(GhostError::PolicyUnsupported));
 
     let mut region3 = vec![0u8; HEADER_SIZE];
     let cfg3 = GhostConfig {
@@ -479,7 +564,7 @@ fn on_full_policies_block_or_report_unsupported() {
         cfg3,
     ));
     ok(g3.write(0, &page));
-    assert_eq!(g3.write(1, &page), Err(GhostError::PolicyUnsupported));
+    assert_eq!(g3.write(1, &page2), Err(GhostError::PolicyUnsupported));
 }
 
 #[test]
@@ -547,6 +632,63 @@ fn branch_is_independent_snapshot() {
         !b.entries.contains_key(&2),
         "branch snapshot is frozen at its checkpoint"
     );
+}
+
+#[test]
+fn branches_can_be_compared() {
+    // spec: 05-ghost §6 (branch "للمقارنة أو تجربة بدائل") — the acceptance
+    // for P4-07 needs branch *comparison*, not just creation: diff the
+    // frozen entry maps of two branches taken at different checkpoints.
+    const BS: usize = 512;
+    let backing = vec![0u8; 8 * BS];
+    let cfg = GhostConfig {
+        block_shift: 9,
+        ram_budget: 16 * BS,
+        on_full: OnFull::SnapshotAbort,
+        compress: false,
+        warm_survive: false,
+    };
+    let mut region = vec![0u8; HEADER_SIZE];
+    let mut g = ok(GhostLayer::new(
+        RamBacking {
+            bs: BS as u32,
+            data: backing,
+        },
+        &mut region,
+        cfg,
+    ));
+    let a = vec![0xAAu8; BS];
+    let b = vec![0xBBu8; BS];
+    ok(g.write(1, &a));
+    let c1 = ok(g.checkpoint("c1"));
+    let br_a = ok(g.branch(c1));
+    ok(g.write(1, &b)); // same LBA, different content after c1
+    ok(g.write(2, &b)); // new LBA after c1
+    let c2 = ok(g.checkpoint("c2"));
+    let br_b = ok(g.branch(c2));
+
+    let ea = &g.branches()[&br_a.0].entries;
+    let eb = &g.branches()[&br_b.0].entries;
+    // LBA 1 differs between the snapshots; LBA 2 exists only in br_b.
+    let differ: Vec<u64> = ea
+        .keys()
+        .chain(eb.keys())
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|l| ea.get(l) != eb.get(l))
+        .collect();
+    assert_eq!(differ, vec![1, 2], "branch diff must isolate changed LBAs");
+    // And the logical reads still serve each snapshot's own content:
+    // br_a froze LBA1 = 0xAA, br_b froze LBA1 = 0xBB.
+    match ea.get(&1) {
+        Some(PageState::Data(p)) => assert!(p.iter().all(|&x| x == 0xAA)),
+        other => panic!("br_a lba1 unexpected: {other:?}"),
+    }
+    match eb.get(&1) {
+        Some(PageState::Data(p)) => assert!(p.iter().all(|&x| x == 0xBB)),
+        other => panic!("br_b lba1 unexpected: {other:?}"),
+    }
 }
 
 #[test]

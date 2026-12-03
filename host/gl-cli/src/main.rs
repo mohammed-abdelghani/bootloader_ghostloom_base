@@ -14,14 +14,18 @@ use std::process::ExitCode;
 
 mod advise;
 mod chaos_cmd;
+mod companion;
 mod device_new;
 mod doctor;
 mod explain;
+mod gdb;
 mod gltoml;
 mod link_client;
 mod new_board;
+mod policy;
 mod session_cmd;
 mod ui;
+mod wear;
 mod webconsole;
 
 use ui::{Palette, SYM_BULLET, SYM_ERR, SYM_OK, SYM_WARN, Sev};
@@ -90,6 +94,22 @@ const COMMANDS: &[(&str, &str)] = &[
         "يفحص الجهاز ويقترح قيم Profile ويعرض النضج (docs/11 §1)",
     ),
     (
+        "gl policy list|show|check [args]",
+        "حزم السياسة الجاهزة: عرض واختبار Profile ضد سياسات (P5-08)",
+    ),
+    (
+        "gl companion <session-dir> [--watch SECS]",
+        "عرض مرافق محلي لجلسة .ghost: manifest + آخر الأحداث (P5-14)",
+    ),
+    (
+        "gl gdb <host:port> read|write|regs|step|cont|break|status ...",
+        "عميل gdb-remote (RSP) لأمر واحد: ذاكرة/سجلات/تنفيذ (P3-18)",
+    ),
+    (
+        "gl wear [--partition GB] [--erase MB] [--pe N] [--wa F] [--rate MB/day]",
+        "تقدير بلى الفلاش لثلاثة سيناريوهات (P4-09)",
+    ),
+    (
         "gl bisect --build \"<cmd>\" [خيارات ci]",
         "بحث git-bisect: يبني المرشح ويقيسه بأنماط ci (docs/11 §4)",
     ),
@@ -135,6 +155,10 @@ fn main() -> ExitCode {
         Some("run") => cmd_run(&args[1..]),
         Some("duel") => cmd_duel(&args[1..]),
         Some("doctor") => cmd_doctor(&args[1..]),
+        Some("policy") => cmd_policy(&args[1..]),
+        Some("companion") => cmd_companion(&args[1..]),
+        Some("gdb") => cmd_gdb(&args[1..]),
+        Some("wear") => cmd_wear(&args[1..]),
         Some("advise") => cmd_advise(&args[1..]),
         Some("passport") => cmd_passport(&args[1..]),
         Some("webconsole") => cmd_webconsole(&args[1..]),
@@ -1798,7 +1822,14 @@ fn cmd_webconsole(args: &[String]) -> ExitCode {
     );
     println!("{} Ctrl-C to stop", p.dim("press"));
     let shared_srv = std::sync::Arc::clone(&shared);
-    let res = webconsole::serve(&bind, port, shared_srv, sink);
+    // P4-18: remote binds must carry a shared token — the UI is a debug
+    // surface and must never be open to the LAN by accident.
+    let loopback = matches!(bind.as_str(), "127.0.0.1" | "localhost" | "::1");
+    let token = arg_value(args, "--token").map(str::to_string);
+    if !loopback && token.is_none() {
+        return fail(CMD, "remote --bind requires --token <secret> (P4-18)");
+    }
+    let res = webconsole::serve(&bind, port, shared_srv, sink, token);
     shared
         .stop
         .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1923,7 +1954,36 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         Ok(p) => p,
         Err(e) => return fail(CMD, &format!("{path}: {e}")),
     };
-    let part = arg_value(args, "--partition").unwrap_or("boot").to_string();
+    // P4-16/P4-17: install pattern letter (docs/18 §6/§7). S = Standalone
+    // (GLB image replaces boot content — full boot manager), R = Recovery
+    // (GLB in the recovery partition only). The mode must be declared in
+    // profile.install.modes; it also picks the default target partition.
+    let mode = arg_value(args, "--mode").map(str::to_string);
+    let mut part = arg_value(args, "--partition").unwrap_or("boot").to_string();
+    if let Some(m) = &mode {
+        let parsed = gl_profile::InstallMode::from_word(m);
+        let declared = prof
+            .install
+            .as_ref()
+            .map(|i| {
+                i.modes
+                    .contains(&parsed.unwrap_or(gl_profile::InstallMode::T))
+            })
+            .unwrap_or(false);
+        if parsed.is_none() {
+            return fail(CMD, &format!("--mode '{m}': unknown (T|I|S|R)"));
+        }
+        if !declared {
+            return fail(
+                CMD,
+                &format!("--mode '{m}' not declared in profile.install.modes"),
+            );
+        }
+        // R targets the recovery partition; S/T/I target boot-class slots.
+        if parsed == Some(gl_profile::InstallMode::R) && !args.iter().any(|a| a == "--partition") {
+            part = "recovery".to_string();
+        }
+    }
     let locked = args.iter().any(|a| a == "--locked");
     let part_size = arg_value(args, "--part-size").and_then(|s| s.parse::<u64>().ok());
     let stock_sha = arg_value(args, "--stock-sha256").map(str::to_string);
@@ -2100,6 +2160,16 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         let mut out = String::new();
         out.push_str(&ui::rule(&p, "install-plan · docs/18 §8"));
         out.push('\n');
+        if let Some(m) = &mode {
+            let pname = match gl_profile::InstallMode::from_word(m) {
+                Some(gl_profile::InstallMode::S) => "S — Standalone (GLB = boot manager)",
+                Some(gl_profile::InstallMode::R) => "R — Recovery (recovery partition only)",
+                Some(gl_profile::InstallMode::T) => "T — Transplant/inject",
+                Some(gl_profile::InstallMode::I) => "I — Inject",
+                None => m.as_str(),
+            };
+            out.push_str(&format!("  {} pattern {pname}\n", ui::badge(&p, Sev::Info)));
+        }
         for (n, s, d) in &checks {
             let mark = match *s {
                 "PASS" => ui::badge(&p, Sev::Ok),
@@ -2611,6 +2681,346 @@ fn cmd_run(args: &[String]) -> ExitCode {
             }
             _ => break, // lock poisoned / link dead
         }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `gl policy list|show|check` — Policy Packs (P5-08). Packs live in
+/// `policies/` at the repo root; `--dir` overrides for tests/other checkouts.
+fn cmd_policy(args: &[String]) -> ExitCode {
+    let dir_arg = args
+        .iter()
+        .position(|a| a == "--dir")
+        .and_then(|i| args.get(i + 1))
+        .map(std::path::PathBuf::from);
+    // --dir consumes its value; rebuild positional list properly.
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--dir" {
+            i += 2;
+            continue;
+        }
+        if !args[i].starts_with("--") {
+            pos.push(&args[i]);
+        }
+        i += 1;
+    }
+    let dir = dir_arg.unwrap_or_else(|| std::path::PathBuf::from("policies"));
+    let packs = policy::list_packs(&dir);
+    let sub = pos.first().copied().unwrap_or("list");
+    match sub {
+        "list" => {
+            let p = Palette::stdout();
+            if packs.is_empty() {
+                println!(
+                    "{}",
+                    p.dim(&format!("no policy packs in {}", dir.display()))
+                );
+                return ExitCode::SUCCESS;
+            }
+            for path in &packs {
+                match policy::load_pack(path) {
+                    Ok(pack) => println!(
+                        "{}  {}  {}",
+                        p.accent(&pack.name),
+                        p.dim(&format!("v{}", pack.version)),
+                        p.dim(&pack.description)
+                    ),
+                    Err(e) => println!("{}  {}", p.err(&path.display().to_string()), p.dim(&e)),
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        "show" => {
+            let Some(name) = pos.get(1) else {
+                return usage();
+            };
+            let path = resolve_pack(&dir, &packs, name);
+            let Some(path) = path else {
+                return fail(
+                    "policy",
+                    &format!("pack '{name}' not found in {}", dir.display()),
+                );
+            };
+            match policy::load_pack(&path) {
+                Ok(pack) => {
+                    println!("name: {}", pack.name);
+                    println!("version: {}", pack.version);
+                    println!("description: {}", pack.description);
+                    println!(
+                        "guard_levels_min: {:?}",
+                        pack.guard_levels_min
+                            .iter()
+                            .map(|g| g.as_str())
+                            .collect::<Vec<_>>()
+                    );
+                    if let Some(m) = pack.ghost_exposure_max {
+                        println!("ghost_exposure_max: {}", m.as_str());
+                    }
+                    for (k, v) in &pack.capabilities {
+                        println!("capability: {k} = {v}");
+                    }
+                    for m in &pack.forbid_install_modes {
+                        println!("forbid_install_mode: {m}");
+                    }
+                    if pack.forbid_headless {
+                        println!("forbid_headless: true");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail("policy", &e),
+            }
+        }
+        "check" => {
+            let Some(profile_path) = pos.get(1) else {
+                return usage();
+            };
+            let prof = match load(profile_path) {
+                Ok(p) => p,
+                Err(e) => return fail("policy", &format!("{profile_path}: {e}")),
+            };
+            let selected: Vec<std::path::PathBuf> = if pos.len() > 2 {
+                pos[2..]
+                    .iter()
+                    .filter_map(|n| resolve_pack(&dir, &packs, n))
+                    .collect()
+            } else {
+                packs.clone()
+            };
+            if selected.is_empty() {
+                return fail("policy", "no packs to check against");
+            }
+            let p = Palette::stdout();
+            let mut all_ok = true;
+            for path in &selected {
+                let pack = match policy::load_pack(path) {
+                    Ok(pk) => pk,
+                    Err(e) => {
+                        all_ok = false;
+                        println!(
+                            "{} {}: {}",
+                            p.err("pack"),
+                            p.dim(&path.display().to_string()),
+                            e
+                        );
+                        continue;
+                    }
+                };
+                let results = policy::check(&prof, &pack);
+                let fails = results.iter().filter(|r| !r.ok).count();
+                println!(
+                    "{} {} — {} rule(s), {} failed",
+                    if fails == 0 {
+                        p.ok("PASS")
+                    } else {
+                        p.err("FAIL")
+                    },
+                    p.accent(&pack.name),
+                    results.len(),
+                    fails
+                );
+                for r in &results {
+                    let mark = if r.ok { p.ok("ok") } else { p.err("XX") };
+                    println!("    {} {} — {}", mark, p.dim(&r.rule), r.detail);
+                }
+                if fails > 0 {
+                    all_ok = false;
+                }
+            }
+            if all_ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        _ => usage(),
+    }
+}
+
+fn resolve_pack(
+    dir: &std::path::Path,
+    packs: &[std::path::PathBuf],
+    name: &str,
+) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    // Accept a bare pack name (matched against file stem or pack `name`)
+    // or an explicit path.
+    let direct = PathBuf::from(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    for path in packs {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stem == name {
+            return Some(path.clone());
+        }
+        if let Ok(pack) = policy::load_pack(path)
+            && pack.name == name
+        {
+            return Some(path.clone());
+        }
+    }
+    let _ = dir;
+    None
+}
+
+/// `gl companion <session-dir> [--watch SECS]` — local companion view of a
+/// `.ghost` session (P5-14). `--watch N` re-renders every N seconds until
+/// interrupted; default is a single snapshot.
+fn cmd_companion(args: &[String]) -> ExitCode {
+    let mut watch: Option<u64> = None;
+    let mut target: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--watch" => {
+                watch = args.get(i + 1).and_then(|s| s.parse().ok());
+                i += 2;
+            }
+            s if !s.starts_with("--") && target.is_none() => {
+                target = Some(s);
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let Some(t) = target else { return usage() };
+    let dir = session_cmd::session_dir(t);
+    if !dir.is_dir() {
+        return fail(
+            "companion",
+            &format!("not a session dir: {}", dir.display()),
+        );
+    }
+    loop {
+        let view = companion::snapshot(&dir);
+        print!("{}", companion::render(&view));
+        match watch {
+            Some(secs) => {
+                std::thread::sleep(std::time::Duration::from_secs(secs.max(1)));
+            }
+            None => break,
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `gl gdb <host:port> <cmd>` — one-shot gdb-remote (RSP) commands (P3-18).
+/// Works against QEMU `-s`/`-gdb tcp::1234` and any conforming stub.
+fn cmd_gdb(args: &[String]) -> ExitCode {
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let (Some(addr), Some(sub)) = (args.first(), args.get(1)) else {
+        return usage();
+    };
+    let mut stream = match TcpStream::connect(addr) {
+        Ok(s) => s,
+        Err(e) => return fail("gdb", &format!("connect {addr}: {e}")),
+    };
+    let t = Duration::from_secs(5);
+    gdb::negotiate(&mut stream, t);
+    let hex_addr = |s: Option<&String>| -> Result<u64, String> {
+        let s = s.ok_or("missing address")?;
+        u64::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|e| e.to_string())
+    };
+    let result: Result<String, String> = (|| match sub.as_str() {
+        "read" => {
+            let a = hex_addr(args.get(2))?;
+            let len = usize::from_str_radix(
+                args.get(3)
+                    .map(|s| s.as_str())
+                    .unwrap_or("10")
+                    .trim_start_matches("0x"),
+                16,
+            )
+            .map_err(|e| e.to_string())?;
+            let mem = gdb::read_mem(&mut stream, a, len, t)?;
+            Ok(format!("{a:#x}: {}", gdb::tohex(&mem)))
+        }
+        "write" => {
+            let a = hex_addr(args.get(2))?;
+            let data = gdb::unhex(args.get(3).map(|s| s.as_str()).unwrap_or(""))?;
+            let resp = gdb::roundtrip(
+                &mut stream,
+                &format!("M{a:x},{:x}:{}", data.len(), gdb::tohex(&data)),
+                t,
+            )?;
+            Ok(format!("write {a:#x} {}B → {resp}", data.len()))
+        }
+        "regs" => {
+            let resp = gdb::roundtrip(&mut stream, "g", t)?;
+            if resp.starts_with('E') {
+                Err(format!("stub error {resp}"))
+            } else {
+                Ok(format!("regs: {}", &resp[..resp.len().min(128)]))
+            }
+        }
+        "step" => gdb::roundtrip(&mut stream, "s", t),
+        "cont" => gdb::roundtrip(&mut stream, "c", t),
+        "break" => {
+            let a = hex_addr(args.get(2))?;
+            gdb::roundtrip(&mut stream, &format!("Z0,{a:x},4"), t)
+        }
+        "status" => gdb::roundtrip(&mut stream, "?", t),
+        other => Err(format!("unknown gdb subcommand '{other}'")),
+    })();
+    match result {
+        Ok(out) => {
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail("gdb", &e),
+    }
+}
+
+/// `gl wear` — flash wear estimator (P4-09). Defaults model an 8 GiB
+/// partition / 4 MiB erase / 3000 P/E / WA 4 — all UNVERIFIED until
+/// datasheets land (O-06); every flag overrides one input.
+fn cmd_wear(args: &[String]) -> ExitCode {
+    let mut i = wear::WearInput {
+        partition_bytes: 8 << 30,
+        erase_block: 4 << 20,
+        pe_cycles: 3000,
+        wa: 4.0,
+        bytes_per_day: 0,
+    };
+    let mut j = 0;
+    while j < args.len() {
+        let val = |k: usize| args.get(k).and_then(|s| s.parse::<f64>().ok());
+        match args[j].as_str() {
+            "--partition" => {
+                i.partition_bytes = (val(j + 1).unwrap_or(8.0) * (1u64 << 30) as f64) as u64
+            }
+            "--erase" => i.erase_block = (val(j + 1).unwrap_or(4.0) * (1u64 << 20) as f64) as u64,
+            "--pe" => i.pe_cycles = val(j + 1).unwrap_or(3000.0) as u32,
+            "--wa" => i.wa = val(j + 1).unwrap_or(4.0),
+            "--rate" => i.bytes_per_day = (val(j + 1).unwrap_or(0.0) * (1u64 << 20) as f64) as u64,
+            _ => {}
+        }
+        j += 1;
+    }
+    println!(
+        "wear model: partition={}MiB erase={}KiB pe={} wa={} (UNVERIFIED params — O-06)",
+        i.partition_bytes >> 20,
+        i.erase_block >> 10,
+        i.pe_cycles,
+        i.wa
+    );
+    for (name, mib) in wear::SCENARIOS {
+        let mut inp = i.clone();
+        inp.bytes_per_day = *mib;
+        let e = wear::estimate(&inp);
+        let days = if e.days_to_wear.is_infinite() {
+            "∞".to_string()
+        } else {
+            format!(
+                "{:.0} days ({:.1} years)",
+                e.days_to_wear,
+                e.days_to_wear / 365.25
+            )
+        };
+        println!("  {name:<24} {:>6} MiB/day flash → {}", mib >> 20, days);
     }
     ExitCode::SUCCESS
 }

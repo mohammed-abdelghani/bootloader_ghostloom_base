@@ -253,6 +253,7 @@ pub fn serve(
     port: u16,
     shared: Arc<Shared>,
     send_input: InputSink,
+    token: Option<String>,
 ) -> Result<(), String> {
     let listener =
         TcpListener::bind((bind, port)).map_err(|e| format!("bind {bind}:{port}: {e}"))?;
@@ -264,7 +265,8 @@ pub fn serve(
             Ok((stream, _)) => {
                 let shared = Arc::clone(&shared);
                 let send_input = Arc::clone(&send_input);
-                std::thread::spawn(move || handle_conn(stream, shared, send_input));
+                let token = token.clone();
+                std::thread::spawn(move || handle_conn(stream, shared, send_input, token));
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(20));
@@ -275,7 +277,12 @@ pub fn serve(
     Ok(())
 }
 
-fn handle_conn(mut stream: TcpStream, shared: Arc<Shared>, send_input: InputSink) {
+fn handle_conn(
+    mut stream: TcpStream,
+    shared: Arc<Shared>,
+    send_input: InputSink,
+    token: Option<String>,
+) {
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut buf = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
@@ -295,6 +302,38 @@ fn handle_conn(mut stream: TcpStream, shared: Arc<Shared>, send_input: InputSink
         }
     };
     let Some(req) = req else { return };
+    // P4-18 Remote UI: a shared token gates every endpoint when set —
+    // required for non-loopback binds (enforced in cmd_webconsole).
+    if let Some(t) = &token {
+        let via_query = req
+            .path
+            .split('?')
+            .nth(1)
+            .is_some_and(|q| q.split('&').any(|kv| kv == format!("token={t}")));
+        let via_header = req.header("x-gl-token") == Some(t.as_str());
+        // The page's JS (EventSource/fetch) cannot set headers, so a
+        // query-token login plants a cookie the browser replays.
+        let via_cookie = req
+            .header("cookie")
+            .is_some_and(|c| c.split(';').any(|p| p.trim() == format!("gl_token={t}")));
+        if !via_query && !via_header && !via_cookie {
+            let _ = stream.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\nunauthorized: pass ?token= or X-GL-Token",
+            );
+            return;
+        }
+        if via_query && matches!(req.path.split('?').next(), Some("/") | Some("/index.html")) {
+            let body = PAGE.as_bytes();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\nset-cookie: gl_token={t}; path=/; httponly\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream
+                .write_all(head.as_bytes())
+                .and_then(|_| stream.write_all(body));
+            return;
+        }
+    }
     let mut input = send_input.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(resp) = route(&req, &shared, &mut *input, &mut stream) {
         let _ = stream.write_all(&resp);

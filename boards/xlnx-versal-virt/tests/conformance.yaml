@@ -1,0 +1,5 @@
+# Device conformance overrides (docs/14 §4, ADR-0025).
+# `cargo xtask conformance --device <name>` runs C-01…C-11; entries here
+# document *why* a check is skipped for THIS device. Capability gaps are
+# reported automatically — list a skip only to override/annotate.
+skips: []

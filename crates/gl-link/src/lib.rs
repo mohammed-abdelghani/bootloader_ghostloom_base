@@ -19,6 +19,7 @@ pub mod crc32c;
 pub mod device;
 pub mod frame;
 pub mod handshake;
+pub mod lz4;
 pub mod msgs;
 pub mod payload;
 pub mod sha256;
