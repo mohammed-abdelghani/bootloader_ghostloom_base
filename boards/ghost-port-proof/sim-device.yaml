@@ -13,8 +13,14 @@ qemu:
   payload: elf
   dumpdtb: false
   extra_args:
-    # SD card for sd0 (SDHCI @ 0xFE300000): sparse 512 MiB raw image —
+    # SD card for sd0 (SDHCI @ 0xFE300000): sparse 4 GiB raw image —
     # build.rs creates it (raspi4b requires power-of-2 card size; vvfat's
-    # ~504 MiB is rejected — measured).
+    # ~504 MiB is rejected — measured; >2 GiB so QEMU negotiates SDHC/CSD v2).
     - "-drive"
     - "if=sd,index=0,format=raw,file=target/ghost-port-proof-sd0.img"
+  block_images:
+    # SD card backing sd0 — materialized sparse so a fresh checkout or
+    # `cargo clean` never breaks the boot (C-08 tampers bytes itself).
+    # >2 GiB so QEMU negotiates SDHC (CSD v2); ≤2 GiB = SDSC/CSD v1,
+    # which the firmware driver does not decode (measured).
+    - {file: target/ghost-port-proof-sd0.img, size: 4294967296}  # 4 GiB

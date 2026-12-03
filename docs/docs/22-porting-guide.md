@@ -79,7 +79,8 @@ cargo xtask conformance --device <name>        # C-01…C-11
 **القياس:** ملفات الجهاز = 10 (scaffold + BSP)؛ أسطر BSP حقيقية ≈ 250؛
 زمن التنفيذ بعد الـ scaffold ≈ ساعة تنقيح/قياس؛ تعديلات `crates/` = **صفر**
 (`git diff --stat` يُظهر `boards/ghost-port-proof/` + سطر `Cargo.toml`
-workspace فقط). conformance على `ghost-port-proof`: **C-01/C-02/C-04/
-C-05/C-06/C-11 PASS**؛ الباقي SKIP بقدر مُعلنة (`storage` virtio غير
-موجود على raspi4b → C-03/C-07/C-08؛ `dram_retention` غير مُعلنة → C-10؛
-M0 → C-09).
+workspace فقط). conformance على `ghost-port-proof`: **C-01/C-02/C-03/
+C-04/C-05/C-06/C-07/C-08/C-11 PASS** (9)؛ الباقي SKIP بقدر مُعلنة
+(`dram_retention` غير مُعلنة → C-10؛ M0 → C-09). ملاحظة: C-03/C-07/C-08
+تعمل عبر `gl_drivers::sdhci::SdhciBlk` على كارت SD حقيقي — لا حاجة لجهاز
+virtio على الجهاز الجديد؛ أي controller `BlockRead` آخر يكفي.

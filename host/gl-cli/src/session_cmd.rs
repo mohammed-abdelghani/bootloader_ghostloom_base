@@ -752,4 +752,117 @@ mod tests {
         assert!(!err.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn replay_success_uploads_recorded_images() {
+        use gl_link::handshake::DeviceInfo;
+        use gl_link::payload;
+        use std::collections::BTreeMap;
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        // Recorded session: manifest + images/<name> with known bytes —
+        // the `.ghost` directory layout replay consumes (docs/11 §5).
+        let dir = tmp_dir("replay-ok");
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        std::fs::write(manifest_in(&dir), sample_manifest().to_yaml()).unwrap();
+        let payloads: [(&str, &[u8]); 3] = [
+            ("kernel", b"fake kernel image bytes"),
+            ("dtb", b"fake dtb bytes"),
+            ("initrd", b"fake initrd bytes"),
+        ];
+        for (name, bytes) in &payloads {
+            std::fs::write(dir.join("images").join(name), bytes).unwrap();
+        }
+
+        // Fake device: the real DeviceSession state machine on a loopback
+        // TCP link, recording what lands in its ImageSink.
+        #[derive(Default)]
+        struct RecSink {
+            files: BTreeMap<u32, (u8, Vec<u8>)>,
+        }
+        impl gl_link::ImageSink for RecSink {
+            fn begin(&mut self, id: u32, role: u8, _size: u64) -> Result<(), (u8, &'static str)> {
+                self.files.insert(id, (role, Vec::new()));
+                Ok(())
+            }
+            fn write(
+                &mut self,
+                id: u32,
+                offset: u64,
+                data: &[u8],
+            ) -> Result<u64, (u8, &'static str)> {
+                let Some((_, buf)) = self.files.get_mut(&id) else {
+                    return Err((gl_link::NAK_BAD_OFFSET, "unknown id"));
+                };
+                if offset as usize != buf.len() {
+                    return Err((gl_link::NAK_BAD_OFFSET, "gap"));
+                }
+                buf.extend_from_slice(data);
+                Ok(offset + data.len() as u64)
+            }
+            fn end(&mut self, id: u32) -> Result<(), (u8, &'static str)> {
+                if self.files.contains_key(&id) {
+                    Ok(())
+                } else {
+                    Err((gl_link::NAK_BAD_OFFSET, "unknown id"))
+                }
+            }
+        }
+        struct NullConsole;
+        impl gl_link::Console for NullConsole {
+            fn write(&mut self, _b: &[u8]) {}
+            fn read(&mut self, _b: &mut [u8]) -> usize {
+                0
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut link = gl_link::TcpLink::from_stream(stream).unwrap();
+            let digest = gl_link::sha256(b"test-profile");
+            let mut device_id = [0u8; 16];
+            device_id.copy_from_slice(&digest[..16]);
+            let info = DeviceInfo {
+                device_id,
+                profile_hash: digest,
+                maturity: payload::MATURITY_TESTED,
+                caps: payload::CAP_CONSOLE | payload::CAP_FILE | payload::CAP_SESSION,
+            };
+            let mut session = gl_link::DeviceSession::new(info, RecSink::default());
+            let mut console = NullConsole;
+            while !session.is_done() {
+                if session.poll(&mut link, &mut console).is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            // Flush the SESSION_CLOSE reply like gl-simdev does.
+            let _ = session.poll(&mut link, &mut console);
+            let files = session
+                .sink()
+                .files
+                .iter()
+                .map(|(id, (role, bytes))| (*id, *role, bytes.clone()))
+                .collect::<Vec<_>>();
+            let _ = tx.send(files);
+        });
+
+        let out = replay_session(&dir, &format!("tcp:127.0.0.1:{port}"), 10).unwrap();
+        assert!(out.contains("replayed 3 image(s)"), "unexpected: {out}");
+
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("device thread did not report");
+        assert_eq!(got.len(), 3, "expected 3 uploaded images: {got:?}");
+        for (name, bytes) in &payloads {
+            let role = role_of(name).unwrap();
+            let entry = got.iter().find(|(_, r, _)| *r == role).unwrap();
+            assert_eq!(&entry.2[..], *bytes, "image {name} content mismatch");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

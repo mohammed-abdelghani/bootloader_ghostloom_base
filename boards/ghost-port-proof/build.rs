@@ -131,9 +131,12 @@ fn main() {
         .unwrap_or_else(|e| panic!("write machine_dtb.s: {e}"));
 
     // SD card backing for sd0 (SDHCI @ 0xFE300000): raspi4b requires a
-    // power-of-2 card size (measured: vvfat's ~504 MiB is rejected). A
-    // sparse 512 MiB raw image in target/ is a valid blank card and costs
-    // no real disk. sim-device.yaml references this stable path.
+    // power-of-2 card size (measured: vvfat's ~504 MiB is rejected), and
+    // QEMU's sd.c treats ≤2 GiB cards as SDSC (CSD v1) — the firmware
+    // SDHCI driver decodes CSD v2 only, so the image must exceed
+    // SDSC_MAX_CAPACITY to negotiate SDHC/CCS. A sparse 4 GiB raw image
+    // in target/ is a valid blank card and costs no real disk.
+    // sim-device.yaml references this stable path.
     let manifest =
         env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| panic!("CARGO_MANIFEST_DIR unset"));
     let img = Path::new(&manifest).join("../../target/ghost-port-proof-sd0.img");
@@ -142,7 +145,7 @@ fn main() {
     }
     if !img.exists() {
         let f = fs::File::create(&img).unwrap_or_else(|e| panic!("create sd0 image: {e}"));
-        f.set_len(512 << 20)
+        f.set_len(4 << 30)
             .unwrap_or_else(|e| panic!("size sd0 image: {e}")); // sparse
     }
     println!("cargo:rerun-if-changed=build.rs");

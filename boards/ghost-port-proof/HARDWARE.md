@@ -26,8 +26,9 @@ provenance log.
   exception return*, measured via `-d guest_errors`), `SPSR_EL3 = EL1h`,
   `ELR_EL3 = _entry`, `x0 = __machine_dtb`, `eret`.
 - `build.rs`: emits a minimal machine FDT (`/memory` node with `reg` for
-  `arch::ram_regions`) into `.machine_dtb`, and creates the sparse 512 MiB
-  SD image `target/ghost-port-proof-sd0.img`.
+  `arch::ram_regions`) into `.machine_dtb`, and creates the sparse 4 GiB
+  SD image `target/ghost-port-proof-sd0.img` (>2 GiB so QEMU negotiates
+  SDHC/CSD v2 — ≤2 GiB gives SDSC/CSD v1, which the driver rejects).
 - `linker.ld`: `ENTRY(gl_boot_stub)`; `.text.el3boot` is placed FIRST —
   raspi4b `-kernel` enters at the load base (`.text` start = `0x40080000`),
   not necessarily `e_entry` (measured: ELR was `0x40080000` while `e_entry`
@@ -42,4 +43,7 @@ S5: no guest kernel at image_addrs.kernel — safe halt
 ```
 
 `cargo xtask qemu --board ghost-port-proof` → `R0 banner observed — PASS`.
-`cargo xtask conformance --device ghost-port-proof` → C-01/C-02/C-04 PASS.
+`cargo xtask conformance --device ghost-port-proof` → **9 PASS**
+(C-01/02/03/04/05/06/07/08/11); C-09/C-10 SKIP بقدرة غير مُعلنة.
+Storage verify (C-03/07/08) يعمل عبر `gl_drivers::sdhci::SdhciBlk` —
+PIO poll على controller @ `0xFE300000`، SDHC/CSD v2.

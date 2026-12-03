@@ -139,12 +139,13 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
         "C-03" | "C-07" | "C-08" => {
             if spec.map(|s| s.kind.as_str()) == Some("software") {
                 Some("software device has no firmware verify path".into())
-            } else if !profile
-                .storage
-                .iter()
-                .any(|s| s.kind == gl_profile::StorageType::Virtio)
-            {
-                Some("no virtio storage — firmware verify reads virtio-mmio only".into())
+            } else if !profile.storage.iter().any(|s| {
+                matches!(
+                    s.kind,
+                    gl_profile::StorageType::Virtio | gl_profile::StorageType::Sd
+                )
+            }) {
+                Some("no sd/virtio storage — firmware verify has no read driver for the declared kinds".into())
             } else {
                 None
             }
@@ -153,7 +154,11 @@ fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) ->
             if spec.map(|s| s.kind.as_str()) == Some("software") {
                 Some("software device has no firmware guest handoff".into())
             } else if profile.device.arch.as_str() != "aarch64" {
-                Some("guest handoff implemented for aarch64 only".into())
+                Some(
+                    "harness gap — riscv64 guest handoff not implemented \
+                     (S8 jump_to_guest is aarch64-only; conf-probe is aarch64)"
+                        .into(),
+                )
             } else {
                 None
             }
@@ -283,11 +288,17 @@ fn spawn_link_endpoint(
 fn wait_port(addr: &str, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if TcpStream::connect(addr).is_ok() {
-            // The probe connection consumes one accept on gl-simdev — that
-            // is harmless (it becomes a session that closes immediately),
-            // but for `sessions: 1` devices it would burn the only slot.
-            // Drop it quickly; DeviceSession tolerates an instant close.
+        if let Ok(probe) = TcpStream::connect(addr) {
+            // The probe connection consumes one accept on the endpoint.
+            // For `sessions: 1` gl-simdev that burns the only slot — but
+            // dropping instantly leaves a half-dead connection in QEMU's
+            // chard accept queue; under TCG load the queue stays full and
+            // the real Probe::connect SYN is dropped → ETIMEDOUT (measured
+            // flake on qemu-riscv64-virt). Hold the probe briefly so the
+            // endpoint's main loop accepts + drains it before we return.
+            std::thread::sleep(Duration::from_millis(400));
+            drop(probe);
+            std::thread::sleep(Duration::from_millis(400));
             return true;
         }
         std::thread::sleep(Duration::from_millis(100));

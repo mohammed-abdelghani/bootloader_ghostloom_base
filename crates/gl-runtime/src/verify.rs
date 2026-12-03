@@ -7,18 +7,20 @@
 //! access is `BlockRead`-only (INV-1): the verify path has no write
 //! capability by type, so "no writes" is structural, not a promise.
 //!
-//! Only storage kinds with a firmware read driver participate — today that
-//! is `virtio` ([`gl_drivers::VirtioBlk`]); other kinds are skipped and the
-//! host reports the capability gap. Partition geometry is not in the
+//! Only storage kinds with a firmware read driver participate —
+//! `virtio` ([`gl_drivers::VirtioBlk`]) and `sd` ([`gl_drivers::SdhciBlk`],
+//! PIO poll mode); other kinds are skipped and the host reports the
+//! capability gap. Partition geometry is not in the
 //! profile schema yet, so the verified range is the device head bounded by
 //! [`VERIFY_MAX_BLOCKS`] — documented limitation until partition tables
 //! land (phase 3+).
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 use gl_drivers::virtio_blk::{AvailRing, Desc, QueueMemory, UsedRing};
-use gl_drivers::{AllowedRange, Allowlist, VirtioBlk};
+use gl_drivers::{AllowedRange, Allowlist, SdhciBlk, VirtioBlk};
 use gl_hal::BlockRead;
 use gl_link::payload;
 use gl_link::{crc32c, device::DeviceSession};
@@ -26,7 +28,11 @@ use gl_link::{crc32c, device::DeviceSession};
 use crate::link::RamSink;
 
 /// Verified window per device: 8192 × 512 B = 4 MiB → 32 KiB of CRCs.
-const VERIFY_MAX_BLOCKS: u64 = 8192;
+/// SDHCI is PIO-polled — every block costs ~130 trapped MMIO reads, so
+/// its window is smaller (still MiB-scale; partition geometry is a
+/// documented limitation until phase 3+ tables land).
+const VERIFY_MAX_BLOCKS_VIRTIO: u64 = 8192;
+const VERIFY_MAX_BLOCKS_SD: u64 = 2048;
 const BLOCK: usize = 512;
 
 /// virtio split-ring memory for one device (desc + avail + used), carved
@@ -53,7 +59,7 @@ fn queue_memory() -> QueueMemory {
 /// One verified storage device: driver + per-block CRC plan.
 struct VerifyDev {
     id: String,
-    blk: VirtioBlk,
+    blk: Box<dyn BlockRead>,
     /// Flat per-block CRC32C over `[0, blocks)` — the Pre-Verify snapshot.
     crcs: Vec<u32>,
     blocks: u64,
@@ -98,7 +104,10 @@ impl SessionVerify {
         let profile = &crate::ctx().profile;
         for st in &profile.storage {
             let Some(base) = st.base else { continue };
-            if st.kind != gl_profile::StorageType::Virtio {
+            if !matches!(
+                st.kind,
+                gl_profile::StorageType::Virtio | gl_profile::StorageType::Sd
+            ) {
                 continue;
             }
             let hit = st
@@ -108,7 +117,7 @@ impl SessionVerify {
             if !hit {
                 continue;
             }
-            match self.verify_one(st.id.as_str(), base) {
+            match self.verify_one(st.id.as_str(), base, st.kind) {
                 Ok(dev) => {
                     let mut line = String::new();
                     let _ = write!(
@@ -185,12 +194,34 @@ impl SessionVerify {
         }
     }
 
-    /// Probe + initialize one virtio storage device and snapshot its head.
-    fn verify_one(&mut self, id: &str, base: u64) -> Result<VerifyDev, String> {
-        let allow = Allowlist::single(AllowedRange { base, size: 0x200 });
-        let mut blk =
-            VirtioBlk::new(base, allow, queue_memory()).map_err(|e| alloc::format!("{e}"))?;
-        let blocks = blk.num_blocks().min(VERIFY_MAX_BLOCKS);
+    /// Probe + initialize one storage device and snapshot its head.
+    /// `kind` selects the driver: virtio-mmio needs the 0x200 register
+    /// window, SDHCI fits the profile-declared 0x100.
+    fn verify_one(
+        &mut self,
+        id: &str,
+        base: u64,
+        kind: gl_profile::StorageType,
+    ) -> Result<VerifyDev, String> {
+        let size = match kind {
+            gl_profile::StorageType::Sd => 0x100,
+            _ => 0x200,
+        };
+        let allow = Allowlist::single(AllowedRange { base, size });
+        let mut blk: Box<dyn BlockRead> = match kind {
+            gl_profile::StorageType::Virtio => Box::new(
+                VirtioBlk::new(base, allow, queue_memory()).map_err(|e| alloc::format!("{e}"))?,
+            ),
+            gl_profile::StorageType::Sd => {
+                Box::new(SdhciBlk::new(base, allow).map_err(|e| alloc::format!("{e}"))?)
+            }
+            _ => return Err(alloc::string::String::from("no read driver")),
+        };
+        let max_blocks = match kind {
+            gl_profile::StorageType::Sd => VERIFY_MAX_BLOCKS_SD,
+            _ => VERIFY_MAX_BLOCKS_VIRTIO,
+        };
+        let blocks = blk.num_blocks().min(max_blocks);
         let mut crcs = Vec::with_capacity(blocks as usize);
         let mut buf = [0u8; BLOCK];
         for lba in 0..blocks {

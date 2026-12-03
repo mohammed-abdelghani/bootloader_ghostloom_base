@@ -44,7 +44,7 @@ pub use payload::{
 /// `gl_link::open_link` without taking a direct gl-hal dependency
 /// (docs/13 §4 keeps gl-hal out of host crates).
 #[cfg(feature = "std")]
-pub use gl_hal::{ByteLink, LinkError};
+pub use gl_hal::{ByteLink, Console, LinkError};
 
 #[cfg(feature = "std")]
 pub use transport::{TcpLink, UartLink, open_link};

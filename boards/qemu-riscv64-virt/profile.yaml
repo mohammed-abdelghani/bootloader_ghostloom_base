@@ -20,26 +20,35 @@ memory:
   image_addrs: {kernel: 0x84000000, dtb: 0x86000000, initrd: 0x87000000}  # UNVERIFIED
 console:
   primary: {type: ns16550, base: 0x10000000, baud: 115200, inherited: true}  # UNVERIFIED: QEMU virt UART0
-storage: []
+storage:
+  - id: vblk0
+    type: virtio
+    base: 0x10008000        # MEASURED (QEMU 10.0.13): virtio-blk-device → highest virtio-mmio slot on riscv virt
+    internal: false
+    partitions:
+      - {name: rootfs, role: system, protected: true}
 ghost:
   exposure: M0
-  guard_levels: []
+  guard_levels: [G0, G1]
   ram_budget: 0%
   on_full: snapshot-abort
-  verify_scope: []
+  verify_scope: [rootfs]
   export_snapshot: []
 guard:
-  levels: []
+  levels: [G0, G1]
   mmio_ranges: []
   dtb_rules:
-    disable_nodes: []
+    # G1 (docs/06 §4): populated virtio node only — /soc/virtio_mmio@10008000
+    # (MEASURED: riscv virt nests transports under /soc, unlike aarch64's
+    # root-level /virtio_mmio@*).
+    disable_nodes: ["/soc/virtio_mmio@10008000"]
 risk_map:
   forbidden: []
   forbidden_none_reason: "QEMU virtual platform: no fuses, OTP, RPMB or calibration data"
   watch: []
-  safe: [ns16550]
+  safe: [ns16550, virtio-mmio]
 hw_touch_allowlist:
   - {base: 0x10000000, size: 0x1000, class: T1, owner: ns16550}   # UNVERIFIED
-  - {base: 0x10001000, size: 0x1000, class: T1, owner: virtio-mmio} # UNVERIFIED
+  - {base: 0x10008000, size: 0x200, class: T1, owner: vblk0}     # MEASURED
 link: {order: [uart]}
 capabilities: {dram_retention: false, el2_available: false, wp_temporary: false, usb_gadget: false, iommu: false, watchdog: false, rng: false, clock: false, irq: false}

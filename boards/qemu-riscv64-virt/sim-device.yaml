@@ -11,4 +11,20 @@ qemu:
   smp: "1"
   payload: elf
   dumpdtb: true
-  extra_args: []
+  extra_args:
+    # vblk0 (profile storage): virtio-blk over a sparse raw image —
+    # MEASURED on QEMU 10.0.13: virtio-blk-device lands at virtio-mmio
+    # 0x10008000 (highest of 8 slots, matches profile storage.base). The
+    # image is materialized by xtask before every spawn (block_images).
+    # QEMU's virtio-mmio transports default to the LEGACY v1 register ABI
+    # (force-legacy=on); the firmware driver speaks modern v2, so
+    # force-legacy=off is required (MEASURED on aarch64 virt: VERSION
+    # register 1→2).
+    - "-global"
+    - "virtio-mmio.force-legacy=off"
+    - "-drive"
+    - "if=none,id=vd0,format=raw,file=target/conformance/vblk0-riscv.img"
+    - "-device"
+    - "virtio-blk-device,drive=vd0"
+  block_images:
+    - {file: target/conformance/vblk0-riscv.img, size: 8388608}  # 8 MiB
