@@ -8,9 +8,9 @@
 //! - assemble: `--stub-raw <bin> --kernel-blob <bin> --target 0x48000000
 //! --out glb-stub.bin [--lang ar|en --glyphs <txt> --strings <txt>
 //! --png <path>]` — with `--lang` the window message is rendered from the
-//! glyph table and baked after the kernel blob; the config block
-//! carries msg_offset/len/width/height. Deterministic: same inputs →
-//! byte-identical image.
+//!   glyph table and baked after the kernel blob; the config block
+//!   carries msg_offset/len/width/height. Deterministic: same inputs →
+//!   byte-identical image.
 //! - render-only: `--render-only --glyphs <txt> --strings <txt> --lang ar
 //! --out msg-ar.bin [--png msg-ar.png]` — used by `cargo xtask assets`.
 

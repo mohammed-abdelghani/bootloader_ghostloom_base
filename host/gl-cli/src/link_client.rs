@@ -430,10 +430,10 @@ impl LinkClient {
 
     /// [`Self::pump_events`] with two post-close knobs for `gl run`:
     /// - `stop`: early-exit flag, checked between receive batches — at most
-    ///  the bytes sharing the marker's own recv chunk can be frame-decoded.
+    ///   the bytes sharing the marker's own recv chunk can be frame-decoded.
     /// - `close_ends=false`: a received `SESSION_CLOSE` is logged but does
-    ///  NOT end the pump — `gl run` already sent its close, so the reply
-    ///  must not cut the telemetry/marker drain short.
+    ///   NOT end the pump — `gl run` already sent its close, so the reply
+    ///   must not cut the telemetry/marker drain short.
     pub fn pump_events_stop(
         &mut self,
         dur: Duration,

@@ -2,15 +2,15 @@
 //!
 //! Everything a developer needs to see *why* an experiment failed:
 //! - [`blackbox::BlackBox`]: the crash-surviving ring log in reserved memory
-//! (docs/02-components.md exact record layout: ts_us + stage + level + len + text +
-//! CRC), attach/recover on the next boot, fail-safe wipe on corruption.
+//!   (docs/02-components.md exact record layout: ts_us + stage + level + len + text +
+//!   CRC), attach/recover on the next boot, fail-safe wipe on corruption.
 //! - [`logger::Logger`]: leveled events as `key=value` lines (docs/01-architecture.md)
-//! fanned out to sinks (console, Black Box).
+//!   fanned out to sinks (console, Black Box).
 //! - [`timeline::Timeline`]: boot stage events (docs/01-architecture.md) with durations
-//! and baseline regression comparison.
+//!   and baseline regression comparison.
 //! - [`crash::CrashCard`]: the one-page failure summary (docs/02-components.md).
 //! - [`patterns`]: failure-pattern matching (contains/absent — the on-device
-//! engine per docs/02-components.md; regex stays host-only later).
+//!   engine per docs/02-components.md; regex stays host-only later).
 //!
 //! spec: docs/02-components.md + docs/01-architecture.md
 

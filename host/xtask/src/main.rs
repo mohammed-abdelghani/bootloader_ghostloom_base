@@ -1,18 +1,18 @@
 //! GhostLoom build orchestrator (`cargo xtask`, docs/04-development.md).
 //!
 //! - `xtask build --board <name>`: builds the payload with the board's linker
-//! script (`boards/<name>/linker.ld`) for `aarch64-unknown-none`.
+//!   script (`boards/<name>/linker.ld`) for `aarch64-unknown-none`.
 //! - `xtask qemu --board <name> --kernel F --dtb D --initrd I`: builds then
-//! runs QEMU and watches the console for the R0 banner (docs/02-components.md).
+//!   runs QEMU and watches the console for the R0 banner (docs/02-components.md).
 //! - `xtask qemu --board <name> --stub`: the pass-through suite
-//! (docs/02-components.md): boots the dump guest directly and via the stub, compares
-//! the entry state, then exercises the key branch.
+//!   (docs/02-components.md): boots the dump guest directly and via the stub, compares
+//!   the entry state, then exercises the key branch.
 //! - `xtask qemu --board <name> --mmu-bench`: the docs/10-design-decisions.md acceptance
-//! measurement: 32 MiB Post Verify + first-frame render with the
-//! MMU off vs on, plus the / state-restore check (docs/04-development.md).
+//!   measurement: 32 MiB Post Verify + first-frame render with the
+//!   MMU off vs on, plus the / state-restore check (docs/04-development.md).
 //! - `xtask build-stub --board <name>`: builds the PIC stub + dump guest and
-//! assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
-//! in gl-stub: one source of truth, docs/04-development.md).
+//!   assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
+//!   in gl-stub: one source of truth, docs/04-development.md).
 //! - `xtask ui-sim` / `assets` land with.
 
 use std::process::{Command, ExitCode, Stdio};

@@ -3,12 +3,12 @@
 //!
 //! Two halves, both host-side and testable:
 //! - [`assess`]: pure — folds a parsed Profile + lint findings + an
-//! optional link probe into a [`DoctorReport`] (which conformance
-//! checks are applicable, what the device claimed, suggested next
-//! step). No I/O.
+//!   optional link probe into a [`DoctorReport`] (which conformance
+//!   checks are applicable, what the device claimed, suggested next
+//!   step). No I/O.
 //! - `cmd_doctor` in main.rs: loads the profile, runs
-//! `gl_profile::lint_profile`, optionally probes the GL-Link
-//! handshake (`LinkClient::connect` — read-only, no session), renders.
+//!   `gl_profile::lint_profile`, optionally probes the GL-Link
+//!   handshake (`LinkClient::connect` — read-only, no session), renders.
 
 use gl_profile::{Exposure, LintSeverity, Profile, StorageType};
 

@@ -5,17 +5,17 @@
 //! --mmu-bench`). This module provides the primitives:
 //!
 //! - **Table builders** (pure, host-tested in `tests/mmu_tables.rs`): a
-//! single L1 table for a 4 KiB granule with `TCR_EL1.T0SZ = 32` (a 4 GiB
-//! VA window starting the walk at level 1). Every 1 GiB slot covered by a
-//! DTB RAM range maps Normal WB cacheable RWX; every other slot maps
-//! Device-nGnRE (safe for MMIO, never speculative) or stays unmapped.
-//! Nothing board-specific is hard-coded: the RAM ranges come from
-//! the DTB the previous stage handed over (docs/01-architecture.md).
+//!   single L1 table for a 4 KiB granule with `TCR_EL1.T0SZ = 32` (a 4 GiB
+//!   VA window starting the walk at level 1). Every 1 GiB slot covered by a
+//!   DTB RAM range maps Normal WB cacheable RWX; every other slot maps
+//!   Device-nGnRE (safe for MMIO, never speculative) or stays unmapped.
+//!   Nothing board-specific is hard-coded: the RAM ranges come from
+//!   the DTB the previous stage handed over (docs/01-architecture.md).
 //! - **Enable**: stale cache/TLB state is swept first, then M|C|I are set.
 //! - **Disable (S7-style)**: D-cache cleaned set/way to PoC, I-cache
-//! invalidated, and the *exact entry SCTLR* restored — the / state
-//! match (`docs/01-architecture.md`: MMU off, D-cache off, I-cache per convention)
-//! that the bench asserts before and after.
+//!   invalidated, and the *exact entry SCTLR* restored — the restored-state
+//!   match (`docs/01-architecture.md`: MMU off, D-cache off, I-cache per convention)
+//!   that the bench asserts before and after.
 //!
 //! Sources for the cache-primitive encodings (verified, not assumed):
 //! ARM Trusted Firmware `lib/aarch64/cache_helpers.S` — LoC at CLIDR_EL1
