@@ -4,12 +4,12 @@
 //!
 //! Two evidence sources, per the spec:
 //! - **IKCONFIG**: if the Image embeds its config (`IKCFG_ST`…`IKCFG_ED`),
-//! the spec wants option-level checks (console driver, initramfs,
-//! PSTORE_RAM). Host deps carry no inflate, so the compressed payload
-//! is detected and reported as UNVERIFIED rather than silently skipped.
+//!   the spec wants option-level checks (console driver, initramfs,
+//!   PSTORE_RAM). Host deps carry no inflate, so the compressed payload
+//!   is detected and reported as UNVERIFIED rather than silently skipped.
 //! - **Rules on cmdline + DTB** (always run): `earlycon=`/`console=` in
-//! bootargs, `linux,initrd-*` in /chosen, a ramoops node or
-//! `reserved-memory` region in the DTB.
+//!   bootargs, `linux,initrd-*` in /chosen, a ramoops node or
+//!   `reserved-memory` region in the DTB.
 
 /// One advisor finding: WARN = contract gap, INFO = noted, OK = covered.
 #[derive(Debug, Clone, PartialEq, Eq)]

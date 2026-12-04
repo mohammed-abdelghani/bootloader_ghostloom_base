@@ -3,11 +3,11 @@
 //! around (profile + simulator description + conformance overrides).
 //!
 //! - `software` (default): a `gl-simdev` device — profile.yaml +
-//! sim-device.yaml + tests/conformance.yaml only. No Rust code at all:
-//! this is the Porting Proof path (docs/05-device-porting.md).
+//!   sim-device.yaml + tests/conformance.yaml only. No Rust code at all:
+//!   this is the Porting Proof path (docs/05-device-porting.md).
 //! - `qemu`: additionally emits the firmware skeleton (Cargo.toml,
-//! src/lib.rs BSP stub, linker.ld) for a device that runs the real
-//! payload under QEMU.
+//!   src/lib.rs BSP stub, linker.ld) for a device that runs the real
+//!   payload under QEMU.
 
 use std::path::Path;
 

@@ -5,7 +5,7 @@
 //! Layering (docs/03-building.md: [asm] stub trampoline ◄── [Rust] gl-stub decisions):
 //! - `arch/aarch64/stub_tramp.S`: entry, register save, cache clean, jump.
 //! - This lib: config parsing, key window, placement validation — all pure,
-//! host-tested, `#![no_std]` with **no allocator**.
+//!   host-tested, `#![no_std]` with **no allocator**.
 //! - `bin/glb-stub.rs`: firmware wiring (board features, T0-only MMIO).
 //! - `bin/assemble-stub.rs`: host assembler used by `cargo xtask build-stub`.
 //!

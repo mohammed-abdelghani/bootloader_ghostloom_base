@@ -30,10 +30,10 @@ pub enum PlacementError {
 /// Validate the baked placement (docs/01-architecture.md rule, docs/02-components.md).
 ///
 /// - `text_offset` / `image_size` come from the stub's own Image header
-///  (bytes 0x08/0x10 — the same header the stock bootloader accepted).
+///   (bytes 0x08/0x10 — the same header the stock bootloader accepted).
 /// - `image_base` is the runtime address of the stub image start and
-///  `image_size` its total loaded length; the copy must not touch it
-///  (the stub is still executing from there).
+///   `image_size` its total loaded length; the copy must not touch it
+///   (the stub is still executing from there).
 // spec: docs/02-components.md + docs/01-architecture.md
 pub fn plan(
     text_offset: u64,

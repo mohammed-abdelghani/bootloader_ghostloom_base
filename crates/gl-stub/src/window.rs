@@ -24,8 +24,8 @@ pub enum WindowOutcome {
 /// Run the boot-key window (docs/02-components.md semantics):
 ///
 /// - `timeout_ms > 0`: poll keys for the configured duration; a *press edge*
-///  of `cfg.key` opens GLB mode. With `detect_held` the key counts even if
-///  it was already held before the window started (device-specific, baked).
+///   of `cfg.key` opens GLB mode. With `detect_held` the key counts even if
+///   it was already held before the window started (device-specific, baked).
 /// - `timeout_ms == 0`: no window — one held-key check, then pass-through.
 ///
 /// The loop has no error path: polling is read-only (T0) and the deadline is

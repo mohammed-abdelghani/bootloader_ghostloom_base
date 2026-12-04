@@ -1,15 +1,15 @@
 //! Text rendering (docs/02-components.md): two backends behind one API.
 //!
 //! 1. **Atlas**: the licensed font's glyphs rasterized at build
-//! time into `ui-font.glf` (HarfBuzz-shaped composites — iso/init/med/fin
-//! per Arabic letter, Latin/digits/punct), parsed here and drawn with a
-//! simple runtime shaper: contextual form selection by neighbour classes
-//! (the "بناء ذاتي" decision — HarfBuzz runs only at build time,
-//! docs/10-design-decisions.md) and RTL mirroring at line level. Antialiased 8bpp ink blended
-//! onto the surface.
+//!    time into `ui-font.glf` (HarfBuzz-shaped composites — iso/init/med/fin
+//!    per Arabic letter, Latin/digits/punct), parsed here and drawn with a
+//!    simple runtime shaper: contextual form selection by neighbour classes
+//!    (the "بناء ذاتي" decision — HarfBuzz runs only at build time,
+//!    docs/10-design-decisions.md) and RTL mirroring at line level. Antialiased 8bpp ink blended
+//!    onto the surface.
 //! 2. **Debug 5x7 fallback** (ASCII only, unknowns = hollow box) when no
-//! atlas is installed — so missing assets are visible, never silent
-//! (docs/02-components.md honesty).
+//!    atlas is installed — so missing assets are visible, never silent
+//!    (docs/02-components.md honesty).
 
 use crate::surface::Surface;
 use alloc::string::String;
