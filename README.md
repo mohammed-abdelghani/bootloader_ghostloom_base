@@ -11,8 +11,8 @@ kernel. The repository also contains the host-side toolchain: the `gl`
 command-line tool, the `gl-simdev` device simulator, and the `xtask`
 build orchestrator.
 
-[![ci](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci/badge.svg)](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci.yml)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Tested on](https://img.shields.io/badge/tested%20on-QEMU-ff6600?logo=qemu&logoColor=white)
 
 ## About
 
@@ -57,22 +57,51 @@ silicon; the procedure for closing each one is in
   simulated device ([docs/04-development.md](docs/04-development.md)).
 
 ## Architecture
+ 
+```mermaid
+flowchart LR
+    subgraph HOST["HOST"]
+        direction TB
+        GL["<b>gl</b><br/>CLI"]
+        SIM["<b>gl-simdev</b><br/>Device simulator"]
+        XT["<b>xtask</b><br/>Build automation"]
+    end
+ 
+    subgraph DEVICE["DEVICE · GhostLoom payload (runs in RAM)"]
+        direction TB
+        CORE["<b>core</b><br/>session · diag"]
+        GG["<b>ghost + guard</b>"]
+        LD["<b>loader</b><br/>Image / boot.img"]
+        HAL["<b>HAL traits</b>"]
+        DRV["<b>drivers + board package</b>"]
+        RT["<b>runtime</b><br/>arch · mmu · alloc"]
+ 
+        CORE --> GG --> LD --> HAL --> DRV --> RT
+    end
+ 
+    GUEST(["<b>GUEST</b><br/>Kernel / OS"])
+ 
+    HOST <== "<b>GL-Link</b><br/>UART · USB · TCP" ==> DEVICE
+    DEVICE == "<b>handoff</b><br/>x0 = DTB" ==> GUEST
+ 
+    classDef host fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#1e3a8a;
+    classDef core fill:#ede9fe,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95;
+    classDef safety fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d;
+    classDef boot fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f;
+    classDef hw fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d;
+    classDef guest fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a;
+ 
+    class GL,SIM,XT host;
+    class CORE core;
+    class GG safety;
+    class LD boot;
+    class HAL,DRV,RT hw;
+    class GUEST guest;
+ 
+    style HOST fill:#eff6ff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    style DEVICE fill:#faf5ff,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+```
 
-```
-Host                                     Device
-+-------------------+   GL-Link      +-------------------------------+
-| gl (CLI)          | <------------> | GhostLoom payload (in RAM)    |
-| gl-simdev         |  UART/USB/TCP  |  core: session, diag          |
-| xtask             |                |  ghost + guard                |
-+-------------------+                |  loader: Image / boot.img     |
-                                     |  HAL traits                   |
-                                     |  drivers + board package      |
-                                     |  runtime: arch, mmu, alloc    |
-                                     +---------------+---------------+
-                                                     | handoff (x0 = DTB)
-                                                     v
-                                               Guest (kernel / OS)
-```
 
 The firmware side is layered: `gl-core` holds device-agnostic session
 logic; `gl-hal` defines the hardware traits; `gl-drivers` and the board
