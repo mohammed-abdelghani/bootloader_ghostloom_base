@@ -12,10 +12,17 @@
 #   - contains a broken relative link to a repo file
 #   - is not linked from README.md
 #
+# README.md gets additional structural checks:
+#   - English and Arabic halves must have equal H2 counts and equal
+#     fenced-code-block counts
+#   - at most two badges per language half
+#   - every link to a .md file must use the target's actual title
+#   - every .md file tracked in git must be linked from the index
+#
 # Scope: docs/**/*.md plus root *.md (README, CONTRIBUTING, SECURITY,
-# TRADEMARK). Excludes .agents/ (tooling skills), the local agent-docs
-# tree (gitignored internal notes), and scripts/closure/ (internal
-# closure-tracking data, not documentation).
+# TRADEMARK) for content lint. The README index check covers every
+# tracked .md file. Excludes .agents/ (tooling skills), the local
+# agent-docs tree (gitignored internal notes), and .github/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -75,6 +82,52 @@ for f in "${FILES[@]}"; do
   rm -f /tmp/check-docs-links.$$
   # README must link every published doc (checked globally below)
 done
+
+# ── README structural parity ─────────────────────────────────────────────────
+if [ -f README.md ]; then
+  readme="README.md"
+  # split at the Arabic anchor: part1 = English, part2 = Arabic
+  awk '/<a id="arabic"><\/a>/{exit} {print}' "$readme" > /tmp/check-docs-en.$$
+  awk 'f{print} /<a id="arabic"><\/a>/{f=1}' "$readme" > /tmp/check-docs-ar.$$
+
+  en_h2=$(grep -c '^## ' /tmp/check-docs-en.$$ || true)
+  ar_h2=$(grep -c '^## ' /tmp/check-docs-ar.$$ || true)
+  [ "$en_h2" -eq "$ar_h2" ] \
+    || err "README.md: H2 count differs EN ($en_h2) vs AR ($ar_h2)"
+
+  en_cb=$(grep -c '^```' /tmp/check-docs-en.$$ || true)
+  ar_cb=$(grep -c '^```' /tmp/check-docs-ar.$$ || true)
+  [ "$en_cb" -eq "$ar_cb" ] \
+    || err "README.md: code-block count differs EN ($en_cb) vs AR ($ar_cb)"
+
+  # badges: at most two badge URLs per language half
+  for part in en ar; do
+    nb=$(grep -oE 'https://[^)"'"'"' ]*badge[^)"'"'"' ]*' "/tmp/check-docs-$part.$$" | sort -u | wc -l)
+    [ "$nb" -le 2 ] || err "README.md: $part section has $nb badges (max 2)"
+  done
+
+  # index-table links to .md files must match the target's actual H1 title
+  grep -E '^\|' "$readme" | grep -oE '\[[^]]+\]\([^)]+\.md(#[^)]*)?\)' \
+    | sed -E 's/^\[([^]]+)\]\(([^)#]+).*/\1\t\2/' > /tmp/check-docs-idx.$$ || true
+  while IFS=$'\t' read -r text target; do
+    [ -z "$target" ] && continue
+    [ -f "$target" ] || continue   # broken links already reported above
+    title=$(grep -m1 '^# ' "$target" | sed -E 's/^# +//; s/`//g' | sed -E 's/[[:space:]]+$//')
+    [ -z "$title" ] && continue    # file has no H1; nothing to match
+    norm() { printf '%s' "$1" | sed -E 's/`//g; s/[[:space:]]+/ /g; s/^ //; s/ $//'; }
+    [ "$(norm "$text")" = "$(norm "$title")" ] \
+      || err "README.md: link text '$text' != title of $target ('$title')"
+  done < /tmp/check-docs-idx.$$
+  rm -f /tmp/check-docs-idx.$$
+
+  # every tracked .md file must be linked from the README index
+  while IFS= read -r f; do
+    case "$f" in agent-docs/*|.agents/*|.github/*) continue;; esac
+    grep -qF "]($f)" "$readme" \
+      || err "README.md: tracked file $f not linked in index"
+  done < <(git ls-files '*.md' | grep -v '^README.md$')
+fi
+rm -f /tmp/check-docs-en.$$ /tmp/check-docs-ar.$$
 
 # ── README linkage ───────────────────────────────────────────────────────────
 if [ -f README.md ]; then
