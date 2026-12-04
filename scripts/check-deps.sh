@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-deps.sh — crate dependency rules (docs/13 §4): logic crates depend only
+# check-deps.sh — crate dependency rules (docs/04-development.md): logic crates depend only
 # on gl-hal (plus gl-fdt/gl-profile where the architecture table says so), never
 # on gl-drivers or boards. host/ tools touch only gl-link and gl-profile.
 set -euo pipefail
@@ -31,7 +31,7 @@ check_toml() {
   local allowed deps dep
   case "$kind" in
     crate)   allowed=$(allowed_for "$name") ;;
-    # Board packages are the firmware crate root (ADR-0022): the payload bin
+    # Board packages are the firmware crate root (docs/10-design-decisions.md): the payload bin
     # deps on gl-runtime; benches may pull gl-guard/gl-fdt. The lib itself
     # stays glue-only (gl-hal + gl-drivers).
     board)   allowed="gl-hal gl-drivers gl-runtime gl-guard gl-fdt" ;;
@@ -44,17 +44,17 @@ check_toml() {
       ;;
   esac
   if [ "$allowed" = "UNKNOWN_CRATE" ]; then
-    err "unknown crate '$name' — add it to check-deps.sh allowlist (and docs/13)"
+    err "unknown crate '$name' — add it to check-deps.sh allowlist (and docs/04-development.md)"
     return
   fi
   # extract gl-* entries from [dependencies] (path deps only)
   deps=$(awk '/^\[dependencies\]/{on=1;next} /^\[/{on=0} on && /^gl-/ {print $1}' "$toml" || true)
   for dep in $deps; do
     if ! echo "$allowed" | grep -qw "$dep"; then
-      err "$toml depends on '$dep' — not allowed by docs/13 §4 for '$name'"
+      err "$toml depends on '$dep' — not allowed by docs/04-development.md for '$name'"
     fi
   done
-  # forbid unexpected features on gl-hal (write is gl-promote-only, INV-1)
+  # forbid unexpected features on gl-hal (write is gl-promote-only)
   if grep -q 'gl-hal' "$toml" && grep -q 'features' "$toml"; then
     if ! echo "$toml" | grep -q 'gl-promote'; then
       if grep -Eq 'gl-hal[^]]*features[^]]*"write"' "$toml"; then

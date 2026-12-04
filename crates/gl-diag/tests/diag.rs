@@ -1,6 +1,6 @@
 //! gl-diag nucleus tests: Black Box ring/survival/corruption, logger levels,
-//! failure patterns (docs/examples fixture), crash card shape.
-//! spec: 09-diag §2 §4 §5 + 05-ghost §12
+//! failure patterns (examples fixture), crash card shape.
+//! spec: docs/02-components.md + docs/01-architecture.md
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -171,7 +171,7 @@ fn logger_filters_levels_and_feeds_blackbox() {
 
 #[test]
 fn patterns_match_contains_absent_and_stage() {
-    // the documented fixture (docs/examples/failure-pattern.yaml)
+    // the documented fixture (examples/failure-pattern.yaml)
     let yaml = r#"
 - id: FP-012
   title: root device not found
@@ -269,7 +269,7 @@ fn crash_card_renders_documented_shape() {
     );
     assert!(
         card.text
-            .contains("Last good stage : S7.handoff  (t=910 ms)")
+            .contains("Last good stage: S7.handoff  (t=910 ms)")
     );
     assert!(card.text.contains("[FP-012]"));
     assert!(card.text.contains("تأكد من linux,initrd-start/end"));

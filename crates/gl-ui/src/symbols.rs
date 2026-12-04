@@ -1,8 +1,8 @@
-//! Pixel symbols for the terminal visual language (F-089, docs/19 §5 +
-//! ADR-0019): ✓ ✗ ⚠ • ◆ drawn as fixed 9×9 bitmaps instead of font glyphs —
+//! Pixel symbols for the terminal visual language (docs/02-components.md +
+//! docs/10-design-decisions.md): ✓ ✗ ⚠ • ◆ drawn as fixed 9×9 bitmaps instead of font glyphs —
 //! the Arabic/Latin `.glf` atlas has no symbol coverage and a bitmap stays
 //! pixel-deterministic in both atlas and debug-font modes. Status is never
-//! color-only: a symbol is always paired with a text label (docs/19 §11.4).
+//! color-only: a symbol is always paired with a text label (docs/02-components.md).
 
 use crate::surface::{Rect, Surface};
 

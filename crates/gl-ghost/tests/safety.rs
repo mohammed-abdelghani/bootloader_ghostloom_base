@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Snapshot export layout tests (docs/05 §4 header + block map + pages, §9).
-//! spec: 05-ghost §4 — map entries are (lba, slot, flags, gen) with index
+//! Snapshot export layout tests (docs/01-architecture.md header + block map + pages).
+//! spec: docs/01-architecture.md — map entries are (lba, slot, flags, gen) with index
 //! numbers, not pointers; header protected by CRC32C.
 
 use std::vec::Vec;

@@ -1,4 +1,4 @@
-//! GRM/G3 stage-2 probe guest (docs/06 §4): prints markers, exercises the
+//! GRM/G3 stage-2 probe guest (docs/09-security-model.md): prints markers, exercises the
 //! EL2 GRM monitor (PSCI HVC passthrough + denied MMIO store into the
 //! protected vblk0 window), then parks. All logic is in `grm_probe.S`;
 //! this bin only assembles it. Linked with `boards/qemu-virt-aarch64/

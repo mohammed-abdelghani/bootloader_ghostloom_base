@@ -1,18 +1,18 @@
-//! Host assembler for `glb-stub.bin` (docs/18 §2) — invoked by
+//! Host assembler for `glb-stub.bin` (docs/02-components.md) — invoked by
 //! `cargo xtask build-stub`. Lives in gl-stub so the image layout has ONE
 //! source of truth shared with the runtime reader, without adding an
-//! `xtask → gl-stub` dependency edge (docs/13 §4). Data layout only; no
+//! `xtask → gl-stub` dependency edge (docs/04-development.md). Data layout only; no
 //! firmware logic runs here.
 //!
 //! Modes:
 //! - assemble: `--stub-raw <bin> --kernel-blob <bin> --target 0x48000000
-//!   --out glb-stub.bin [--lang ar|en --glyphs <txt> --strings <txt>
-//!   --png <path>]` — with `--lang` the window message is rendered from the
-//!   glyph table (P0-18) and baked after the kernel blob; the config block
-//!   carries msg_offset/len/width/height. Deterministic: same inputs →
-//!   byte-identical image (INV-13).
+//! --out glb-stub.bin [--lang ar|en --glyphs <txt> --strings <txt>
+//! --png <path>]` — with `--lang` the window message is rendered from the
+//! glyph table and baked after the kernel blob; the config block
+//! carries msg_offset/len/width/height. Deterministic: same inputs →
+//! byte-identical image.
 //! - render-only: `--render-only --glyphs <txt> --strings <txt> --lang ar
-//!   --out msg-ar.bin [--png msg-ar.png]` — used by `cargo xtask assets`.
+//! --out msg-ar.bin [--png msg-ar.png]` — used by `cargo xtask assets`.
 
 use std::process::ExitCode;
 
@@ -143,7 +143,7 @@ fn run() -> Result<String, String> {
     }
 
     let cfg = StubConfig {
-        key: Keys::VOL_UP, // docs/18 §4 default; full key map lands with the UI font work
+        key: Keys::VOL_UP, // docs/02-components.md default; full key map lands with the UI font work
         timeout_ms: a.opts.timeout_ms,
         show_message: a.opts.show_message,
         language: match a.opts.language {
@@ -191,7 +191,7 @@ fn run() -> Result<String, String> {
     };
     let out = &a.out;
     Ok(format!(
-        "assemble-stub: OK — wrote {out} ({} bytes)\n  layout: target@0x{:02X} ksize@0x{:02X} config@0x{blob_off:X} kernel@0x{kernel_off:X}{msg_note}\n  target={:#x} kernel={} bytes config: timeout {}ms lang {lang} show_message {} detect_held {}\n  deterministic: same inputs produce identical bytes (INV-13)\n",
+        "assemble-stub: OK — wrote {out} ({} bytes)\n  layout: target@0x{:02X} ksize@0x{:02X} config@0x{blob_off:X} kernel@0x{kernel_off:X}{msg_note}\n  target={:#x} kernel={} bytes config: timeout {}ms lang {lang} show_message {} detect_held {}\n  deterministic: same inputs produce identical bytes \n",
         image.len(),
         gl_stub::layout::TARGET_OFFSET,
         gl_stub::layout::KERNEL_SIZE_OFFSET,

@@ -1,4 +1,4 @@
-# gl-ui (docs/19 §7, F-064/F-079): software renderer, RTL layout, widgets,
+# gl-ui (docs/02-components.md): software renderer, RTL layout, widgets,
 # themes, input (keys + touch base). `sim` feature (std) adds the host
 # simulator + PNG screenshots; no_std core has zero dependencies.
 [package]

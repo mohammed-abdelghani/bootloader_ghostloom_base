@@ -1,5 +1,5 @@
-//! GhostLoom Device Profile (docs/07): typed document, YAML-subset loader
-//! (host), lint rules L-001…L-020, and the `.glp` binary codec (ADR-0015
+//! GhostLoom Device Profile (docs/06-device-profile-reference.md): typed document, YAML-subset loader
+//! (host), lint rules L-001…L-020, and the `.glp` binary codec (docs/10-design-decisions.md
 //! draft). Host tools load YAML → lint → build `.glp`; the firmware decodes
 //! `.glp` only (no YAML parsing, no std).
 
@@ -21,11 +21,11 @@ pub use lint::{LintFinding, LintSeverity, is_clean, lint_profile};
 pub use types::*;
 
 impl Profile {
-    /// Device capability flags derived from the profile (ADR-0023): the core
+    /// Device capability flags derived from the profile (docs/10-design-decisions.md): the core
     /// checks these before touching a service and degrades gracefully when
     /// one is missing. TIMER/MEMORY_MAP/RESET are unconditional — the boot
     /// flow cannot run without them.
-    // spec: 08-hal §2 + ADR-0023
+    // spec: docs/02-components.md + docs/10-design-decisions.md
     pub fn device_caps(&self) -> gl_hal::DeviceCaps {
         use gl_hal::DeviceCaps as C;
         let mut caps = C::TIMER.union(C::MEMORY_MAP).union(C::RESET);

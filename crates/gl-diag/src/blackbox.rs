@@ -1,4 +1,4 @@
-//! Black Box ring (docs/09 §2): a crash-surviving log in reserved memory.
+//! Black Box ring (docs/02-components.md): a crash-surviving log in reserved memory.
 //!
 //! Record layout per spec: `ts_us` (8), `stage` (1), `level` (1), `len` (2),
 //! then text and CRC32C per record, one record per fixed 128-byte slot in a
@@ -6,8 +6,8 @@
 //! record corrupts exactly its own slot and every other slot survives.
 //!
 //! Header carries magic/version/sizes/head/count/session_id/CRC. On
-//! corruption: fail-safe wipe (INV-5). Written by the payload only, before
-//! handoff (docs/09 §2).
+//! corruption: fail-safe wipe. Written by the payload only, before
+//! handoff (docs/02-components.md).
 
 use crate::{LogLevel, Stage};
 use alloc::string::String;
@@ -42,7 +42,7 @@ pub struct LogRecord {
     pub text: String,
 }
 
-// CRC-32C (in-tree per docs/13 §4 — the algorithm is small and standard).
+// CRC-32C (in-tree per docs/04-development.md — the algorithm is small and standard).
 const POLY: u32 = 0x82F6_3B78;
 const CRC_INIT: u32 = 0xFFFF_FFFF;
 
@@ -100,7 +100,7 @@ const F_SESSION: usize = 32;
 
 impl BlackBox {
     /// Attach to `region` and validate an existing box; on corruption or a
-    /// foreign/absent box, wipe it fresh (fail-safe, INV-5).
+    /// foreign/absent box, wipe it fresh (fail-safe).
     pub fn attach_or_init(region: &mut [u8], session_id: [u8; 16]) -> Result<Self, BbError> {
         if region.len() < BB_HEADER_SIZE + BB_SLOT_SIZE {
             return Err(BbError::TooSmall);

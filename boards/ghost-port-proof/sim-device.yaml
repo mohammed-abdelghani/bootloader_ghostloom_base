@@ -1,4 +1,4 @@
-# Host-side simulator description for ghost-port-proof (ADR-0025).
+# Host-side simulator description for ghost-port-proof (docs/10-design-decisions.md).
 # QEMU `raspi4b` — Raspberry Pi 4B: -kernel ELF boots at EL3h with x0 =
 # VideoCore params; the BSP stub (src/lib.rs) drops to EL1h and hands the
 # embedded machine FDT in x0, so NO staged DTB is needed (dumpdtb: the

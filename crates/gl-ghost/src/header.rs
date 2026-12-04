@@ -1,11 +1,11 @@
-//! Shadow region header (docs/05 §4): fixed 4 KiB page describing the regions,
+//! Shadow region header (docs/01-architecture.md): fixed 4 KiB page describing the regions,
 //! protected by CRC32C. Index numbers (not pointers) keep the map valid across
 //! warm resets where `dram_retention` is claimed and measured.
 
 use crate::crc32c::crc32c;
 use crate::error::GhostError;
 
-/// Total size of the header page (docs/05 §4).
+/// Total size of the header page (docs/01-architecture.md).
 pub const HEADER_SIZE: usize = 4096;
 
 /// Fixed magic identifying the shadow region ("GLSHDW01").
@@ -16,7 +16,7 @@ pub const FORMAT_VERSION: u32 = 1;
 
 /// Header flags: layer survives warm reset (needs `dram_retention` measured).
 pub const FLAG_WARM_SURVIVE: u32 = 1 << 0;
-/// Header flags: pages are LZ4-compressed (ADR-0008).
+/// Header flags: pages are LZ4-compressed (docs/10-design-decisions.md).
 pub const FLAG_COMPRESSED: u32 = 1 << 1;
 /// Header flags: previous session ended abnormally (crash/reset).
 pub const FLAG_DIRTY_SHUTDOWN: u32 = 1 << 2;
@@ -34,7 +34,7 @@ const OFF_GENERATION: usize = 72;
 const OFF_CRC: usize = HEADER_SIZE - 4;
 
 /// Parsed shadow region header.
-// spec: 05-ghost §4 (header field table)
+// spec: docs/01-architecture.md (header field table)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShadowHeader {
     pub version: u32,

@@ -1,25 +1,25 @@
 /*
  * arch/aarch64/el2_vectors.S — EL2 exception vectors for the G3/GRM
- * stage-2 monitor (docs/06 §4). All 16 slots branch to one stub that
+ * stage-2 monitor (docs/09-security-model.md). All 16 slots branch to one stub that
  * saves the interrupted context on the dedicated monitor stack
  * (GL_EL2_STACK, installed as SP_EL2 by stage2_qemu before the drop),
  * calls the Rust classifier `gl_grm_fault` (gl-runtime::grm_qemu), and
  * dispatches on its action:
  *
- *   0 RESUME — eret to ELR_EL2 unchanged
- *   1 SKIP   — ELR_EL2 += 4 (skip a denied store / HVC), eret
- *   2 PARK   — wfi forever (fail-safe, docs/06 §8)
+ * 0 RESUME — eret to ELR_EL2 unchanged
+ * 1 SKIP — ELR_EL2 += 4 (skip a denied store / HVC), eret
+ * 2 PARK — wfi forever (fail-safe, docs/09-security-model.md)
  *
  * Frame layout (offsets in bytes, passed to Rust as x0):
- *   x0..x29 @ 0..232  (15 stp pairs)
- *   x30      @ 240
- *   esr_el2  @ 248    elr_el2 @ 256    far_el2 @ 264    spsr_el2 @ 272
- *   action   @ 280    (written by the stub after the Rust call)
+ * x0..x29 @ 0..232 (15 stp pairs)
+ * x30 @ 240
+ * esr_el2 @ 248 elr_el2 @ 256 far_el2 @ 264 spsr_el2 @ 272
+ * action @ 280 (written by the stub after the Rust call)
  *
  * NOTE: gl_grm_fault is a normal Rust fn — `bl` is correct here; the
  * clobbered x30 is restored from the frame before dispatch. No other
  * calls may be made after the frame is torn down.
- */
+*/
 
     .section .text.el2vec
     .p2align 11                   /* VBAR_EL2 alignment = 2 KiB */
@@ -65,9 +65,9 @@ gl_el2_common:
     mov     x0, sp
     bl      gl_grm_fault
     /* Dispatch BEFORE restoring: x9/x10 are scratch here — every guest
-       register is still live in the frame and gets restored below, so
-       nothing the guest owned is clobbered (measured bug: using x9
-       post-restore corrupted the guest's x9 across a skipped store). */
+ register is still live in the frame and gets restored below, so
+ nothing the guest owned is clobbered (measured bug: using x9
+ post-restore corrupted the guest's x9 across a skipped store). */
     mov     w9, w0                  /* action */
     cbz     w9, 1f                   /* RESUME: eret unchanged */
     cmp     w9, #1

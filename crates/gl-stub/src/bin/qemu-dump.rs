@@ -1,8 +1,8 @@
-//! PT-8 test guest (docs/18 §5, docs/14 §7): a tiny position-independent
+//! test guest (docs/02-components.md, docs/04-development.md): a tiny position-independent
 //! aarch64 "kernel" that dumps the boot state it was entered with, then
 //! parks. `cargo xtask qemu --stub` boots it twice — directly, and passed
 //! through by the GLB stub — and requires the two dumps to match
-//! (PT-2/PT-8). All logic is in `qemu_dump.S`; this bin only assembles it.
+//!. All logic is in `qemu_dump.S`; this bin only assembles it.
 //!
 //! Built with `boards/qemu-virt-aarch64/dump.ld` by `xtask build-stub`.
 

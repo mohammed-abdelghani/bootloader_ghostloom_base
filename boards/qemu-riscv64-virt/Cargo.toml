@@ -1,4 +1,4 @@
-# qemu-riscv64-virt Board Package (ADR-0022): Device B — different arch
+# qemu-riscv64-virt Board Package (docs/10-design-decisions.md): Device B — different arch
 # (riscv64), different UART (ns16550), different memory map. Data-only
 # device description lives in profile.yaml → profile.glp; this crate carries
 # only the BSP glue the firmware needs before/around the profile.
@@ -12,7 +12,7 @@ description = "GhostLoom device package: QEMU virt machine on RISC-V 64 (ns16550
 
 # Not `workspace = true`: the workspace forbids unsafe_code, but the firmware
 # bins are the crate root (entry symbol + panic handler need it — the same
-# allowance gl-runtime's bins had, docs/13 §4). Clippy denies are kept.
+# allowance gl-runtime's bins had, docs/04-development.md). Clippy denies are kept.
 [lints.rust]
 unsafe_code = "allow"
 
@@ -26,7 +26,7 @@ gl-drivers = { path = "../../crates/gl-drivers" }
 gl-runtime = { path = "../../crates/gl-runtime", features = ["firmware"], optional = true }
 
 [features]
-# Firmware payload bin (ADR-0022): the device model needs no crates/ edits —
+# Firmware payload bin (docs/10-design-decisions.md): the device model needs no crates/ edits —
 # each board package carries its own payload target.
 payload = ["dep:gl-runtime"]
 

@@ -1,15 +1,15 @@
-//! Text rendering (docs/19 §6–7): two backends behind one API.
+//! Text rendering (docs/02-components.md): two backends behind one API.
 //!
-//! 1. **Atlas** (O-17, P0-18): the licensed font's glyphs rasterized at build
-//!    time into `ui-font.glf` (HarfBuzz-shaped composites — iso/init/med/fin
-//!    per Arabic letter, Latin/digits/punct), parsed here and drawn with a
-//!    simple runtime shaper: contextual form selection by neighbour classes
-//!    (the O-18 "بناء ذاتي" decision — HarfBuzz runs only at build time,
-//!    ADR-0018) and RTL mirroring at line level. Antialiased 8bpp ink blended
-//!    onto the surface.
+//! 1. **Atlas**: the licensed font's glyphs rasterized at build
+//! time into `ui-font.glf` (HarfBuzz-shaped composites — iso/init/med/fin
+//! per Arabic letter, Latin/digits/punct), parsed here and drawn with a
+//! simple runtime shaper: contextual form selection by neighbour classes
+//! (the "بناء ذاتي" decision — HarfBuzz runs only at build time,
+//! docs/10-design-decisions.md) and RTL mirroring at line level. Antialiased 8bpp ink blended
+//! onto the surface.
 //! 2. **Debug 5x7 fallback** (ASCII only, unknowns = hollow box) when no
-//!    atlas is installed — so missing assets are visible, never silent
-//!    (docs/19 §6 honesty).
+//! atlas is installed — so missing assets are visible, never silent
+//! (docs/02-components.md honesty).
 
 use crate::surface::Surface;
 use alloc::string::String;
@@ -46,7 +46,7 @@ pub struct Atlas<'a> {
 
 impl<'a> Atlas<'a> {
     /// Parse the atlas; `None` on any structural problem (fail-open to the
-    /// debug font — never a panic on asset data, docs/19 §6).
+    /// debug font — never a panic on asset data, docs/02-components.md).
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         if bytes.len() < 16 || &bytes[0..4] != ATLAS_MAGIC || bytes[4] != 1 {
             return None;
@@ -516,7 +516,7 @@ mod tests {
             b.extend_from_slice(&3u16.to_le_bytes());
             b.extend_from_slice(&0u32.to_le_bytes());
         }
-        // blob LAST (docs/20 §3 layout): four 2x2 composites of full alpha
+        // blob LAST (docs/03-building.md layout): four 2x2 composites of full alpha
         b.extend_from_slice(&[255u8; 16]);
         let leaked: &'static [u8] = Box::leak(b.into_boxed_slice());
         match Atlas::parse(leaked) {
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn mini_atlas_parses() {
-        // spec: 20-artifacts §3 (.glf atlas built from the licensed font)
+        // spec: docs/03-building.md (.glf atlas built from the licensed font)
         let a = mini_atlas();
         assert_eq!(a.pixel_size, 10);
         assert!(a.latin('A').is_some());
@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn atlas_draw_blends_ink() {
-        // spec: 19-ui §6 (text rendering): baseline 12, dy -10 → ink top at 2
+        // spec: docs/02-components.md (text rendering): baseline docs/02-components.md, dy -10 → ink top at 2
         let a = mini_atlas();
         let mut s = Surface::new(16, 16, 0);
         atlas_draw(&mut s, 2, 12, "A", 0xFF000000, &a);

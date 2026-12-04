@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! gl-profile tests: loader, lint rules L-001…L-020, .glp roundtrip.
-//! spec: 07-profile §5 + §9
+//! gl-profile tests: loader, lint rules L-001…L-020,.glp roundtrip.
+//! spec: docs/06-device-profile-reference.md
 
 use std::vec::Vec;
 
@@ -142,7 +142,7 @@ fn glp_roundtrip_is_lossless() {
 
 #[test]
 fn bare_boolean_words_are_rejected() {
-    // docs/07 §3: no bare on/off/yes/no (YAML 1.1 pitfall)
+    // docs/06-device-profile-reference.md: no bare on/off/yes/no (YAML 1.1 pitfall)
     let err = load_err("profile_version: 1\nentry_only: {x: on}\n");
     assert!(err.to_string().contains("forbidden"), "got: {err}");
 }
@@ -161,11 +161,14 @@ fn unknown_keys_are_rejected() {
 
 #[test]
 fn owned_regions_nonempty_rejected_per_adr_0027() {
-    // ADR-0027 (O-25): the key is schema-visible but any non-empty value is
-    // refused in 1.x — runtime never writes storage (INV-1).
+    // docs/10-design-decisions.md: the key is schema-visible but any non-empty value is
+    // refused in 1.x — runtime never writes storage.
     let src = format!("{PHONE}\nowned_regions: [{{base: 0x1000, size: 4KiB}}]\n");
     let err = load_err(&src);
-    assert!(err.to_string().contains("ADR-0027"), "got: {err}");
+    assert!(
+        err.to_string().contains("docs/10-design-decisions.md"),
+        "got: {err}"
+    );
     // An explicitly empty declaration stays legal.
     let ok_src = format!("{PHONE}\nowned_regions: []\n");
     load(&ok_src);
@@ -211,7 +214,7 @@ fn l005_tested_requires_g0_g1() {
 
 #[test]
 fn l006_warm_survive_requires_dram_retention() {
-    // stays on one line inside the flow map (docs/07 §3 flow style)
+    // stays on one line inside the flow map (docs/06-device-profile-reference.md flow style)
     let errs = l(
         "verify_scope: [boot, system]",
         "verify_scope: [boot, system], warm_reboot_survive: true",

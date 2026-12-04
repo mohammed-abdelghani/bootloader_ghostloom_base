@@ -1,4 +1,4 @@
-# Android boot image analysis/build (P0-15) — host-first (std).
+# Android boot image analysis/build — host-first (std).
 # Header layouts follow the official AOSP docs (boot-image-header) and
 # mkbootimg.py; verified 2026-11 against source.android.com.
 [package]

@@ -1,5 +1,5 @@
 //! AArch64 stage-2 (EL2) translation tables for Guard G3/GRM
-//! (docs/06 §4 G3, docs/03 §EL2): identity-map the machine address space
+//! (docs/09-security-model.md G3, docs/01-architecture.md EL2): identity-map the machine address space
 //! and mark protected ranges read-only for the guest at EL1&0, so guest
 //! writes to protected backing fault to EL2 instead of reaching storage.
 //!
@@ -7,9 +7,9 @@
 //! space): L1 entries cover 1 GiB (4 used of 512), L2 blocks are 2 MiB
 //! (512 entries per L2 table = full 1 GiB slot), L3 entries are 4 KiB
 //! pages (512 entries = one 2 MiB L2 slot). Tables are built into
-//! caller-supplied RAM — this crate never picks addresses (INV-9).
+//! caller-supplied RAM — this crate never picks addresses.
 //!
-//! spec: 06-guard §4 (G3) + ARMv8 ARM (stage-2 descriptor formats,
+//! spec: docs/09-security-model.md (G3) + ARMv8 ARM (stage-2 descriptor formats,
 //! stage-2 level table for 4 KiB granule)
 
 /// Table entry: valid table descriptor (bits[1:0] = 0b11).
@@ -49,7 +49,7 @@ fn l3_page(paddr: u64, memattr: u64, s2ap: u64) -> u64 {
     (paddr & 0x0000_FFFF_FFFF_F000) | DESC_PAGE | memattr | s2ap | SH_INNER | AF | NGS
 }
 
-/// Guest access denied inside a protected window (docs/06 §4 G3/GRM).
+/// Guest access denied inside a protected window (docs/09-security-model.md G3/GRM).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtectedPerm {
     /// Reads allowed, writes fault (guard data the guest may inspect).
@@ -133,7 +133,7 @@ const L1_OFF: usize = 4096;
 const L2_OFF: usize = 8192;
 
 /// Build stage-2 identity tables into `buf` (must be
-/// [`tables_size`]`(protected.len())` bytes at physical address
+/// [`tables_size`]`(protected.len)` bytes at physical address
 /// `buf_phys`, 4 KiB aligned). `ranges` are identity-mapped in order at
 /// 2 MiB granularity; each `protected` window becomes guest-restricted
 /// (RO or no-access) at 4 KiB granularity inside its covering 2 MiB L2
@@ -260,7 +260,7 @@ pub fn build_tables(
 }
 
 /// VTCR_EL2 for 4 KiB granule, 32-bit input addresses, inner-shareable
-/// write-back caches (docs/06 §4 G3). Bit fields per ARMv8 ARM:
+/// write-back caches (docs/09-security-model.md G3). Bit fields per ARMv8 ARM:
 /// T0SZ[5:0]=32 (32-bit IA), TG0[15:14]=0 (4 KiB), SH0[11:10]=0b11,
 /// IRGN0[23:22]=0b010, ORGN0[25:24]=0b010, IPS[34:32]=0b000 (32-bit PA).
 pub const fn vtcr_el2() -> u64 {

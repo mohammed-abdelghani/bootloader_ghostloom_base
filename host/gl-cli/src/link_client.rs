@@ -1,10 +1,10 @@
-//! Host-side GL-Link session client (docs/10 §3, docs/11 §1): handshake,
+//! Host-side GL-Link session client (docs/07-gl-link-and-host-tools.md, docs/07-gl-link-and-host-tools.md): handshake,
 //! `SESSION_OPEN`, `FILE_*` upload and the console/log event pump. Built on
 //! `gl-link` (std transports) — the device peer is gl-runtime's session loop.
 //!
 //! Wire discipline: every request is a `transact` (send + flush, then wait
 //! for one of `expect`); `FILE_CHUNK` uses stop-and-wait `FILE_ACK` per
-//! chunk, a safe subset of the negotiated window (docs/10 §4).
+//! chunk, a safe subset of the negotiated window (docs/07-gl-link-and-host-tools.md).
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -25,7 +25,7 @@ pub enum ClientError {
     Handshake(HandshakeError),
     Frame(FrameError),
     Payload(PayloadError),
-    /// Peer answered `ERROR` (docs/10 §8).
+    /// Peer answered `ERROR` (docs/07-gl-link-and-host-tools.md).
     Remote(ErrorCode),
     /// Peer answered `FILE_NAK`.
     Nak {
@@ -116,14 +116,14 @@ fn level_name(level: u8) -> &'static str {
     }
 }
 
-/// A connected, handshaken GL-Link session (docs/10 §3.1).
+/// A connected, handshaken GL-Link session (docs/07-gl-link-and-host-tools.md).
 pub struct LinkClient {
     link: Box<dyn ByteLink + Send>,
     dec: Decoder,
     /// Frames decoded but not yet consumed by `transact`/`pump_events`.
     ready: VecDeque<Frame>,
     /// Raw bytes captured after the S8 handoff marker — guest UART, never
-    /// frame-decoded (docs/10). Drained by `gl run` before passthrough.
+    /// frame-decoded (docs/07-gl-link-and-host-tools.md). Drained by `gl run` before passthrough.
     rx_raw: Vec<u8>,
     /// Non-request frames deferred by `transact`, replayed by `pump_events`.
     deferred: VecDeque<Frame>,
@@ -138,7 +138,7 @@ pub struct LinkClient {
 
 impl LinkClient {
     /// Open `spec` (`tcp:host:port`, `uart:/dev/ttyX@baud`) and run the
-    /// HELLO/HELLO_ACK/LINK_PARAM handshake (docs/10 §3.1).
+    /// HELLO/HELLO_ACK/LINK_PARAM handshake (docs/07-gl-link-and-host-tools.md).
     pub fn connect(spec: &str, caps: u32, timeout: Duration) -> R<Self> {
         let mut link = gl_link::open_link(spec).map_err(ClientError::Io)?;
         let hello = Hello {
@@ -147,7 +147,7 @@ impl LinkClient {
             nonce: nonce(),
         };
         // baud/mtu/window = LINK_KEEP/0 → the device's supported values win
-        // (docs/10 §5: negotiation takes the min / exact-match rules).
+        // (docs/07-gl-link-and-host-tools.md: negotiation takes the min / exact-match rules).
         let lp = LinkParam {
             baud: LINK_KEEP,
             mtu: 0,
@@ -205,7 +205,7 @@ impl LinkClient {
     /// With `watch_marker`, the S8.handoff LOG_EVENT ends frame decoding
     /// mid-chunk: the device emits it as its last GL-Link frame before the
     /// guest jump, so every byte after it is raw guest UART — saved to
-    /// `rx_raw` instead of being fed to the frame decoder (docs/10).
+    /// `rx_raw` instead of being fed to the frame decoder (docs/07-gl-link-and-host-tools.md).
     fn pump(&mut self, watch_marker: bool) -> R<()> {
         let mut buf = [0u8; 1024];
         match self.link.recv(&mut buf) {
@@ -213,7 +213,7 @@ impl LinkClient {
             Ok(n) => {
                 for (i, &b) in buf[..n].iter().enumerate() {
                     // Skip undecodable frames — UART noise resyncs on the
-                    // next 0x00 (docs/10 §4); it must not kill the session.
+                    // next 0x00 (docs/07-gl-link-and-host-tools.md); it must not kill the session.
                     if let Some(Ok(f)) = self.dec.feed(b) {
                         let marker = watch_marker && Self::is_handoff_marker(&f);
                         if marker {
@@ -289,7 +289,7 @@ impl LinkClient {
         }
     }
 
-    /// `SESSION_OPEN` → first `SESSION_STATE` (docs/10 §3.1.2).
+    /// `SESSION_OPEN` → first `SESSION_STATE` (docs/07-gl-link-and-host-tools.md).
     pub fn open_session(&mut self, req: &SessionOpen, timeout: Duration) -> R<SessionStateMsg> {
         let f = self.transact(
             MsgType::SessionOpen,
@@ -300,7 +300,7 @@ impl LinkClient {
         SessionStateMsg::decode(&f.payload).map_err(ClientError::Payload)
     }
 
-    /// `SESSION_CLOSE` (both directions — docs/10 §3.1.2).
+    /// `SESSION_CLOSE` (both directions — docs/07-gl-link-and-host-tools.md).
     pub fn close_session(&mut self, reason: u8, text: &str) -> R<()> {
         let c = SessionClose {
             reason,
@@ -311,7 +311,7 @@ impl LinkClient {
     }
 
     /// Consume the client and return the raw transport. Used after
-    /// `SESSION_CLOSE`: the device hands off to the guest (docs/04 §6 S8) and
+    /// `SESSION_CLOSE`: the device hands off to the guest (docs/01-architecture.md S8) and
     /// the UART carries the kernel's raw console — no longer GL-Link frames.
     /// Raw bytes captured after the S8 handoff marker (guest UART).
     pub fn take_rx_raw(&mut self) -> Vec<u8> {
@@ -323,7 +323,7 @@ impl LinkClient {
     }
 
     /// Upload `data` as GL-Link file `id`/`role`: `FILE_BEGIN` (with the
-    /// SHA-256 digest, docs/10 §3.1.2) → stop-and-wait `FILE_CHUNK`s sized to
+    /// SHA-256 digest, docs/07-gl-link-and-host-tools.md) → stop-and-wait `FILE_CHUNK`s sized to
     /// the negotiated MTU → `FILE_END`. Any `FILE_NAK` aborts with
     /// [`ClientError::Nak`].
     pub fn upload_file(&mut self, id: u32, role: u8, data: &[u8], timeout: Duration) -> R<()> {
@@ -342,7 +342,7 @@ impl LinkClient {
         if Self::is_nak(&f) {
             return Err(Self::nak_error(&f));
         }
-        // P3-14 hash-skip: the device already staged this exact file.
+        //  hash-skip: the device already staged this exact file.
         if f.type_ == MsgType::FileSkip.id() {
             return Ok(());
         }
@@ -358,7 +358,7 @@ impl LinkClient {
         while offset < data.len() as u64 {
             let start = offset as usize;
             let end = (start + chunk_cap).min(data.len());
-            // P3-14: try an LZ4 block per chunk; send FILE_CHUNK_Z only when
+            // : try an LZ4 block per chunk; send FILE_CHUNK_Z only when
             // it actually shrinks the payload, else plain FILE_CHUNK.
             let raw = &data[start..end];
             let z = gl_link::lz4::compress_block(raw);
@@ -416,7 +416,7 @@ impl LinkClient {
         Ok(())
     }
 
-    /// Console/log/state pump (docs/11 §1 `gl console`): raw `CONSOLE_DATA`
+    /// Console/log/state pump (docs/07-gl-link-and-host-tools.md `gl console`): raw `CONSOLE_DATA`
     /// bytes go to `console`, decoded `LOG_EVENT`/`SESSION_STATE` lines to
     /// `log`. Returns `Ok(true)` when the peer sent `SESSION_CLOSE`.
     pub fn pump_events(
@@ -430,10 +430,10 @@ impl LinkClient {
 
     /// [`Self::pump_events`] with two post-close knobs for `gl run`:
     /// - `stop`: early-exit flag, checked between receive batches — at most
-    ///   the bytes sharing the marker's own recv chunk can be frame-decoded.
+    ///  the bytes sharing the marker's own recv chunk can be frame-decoded.
     /// - `close_ends=false`: a received `SESSION_CLOSE` is logged but does
-    ///   NOT end the pump — `gl run` already sent its close, so the reply
-    ///   must not cut the telemetry/marker drain short.
+    ///  NOT end the pump — `gl run` already sent its close, so the reply
+    ///  must not cut the telemetry/marker drain short.
     pub fn pump_events_stop(
         &mut self,
         dur: Duration,
@@ -557,7 +557,7 @@ mod tests {
         link.0.write_all(&wire).unwrap();
     }
 
-    /// Minimal conforming device: handshake, then answers SESSION_OPEN /
+    /// Minimal conforming device: handshake, then answers SESSION_OPEN
     /// FILE_* and emits one console + one log line.
     fn fake_device(listener: TcpListener, done: mpsc::Sender<()>) {
         let (stream, _) = listener.accept().unwrap();

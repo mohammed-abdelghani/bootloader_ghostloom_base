@@ -1,5 +1,5 @@
-//! Allowlist-checked volatile MMIO access (docs/06 §3). Every driver register
-//! touch goes through these helpers; a violation logs and panics (INV-5) —
+//! Allowlist-checked volatile MMIO access (docs/09-security-model.md). Every driver register
+//! touch goes through these helpers; a violation logs and panics —
 //! there is no "continue anyway" path.
 
 use crate::allowlist::{Allowlist, MmioViolation};
@@ -8,7 +8,7 @@ use core::ptr::{read_volatile, write_volatile};
 /// Panic message context is captured here so the panic handler logs it.
 fn on_violation(v: MmioViolation) -> ! {
     // Safe panic: the Black Box/console logging happens in the panic handler;
-    // here we only carry the violation facts (INV-5: fail safe, never proceed).
+    // here we only carry the violation facts (fail safe, never proceed).
     panic!(
         "MMIO allowlist violation at 0x{:x} width {} — hardware touch policy",
         v.addr, v.width

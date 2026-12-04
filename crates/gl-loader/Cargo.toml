@@ -1,5 +1,5 @@
-# Kernel image loading + DTB handoff prep (docs/04 §4). Host-testable logic
-# (AP-5); the physical cache-clean + jump sequence lives in gl-runtime (P0-17).
+# Kernel image loading + DTB handoff prep (docs/01-architecture.md). Host-testable logic
+# (AP-5); the physical cache-clean + jump sequence lives in gl-runtime.
 [package]
 name = "gl-loader"
 version = "0.1.0"

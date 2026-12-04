@@ -1,11 +1,11 @@
 //! CRC-32C (Castagnoli, reflected) — used by the shadow header, block-map
 //! groups and GL-Link framing. Implemented in-tree: no dependency, no_std,
-//! compile-time table (docs/13 §7 keeps candidate deps out until vetted).
+//! compile-time table (docs/04-development.md keeps candidate deps out until vetted).
 
 /// Reversed CRC-32C polynomial.
 const POLY: u32 = 0x82F6_3B78;
 
-/// Initial CRC value before feeding bytes (spec: 05-ghost §4 `crc32c` field).
+/// Initial CRC value before feeding bytes (spec: docs/01-architecture.md `crc32c` field).
 pub const CRC_INIT: u32 = 0xFFFF_FFFF;
 
 const fn build_table() -> [u32; 256] {

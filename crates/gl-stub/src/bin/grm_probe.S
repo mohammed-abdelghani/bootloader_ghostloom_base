@@ -1,23 +1,23 @@
 /*
- * grm_probe.S — GRM/G3 stage-2 probe guest (docs/06 §4).
+ * grm_probe.S — GRM/G3 stage-2 probe guest (docs/09-security-model.md).
  *
  * A tiny position-independent aarch64 "kernel" for `gl run --kernel`:
  * prints markers on the PL011, then exercises the EL2 GRM monitor:
  *
- *   1. "GRM1"        — guest alive under stage-2 translation
- *   2. hvc #0        — PSCI passthrough → expect x0 = -1 (NOT_SUPPORTED)
- *   3. "HVC=" hex    — proof the monitor skipped the call and resumed
- *   4. str → 0x0a003e00 — write into the protected vblk0 MMIO window
- *                      (profile guard.mmio_ranges → stage-2 NoAccess)
- *                      → expect "GRM.blk" from EL2 + store skipped
- *   5. "GRM2"        — guest survived the denied write
- *   6. second poke   — repeated blocked attempts are all logged
- *   7. "GRM3-END"    — done
+ * 1. "GRM1" — guest alive under stage-2 translation
+ * 2. hvc #0 — PSCI passthrough → expect x0 = -1 (NOT_SUPPORTED)
+ * 3. "HVC=" hex — proof the monitor skipped the call and resumed
+ * 4. str → 0x0a003e00 — write into the protected vblk0 MMIO window
+ * (profile guard.mmio_ranges → stage-2 NoAccess)
+ * → expect "GRM.blk" from EL2 + store skipped
+ * 5. "GRM2" — guest survived the denied write
+ * 6. second poke — repeated blocked attempts are all logged
+ * 7. "GRM3-END" — done
  *
  * Reuses the qemu-dump linker contract: ENTRY(_dump_entry), stack symbol
  * __dump_stack_top from boards/qemu-virt-aarch64/dump.ld. PIC via adr;
  * PL011 base is an immediate (0x09000000, QEMU virt MEASURED).
- */
+*/
 
     .section .image.header, "ax"
     .global _dump_entry
@@ -43,7 +43,7 @@ grm_code:
     bl      uart_puts_z
 
     /* PSCI passthrough: hvc #0 with x0 = 0 (PSCI_VERSION slot) → the GRM
-       monitor must skip the call and return NOT_SUPPORTED (-1). */
+ monitor must skip the call and return NOT_SUPPORTED (-1). */
     mov     x0, #0
     hvc     #0
     mov     x20, x0                  /* save the PSCI result before x0 reuse */
@@ -54,8 +54,8 @@ grm_code:
     bl      uart_puts_z
 
     /* Denied store into the protected vblk0 MMIO page (0x0a003000–
-       0x0a004000). The GRM monitor logs GRM.blk and skips the store —
-       the guest must continue to the next instruction. */
+ 0x0a004000). The GRM monitor logs GRM.blk and skips the store —
+ the guest must continue to the next instruction. */
     movz    x9, #0x0a00, lsl #16      /* 0x0a000000 */
     movk    x9, #0x3e00               /* 0x0a003e00 — inside protected page */
     mov     w10, #0x1234
@@ -74,7 +74,7 @@ grm_code:
 /*
  * print_hex64 — x20 → "0x" + 16 lowercase hex digits. Same contract as
  * qemu_dump.S (x30 saved/restored around uart_putc).
- */
+*/
 print_hex64:
     str     x30, [sp, #-16]!
     mov     w13, #'0'
@@ -94,7 +94,7 @@ print_hex64:
     ret
 
 /* uart_putc — w13 = byte → PL011 DR (0x09000000, QEMU virt MEASURED).
- * Polls FR.TXFF (bit 5); no UART configuration (inherit, INV-2). */
+ * Polls FR.TXFF (bit 5); no UART configuration (inherit). */
 uart_putc:
     movz    x14, #0x900, lsl #16
 1:  ldr     w15, [x14, #0x18]

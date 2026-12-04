@@ -1,8 +1,8 @@
-//! GLB home screen in the terminal visual language (F-089, docs/19 §5 +
-//! ADR-0019): closed header box (brand line, device line, status chips),
+//! GLB home screen in the terminal visual language (docs/02-components.md +
+//! docs/10-design-decisions.md): closed header box (brand line, device line, status chips),
 //! boot-key banner on its own row, section rule, quick tiles as terminal
-//! boxes, footer. Direction-aware (RTL) per docs/19 §6; status is always
-//! symbol + text + color (docs/19 §11.4).
+//! boxes, footer. Direction-aware (RTL) per docs/02-components.md; status is always
+//! symbol + text + color (docs/02-components.md).
 
 use crate::input::FocusList;
 use crate::surface::{Rect, Surface};
@@ -12,7 +12,7 @@ use crate::theme::Theme;
 use crate::widgets::{BADGE_H, badge, badge_w, rule, tiles_grid};
 use alloc::vec::Vec;
 
-/// Quick-tile labels (docs/19 §4 tree top actions).
+/// Quick-tile labels (docs/02-components.md tree top actions).
 pub const HOME_TILES: [(&str, &str); 4] = [
     ("NORMAL BOOT", "Android as-is"),
     ("SAFE TEST", "Ghost layer on"),
@@ -45,7 +45,7 @@ pub struct HomeLayout {
 
 /// Compute the layout for a surface `w` wide, with (`banner = true`) or
 /// without the boot-key banner row.
-// spec: 19-ui §5 (home composition) + §11.1 (status visible on the screen)
+// spec: docs/02-components.md (home composition), (status visible on the screen)
 pub fn home_layout(w: u32, banner: bool) -> HomeLayout {
     let header = Rect::new(MARGIN, 16, w.saturating_sub(MARGIN * 2), HEADER_H);
     let header_bottom = header.y + HEADER_H;
@@ -95,7 +95,7 @@ pub fn home_hit_test(x: u32, y: u32, area: Rect, rtl: bool) -> Option<usize> {
 /// Chip pill rectangles for the status row, flowing from the leading edge —
 /// the right inner edge in RTL (fixes the old left-anchored stacking) — and
 /// clipped to `[x0, x1)`. Pure geometry so tests assert layout directly.
-// spec: 19-ui §6 (RTL mirroring) + §11.4 (symbol+text+color chips)
+// spec: docs/02-components.md (RTL mirroring), (symbol+text+color chips)
 pub fn chips_layout(x0: u32, x1: u32, y: u32, items: &[(Sym, &str)], rtl: bool) -> Vec<Rect> {
     let mut rects = Vec::new();
     let mut cursor = if rtl { x1 } else { x0 };
@@ -123,7 +123,7 @@ pub fn chips_layout(x0: u32, x1: u32, y: u32, items: &[(Sym, &str)], rtl: bool) 
 
 /// Render the home screen into `s`. `banner` is the boot-key hint text (its
 /// own row below the header box; `None` skips the row).
-// spec: 19-ui §5 (home: device card, status badges, quick tiles) + §6 (RTL)
+// spec: docs/02-components.md (home: device card, status badges, quick tiles), (RTL)
 #[allow(clippy::too_many_arguments)]
 pub fn draw_home(
     s: &mut Surface,
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn banner_row_is_below_header_box() {
-        // spec: 19-ui §5 — the boot-key banner never overlaps the header
+        // spec: docs/02-components.md — the boot-key banner never overlaps the header
         for banner in [true, false] {
             let l = home_layout(720, banner);
             assert!(l.banner_baseline.saturating_sub(16) >= l.header.y + l.header.h);
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn chips_flow_from_leading_edge() {
-        // spec: 19-ui §6 — RTL chips start at the right inner edge (the old
+        // spec: docs/02-components.md — RTL chips start at the right inner edge (the old
         // code anchored them left and stacked them); LTR starts at the left.
         let items = [(Sym::Check, "GUARD OK"), (Sym::Dot, "EXPOSURE M0")];
         let (x0, x1, y) = (14, 600, 80);

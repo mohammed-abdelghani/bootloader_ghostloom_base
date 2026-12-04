@@ -1,6 +1,6 @@
-//! Leveled logger (docs/03 §5: internal log with levels, fanned out to the
+//! Leveled logger (docs/01-architecture.md: internal log with levels, fanned out to the
 //! console, Black Box, and later GL-Link). Events are `key=value` lines
-//! (docs/05 §12) so they are greppable on the host and compact on device.
+//! (docs/01-architecture.md) so they are greppable on the host and compact on device.
 
 use crate::blackbox::BlackBox;
 use crate::{LogLevel, Stage, format_event};
@@ -14,7 +14,7 @@ pub trait LogSink {
 }
 
 /// Console sink (write + CRLF; console write is blocking — acceptable for
-/// bring-up volumes, docs/08 §2).
+/// bring-up volumes, docs/02-components.md).
 pub struct ConsoleSink {
     console: Box<dyn Console>,
 }
@@ -35,8 +35,8 @@ impl LogSink for ConsoleSink {
 }
 
 /// Fan-out logger with a minimum level filter. The Black Box receives a
-/// structured record (ts/stage/level preserved, docs/09 §2 record layout);
-/// the console receives the formatted `key=value` line (docs/05 §12).
+/// structured record (ts/stage/level preserved, docs/02-components.md record layout);
+/// the console receives the formatted `key=value` line (docs/01-architecture.md).
 pub struct Logger {
     min_level: LogLevel,
     console: Option<Box<dyn LogSink>>,

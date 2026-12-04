@@ -1,5 +1,5 @@
-# GhostLoom core (docs/03 §4): sessions, manifest, state machine.
-# First increment covers docs/05 §7 session lifecycle + docs/11 §5 manifest;
+# GhostLoom core (docs/01-architecture.md): sessions, manifest, state machine.
+# First increment covers docs/01-architecture.md session lifecycle + docs/07-gl-link-and-host-tools.md manifest;
 # GL-Link command handling and boot-path integration land in later batches.
 [package]
 name = "gl-core"

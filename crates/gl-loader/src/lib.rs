@@ -1,12 +1,12 @@
-//! Loader (docs/04 §4): Linux `Image` header validation, kernel/DTB/initrd
+//! Loader (docs/01-architecture.md): Linux `Image` header validation, kernel/DTB/initrd
 //! placement rules, and the DTB edits GhostLoom performs before handoff.
 //! Everything here is pure host-testable logic (AP-5) — the actual cache
-//! clean + register handoff is exercised on QEMU in P0-17 (PT-8).
+//! clean + register handoff is exercised on QEMU in.
 //!
 //! Kernel boot protocol values (magic `ARM\x64`, text_offset, image_size,
 //! flags) follow the public Linux arm64 booting documentation **and must be
-//! re-verified against the target kernel version** (docs/04 header note,
-//! task P1-05).
+//! re-verified against the target kernel version** (docs/01-architecture.md header note,
+//! task).
 
 #![no_std]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -23,9 +23,9 @@ pub const IMAGE_MAGIC: [u8; 4] = *b"ARM\x64";
 /// `arch/riscv/include/asm/image.h` `RISCV_IMAGE_MAGIC2`). The deprecated
 /// `magic` field "RISCV\0\0\0" sits at 0x30.
 pub const RV64_IMAGE_MAGIC2: [u8; 4] = *b"RSC\x05";
-/// 2 MiB placement alignment (docs/04 §4.1).
+/// 2 MiB placement alignment (docs/01-architecture.md).
 pub const ALIGN_2M: u64 = 2 * 1024 * 1024;
-/// DTB size budget (docs/04 §4.2: ≤ 2 MiB, must not cross a 2 MiB boundary).
+/// DTB size budget (docs/01-architecture.md: ≤ 2 MiB, must not cross a 2 MiB boundary).
 pub const DTB_MAX: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl From<gl_fdt::FdtError> for LoaderError {
 
 type R<T> = Result<T, LoaderError>;
 
-/// Parsed Linux Image header fields (docs/04 §4.1). The arm64 and RISC-V
+/// Parsed Linux Image header fields (docs/01-architecture.md). The arm64 and RISC-V
 /// Image headers share the same 64-byte layout; only the magic at 0x38
 /// differs (`ARM\x64` vs `RSC\x05`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,11 +69,11 @@ pub struct ImageHeader {
     /// Where the kernel text starts relative to the Image base.
     pub text_offset: u64,
     pub image_size: u64,
-    /// bit0: EFI handover expectations etc. (kept raw; verified in P1-05).
+    /// bit0: EFI handover expectations etc. (kept raw; verified in).
     pub flags: u64,
 }
 
-// spec: 04-boot §4.1 (Image header: magic at 0x38, text_offset, image_size, flags)
+// spec: docs/01-architecture.md (Image header: magic at 0x38, text_offset, image_size, flags)
 pub fn parse_image(img: &[u8]) -> R<ImageHeader> {
     if img.len() < 0x40 {
         return Err(LoaderError::TooShort);
@@ -100,11 +100,11 @@ fn overlaps(a: (u64, u64), b: (u64, u64)) -> bool {
     a.0 < b.0.saturating_add(b.1) && b.0 < a.0.saturating_add(a.1)
 }
 
-/// Kernel placement (docs/04 §4.1): 2 MiB-aligned while honoring
+/// Kernel placement (docs/01-architecture.md): 2 MiB-aligned while honoring
 /// `text_offset`, inside RAM, disjoint from every `avoid` (base, size) range
 /// (payload, DTB staging, Ghost region). The kernel occupies `image_size`
 /// bytes (0 = load-time unknown → reserve one page for checks).
-// NOTE: exact semantics verified against the target kernel in P1-05.
+// NOTE: exact semantics verified against the target kernel in.
 pub fn place_kernel(
     ram_base: u64,
     ram_size: u64,
@@ -127,7 +127,7 @@ pub fn place_kernel(
     Ok(candidate)
 }
 
-/// DTB placement checks (docs/04 §4.2): in RAM, ≤ 2 MiB, no 2 MiB boundary
+/// DTB placement checks (docs/01-architecture.md): in RAM, ≤ 2 MiB, no 2 MiB boundary
 /// crossing, no overlap with the kernel image.
 pub fn check_dtb(
     dtb_addr: u64,
@@ -153,21 +153,21 @@ pub fn check_dtb(
     Ok(())
 }
 
-/// Handoff parameters gathered from the session/profile (docs/04 §4).
+/// Handoff parameters gathered from the session/profile (docs/01-architecture.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffParams {
     pub cmdline: String,
     pub initrd_start: u64,
     pub initrd_end: u64,
-    /// Ghost + Black Box region announced as reserved-memory/no-map (05 §4).
+    /// Ghost + Black Box region announced as reserved-memory/no-map (docs/01-architecture.md).
     pub ghost_region: Option<(u64, u64)>,
-    /// Guard G1: storage nodes to disable (docs/06 §4).
+    /// Guard G1: storage nodes to disable (docs/09-security-model.md).
     pub disable_nodes: Vec<alloc::string::String>,
     pub session_id: [u8; 16],
 }
 
-/// Apply every DTB edit GhostLoom performs before handoff (docs/04 §4 table).
-// spec: 04-boot §4 (تعديلات DTB) + 06-guard §4 (G1 dtb_rules)
+/// Apply every DTB edit GhostLoom performs before handoff (docs/01-architecture.md table).
+// spec: docs/01-architecture.md (تعديلات DTB) + docs/09-security-model.md (G1 dtb_rules)
 pub fn prepare_dtb(tree: &mut DeviceTree, p: &HandoffParams) -> R<()> {
     tree.set_bootargs(&p.cmdline)?;
     tree.set_initrd(p.initrd_start, p.initrd_end)?;
@@ -182,7 +182,7 @@ pub fn prepare_dtb(tree: &mut DeviceTree, p: &HandoffParams) -> R<()> {
     Ok(())
 }
 
-/// Pre-flight for the images before boot (docs/04 §6 S6.preflight_ok):
+/// Pre-flight for the images before boot (docs/01-architecture.md S6.preflight_ok):
 /// header valid, DTB checks pass, initrd bounds sane.
 #[allow(clippy::too_many_arguments)]
 pub fn preflight(
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn riscv64_image_header_accepted() {
-        // spec: 04-boot §4.1 — RISC-V Image v0.2 shares the arm64 layout;
+        // spec: docs/01-architecture.md — RISC-V Image v0.2 shares the arm64 layout;
         // magic2 "RSC\x05" sits at 0x38 where arm64 keeps "ARM\x64".
         let mut img = mk_image(0, 0x8000);
         img[0x38..0x3C].copy_from_slice(&RV64_IMAGE_MAGIC2);

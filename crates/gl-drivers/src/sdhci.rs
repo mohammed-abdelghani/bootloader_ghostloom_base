@@ -1,6 +1,6 @@
 //! SDHCI (SD Host Controller) block driver — PIO polling mode only
-//! (docs/08 §3). Implements [`gl_hal::BlockRead`]; there is no write path
-//! in this crate (INV-1), so verify/COW layers can read but never write.
+//! (docs/02-components.md). Implements [`gl_hal::BlockRead`]; there is no write path
+//! in this crate, so verify/COW layers can read but never write.
 //!
 //! Register map and bit definitions follow the SD Host Controller spec as
 //! implemented by QEMU `generic-sdhci` (raspi4b Arasan) — offsets verified
@@ -279,7 +279,7 @@ impl SdhciBlk {
 }
 
 impl BlockRead for SdhciBlk {
-    // spec: 05-ghost §10 (BlockRead)
+    // spec: docs/01-architecture.md (BlockRead)
     fn block_size(&self) -> u32 {
         512
     }

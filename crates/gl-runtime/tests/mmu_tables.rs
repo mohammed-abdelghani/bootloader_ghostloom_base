@@ -1,4 +1,4 @@
-//! Host tests for the MMU table builders (P0-13, ADR-0016 acceptance
+//! Host tests for the MMU table builders (docs/10-design-decisions.md acceptance
 //! measurement). The encodings are pinned bit-for-bit against the ARMv8-A
 //! VMSA format and the ARM Trusted Firmware set/way recipe cited in the
 //! module header (`crates/gl-runtime/src/mmu.rs`) — these are the values the
@@ -35,7 +35,7 @@ fn expect(slot: usize, attr: SlotAttr) -> u64 {
     ((slot as u64) << 30) | block_descriptor(attr)
 }
 
-/// QEMU virt layout (P0-09 MEASURED): RAM at 0x40000000 (1 GiB) → slot 1 is
+/// QEMU virt layout ( MEASURED): RAM at 0x40000000 (1 GiB) → slot 1 is
 /// Normal; the PL011 console at 0x09000000 lands in slot 0 → Device; the
 /// reachable window is exactly 4 slots (T0SZ=32) — non-RAM reachable slots
 /// map Device, and slots beyond the window stay unmapped (fault on access,
@@ -51,7 +51,7 @@ fn l1_layout_qemu_virt() {
     assert_eq!(table[4], 0, "beyond the 4 GiB window: unmapped");
     assert_eq!(table[511], 0);
     // The console and the image must land in the slots the enable-path
-    // sanity checks expect (INV-5: refuse, never fault halfway).
+    // sanity checks expect (refuse, never fault halfway).
     assert_eq!(
         table[(0x0900_0000 >> 30) as usize],
         expect(0, SlotAttr::Device)

@@ -1,5 +1,5 @@
-# Build-time tooling for `cargo xtask assets` (docs/20 §3): the UI font atlas.
-# Pinned for reproducible rasterization (docs/20 §4 rule 2); FreeType version
+# Build-time tooling for `cargo xtask assets` (docs/03-building.md): the UI font atlas.
+# Pinned for reproducible rasterization (docs/03-building.md rule 2); FreeType version
 # comes bundled inside freetype-py wheels.
 fonttools==4.57.0
 uharfbuzz==0.51.0

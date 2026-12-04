@@ -1,4 +1,4 @@
-//! Profile types mirroring schemas/profile.schema.json (docs/07 §2, §9).
+//! Profile types mirroring schemas/profile.schema.json (docs/06-device-profile-reference.md).
 //! Every enum rejects unknown words at load time (L-001 structural validity).
 
 use crate::error::ProfileError;
@@ -127,7 +127,7 @@ pub enum WpType {
 enum_word!(WpType, { EmmcTemporary => "emmc-temporary", SdLock => "sd-lock", None => "none" });
 
 /// T1/T2 only — T3 has no representation anywhere in the type system (L-003).
-// spec: 07-profile §3 (hw_touch_allowlist) + 06-guard §3
+// spec: docs/06-device-profile-reference.md (hw_touch_allowlist) + docs/09-security-model.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchClass {
     T1,
@@ -194,7 +194,7 @@ pub enum Theme {
 }
 enum_word!(Theme, { Dark => "dark", Light => "light", Auto => "auto" });
 
-/// Boot-key names (docs/18 §4): vol_up / vol_down / power, combinable with `+`.
+/// Boot-key names (docs/02-components.md): vol_up / vol_down / power, combinable with `+`.
 pub const BOOT_KEY_NAMES: [&str; 3] = ["vol_up", "vol_down", "power"];
 
 // ---------------------------------------------------------------- structs
@@ -352,13 +352,13 @@ pub struct Capabilities {
     pub wp_temporary: bool,
     pub usb_gadget: bool,
     pub iommu: bool,
-    /// Watchdog keep-alive peripheral (ADR-0023; optional, default false).
+    /// Watchdog keep-alive peripheral (docs/10-design-decisions.md; optional, default false).
     pub watchdog: bool,
-    /// Cryptographic RNG peripheral (ADR-0023; optional, default false).
+    /// Cryptographic RNG peripheral (docs/10-design-decisions.md; optional, default false).
     pub rng: bool,
-    /// Readable clock-frequency source (ADR-0023; optional, default false).
+    /// Readable clock-frequency source (docs/10-design-decisions.md; optional, default false).
     pub clock: bool,
-    /// Programmable interrupt controller (ADR-0023; optional, default false).
+    /// Programmable interrupt controller (docs/10-design-decisions.md; optional, default false).
     pub irq: bool,
 }
 
@@ -408,7 +408,7 @@ pub struct Input {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootKey {
-    /// e.g. `vol_up` or `vol_up+vol_down` (docs/18 §4).
+    /// e.g. `vol_up` or `vol_up+vol_down` (docs/02-components.md).
     pub key: String,
     pub timeout_ms: u32,
     pub detect_held: bool,
@@ -443,7 +443,7 @@ pub struct UiCfg {
     pub reduced_motion: bool,
 }
 
-/// The complete Device Profile (docs/07).
+/// The complete Device Profile (docs/06-device-profile-reference.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
     pub profile_version: u32,

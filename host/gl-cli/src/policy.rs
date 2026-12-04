@@ -1,8 +1,8 @@
-//! `gl policy` — Policy Packs (P5-08, docs/12 F-042).
+//! `gl policy` — Policy Packs (docs/02-components.md).
 //!
 //! A policy pack is a small YAML document declaring the guard/ghost/
 //! capability constraints a device profile must satisfy for a given
-//! deployment context (auditor-strict, dev-friendly, ...). Packs ship in
+//! deployment context (auditor-strict, dev-friendly,...). Packs ship in
 //! `policies/` and are checked host-side against a parsed
 //! [`gl_profile::Profile`] — no firmware involvement.
 //!
@@ -12,11 +12,11 @@
 //! version: 1
 //! description: "..."
 //! requires:
-//!   guard_levels_min: [G1, G2]      # every level must be in profile.guard.levels
-//!   ghost_exposure_max: M1          # profile.ghost.exposure must be <= this
-//!   capabilities: {dram_retention: false, usb_gadget: true}
-//!   forbid_install_modes: [I]       # none may appear in profile.install.modes
-//!   forbid_headless: true           # profile.headless must not be true
+//! guard_levels_min: [G1, G2] # every level must be in profile.guard.levels
+//! ghost_exposure_max: M1 # profile.ghost.exposure must be <= this
+//! capabilities: {dram_retention: false, usb_gadget: true}
+//! forbid_install_modes: [I] # none may appear in profile.install.modes
+//! forbid_headless: true # profile.headless must not be true
 //! ```
 
 use gl_profile::value::Value;
@@ -198,7 +198,7 @@ pub fn check(profile: &Profile, pack: &PolicyPack) -> Vec<RuleResult> {
     out
 }
 
-/// capability name → bool, mirroring docs/07 §capabilities.
+/// capability name → bool, mirroring docs/06-device-profile-reference.md capabilities.
 fn profile_capability(p: &Profile, name: &str) -> Option<bool> {
     let c = &p.capabilities;
     Some(match name {

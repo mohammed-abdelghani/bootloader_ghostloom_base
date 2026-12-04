@@ -1,4 +1,4 @@
-//! COBS (Consistent Overhead Byte Stuffing) — docs/10 §1: every frame is COBS
+//! COBS (Consistent Overhead Byte Stuffing) — docs/07-gl-link-and-host-tools.md: every frame is COBS
 //! encoded and terminated by a `0x00` delimiter, so synchronization is
 //! recovered after any error by skipping to the next `0x00`.
 
@@ -78,7 +78,7 @@ impl Decoder {
         if byte == 0x00 {
             // delimiter: valid only at a block boundary — a delimiter landing
             // mid-block means the frame is torn/garbage: drop it and resync
-            // (docs/10 §4: skip until the next 0x00)
+            // (docs/07-gl-link-and-host-tools.md: skip until the next 0x00)
             let at_boundary = self.left == 0;
             if at_boundary && !self.out.is_empty() {
                 let frame = core::mem::take(&mut self.out);
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn resync_after_garbage() {
-        // spec: docs/10 §4 — a torn frame (delimiter mid-block) is dropped,
+        // spec: docs/07-gl-link-and-host-tools.md — a torn frame (delimiter mid-block) is dropped,
         // and the next delimited frame decodes normally
         let mut wire = Vec::new();
         wire.extend_from_slice(&[0x07, 0x33, 0x11, 0x00]); // torn garbage segment

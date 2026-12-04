@@ -11,7 +11,7 @@
  * a1 = DTB.
  * The image is linked at the board's profile image_addrs.kernel, so all
  * addressing is absolute (medlow); `j`/`call` stay PC-relative anyway.
- */
+*/
 
     .section .text.entry, "ax"
     .globl  _start

@@ -1,4 +1,4 @@
-//! Host tests for gl-core guest-DTB preparation (docs/04 §4, docs/06 §4).
+//! Host tests for gl-core guest-DTB preparation (docs/01-architecture.md, docs/09-security-model.md).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use gl_core::{BootRequest, prepare_boot, prepare_guest_dtb};
@@ -30,7 +30,7 @@ fn tree() -> DeviceTree {
     }
 }
 
-// spec: 04-boot §4 + 06-guard §4 (G1 dtb_rules land in the guest DTB)
+// spec: docs/01-architecture.md + docs/09-security-model.md (G1 dtb_rules land in the guest DTB)
 #[test]
 fn prepares_guest_dtb_with_g1_and_handoff_edits() {
     let bytes = gl_fdt::ser::serialize(&tree()).unwrap();
@@ -84,7 +84,7 @@ fn memory() -> Memory {
     }
 }
 
-// spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready)
+// spec: docs/01-architecture.md (S5.preflight_ok → S7.dtb_ready)
 #[test]
 fn prepare_boot_validates_images_and_prepares_guest_dtb() {
     let dtb = gl_fdt::ser::serialize(&tree()).unwrap();

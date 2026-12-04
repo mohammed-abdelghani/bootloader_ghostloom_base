@@ -1,4 +1,4 @@
-//! Typed errors for the Ghost Layer (agent-docs/docs/AGENTS.md §4).
+//! Typed errors for the Ghost Layer (CONTRIBUTING.md).
 
 use core::fmt;
 
@@ -10,7 +10,7 @@ pub enum GhostError {
     /// Shadow region exhausted and the `on_full` policy aborted the write.
     Full,
     /// The configured `on_full` policy needs a capability not built in this
-    /// image (LZ4 compression pending ADR-0008 vetting, Remote Ghost phase 4).
+    /// image (LZ4 compression pending docs/10-design-decisions.md vetting, Remote Ghost phase 4).
     PolicyUnsupported,
     /// Invalid configuration (block shift, budget, region size).
     BadConfig,

@@ -1,4 +1,4 @@
-//! Crash Card (F-022, docs/09 §4): the one-page failure summary rendered in
+//! Crash Card (docs/02-components.md): the one-page failure summary rendered in
 //! the exact documented shape (examples/crash-card.txt) — session, outcome,
 //! last good stage, verify result, guards, cmdline, last log lines, probable
 //! causes from failure patterns, next steps.
@@ -42,11 +42,11 @@ pub struct CrashContext<'a> {
     pub cmdline: &'a str,
     /// Guest-side captured lines (ramoops/UART) merged after the Black Box tail.
     pub guest_lines: &'a [String],
-    /// How many log lines to include (spec: last 20).
+    /// How many log lines to include (spec: last docs/03-building.md).
     pub tail_lines: usize,
 }
 
-/// The rendered one-pager (matches docs/examples/crash-card.txt shape).
+/// The rendered one-pager (matches examples/crash-card.txt shape).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrashCard {
     pub text: String,
@@ -55,7 +55,7 @@ pub struct CrashCard {
 
 /// Build the card: match patterns over Black Box + guest lines, take the tail,
 /// render.
-// spec: 09-diag §4 (fields) + §5 (probable causes from patterns)
+// spec: docs/02-components.md (fields), (probable causes from patterns)
 pub fn build(
     session_id: &[u8; 16],
     outcome: Outcome,
@@ -87,21 +87,19 @@ pub fn build(
         outcome.as_str()
     ));
     text.push_str(&format!(
-        "Board           : {}   profile={}   maturity={}\n",
+        "Board: {}   profile={}   maturity={}\n",
         ctx.board, ctx.profile_hash, ctx.maturity
     ));
     match ctx.last_good {
-        Some((stage, t_ms)) => {
-            text.push_str(&format!("Last good stage : {stage}  (t={t_ms} ms)\n"))
-        }
-        None => text.push_str("Last good stage : none\n"),
+        Some((stage, t_ms)) => text.push_str(&format!("Last good stage: {stage}  (t={t_ms} ms)\n")),
+        None => text.push_str("Last good stage: none\n"),
     }
-    text.push_str(&format!("Verify          : {}\n", ctx.verify));
+    text.push_str(&format!("Verify: {}\n", ctx.verify));
     text.push_str(&format!(
-        "Guard levels    : {}   exposure={}\n",
+        "Guard levels: {}   exposure={}\n",
         ctx.guard_levels, ctx.exposure
     ));
-    text.push_str(&format!("cmdline         : {}\n", ctx.cmdline));
+    text.push_str(&format!("cmdline: {}\n", ctx.cmdline));
     text.push('\n');
     text.push_str("Last log lines:\n");
     for l in &tail {

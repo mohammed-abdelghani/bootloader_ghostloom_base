@@ -1,4 +1,4 @@
-//! Typed errors for gl-core (agent-docs/docs/AGENTS.md §4: no unwrap/expect).
+//! Typed errors for gl-core (CONTRIBUTING.md: no unwrap/expect).
 
 use crate::state::SessionState;
 
@@ -7,7 +7,7 @@ use crate::state::SessionState;
 pub enum CoreError {
     /// Session id is not a hyphenated UUIDv4 string.
     InvalidSessionId,
-    /// Lifecycle event is not allowed from the current state (docs/05 §7).
+    /// Lifecycle event is not allowed from the current state (docs/01-architecture.md).
     BadTransition {
         /// State the session was in.
         from: SessionState,

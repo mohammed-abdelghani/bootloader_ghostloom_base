@@ -1,4 +1,4 @@
-//! GL-Link device session (docs/10 §3.1, docs/04 S3–S5 on the wire).
+//! GL-Link device session (docs/07-gl-link-and-host-tools.md, docs/01-architecture.md S3–S5 on the wire).
 //!
 //! Poll-driven state machine over any [`ByteLink`]: `DeviceHandshake` until
 //! `LINK_PARAM` is agreed, then `SESSION_OPEN` → `FILE_*` staging into a
@@ -19,8 +19,8 @@ use crate::payload::{
 use alloc::vec::Vec;
 use gl_hal::{ByteLink, Console, LinkError};
 
-/// `FILE_NAK` reason codes (docs/10 §3.1.2 leaves `reason` implementation-
-/// defined; these are the provisional assignment, INV-10).
+/// `FILE_NAK` reason codes (docs/07-gl-link-and-host-tools.md leaves `reason` implementation-
+/// defined; these are the provisional assignment).
 pub const NAK_BAD_ROLE: u8 = 1;
 pub const NAK_TOO_BIG: u8 = 2;
 pub const NAK_BAD_OFFSET: u8 = 3;
@@ -48,7 +48,7 @@ enum Phase {
 
 struct RxFile {
     id: u32,
-    // Kept for the session manifest (docs/11 §5): role distinguishes kernel /
+    // Kept for the session manifest (docs/07-gl-link-and-host-tools.md): role distinguishes kernel
     // DTB / initrd payloads when the manifest is emitted after the session.
     #[allow(dead_code)]
     role: u8,
@@ -69,13 +69,13 @@ pub struct DeviceSession<S: ImageSink> {
     files: Vec<RxFile>,
     /// The accepted SESSION_OPEN (cmdline/exposure/guards for S5–S7).
     pub session: Option<SessionOpen>,
-    /// SESSION_CLOSE reason (docs/10 §3.1.2); `None` until the peer closes.
+    /// SESSION_CLOSE reason (docs/07-gl-link-and-host-tools.md); `None` until the peer closes.
     close_reason: Option<u8>,
-    /// Debug-channel payloads received while `Open` (docs/10 §3 channel
+    /// Debug-channel payloads received while `Open` (docs/07-gl-link-and-host-tools.md channel
     /// 5). Drained by the firmware link runner — debug opcodes are
     /// device-side policy, not session protocol.
     pub debug_rx: Vec<Vec<u8>>,
-    /// Completed files this session: id → sha256 (P3-14 hash-skip). A
+    /// Completed files this session: id → sha256 ( hash-skip). A
     /// repeated FILE_BEGIN with the same pair gets FILE_SKIP.
     done_files: alloc::collections::BTreeMap<u32, [u8; 32]>,
 }
@@ -207,7 +207,7 @@ impl<S: ImageSink> DeviceSession<S> {
                 Ok(n) => {
                     for &b in &buf[..n] {
                         // Skip undecodable frames — UART noise resyncs on the
-                        // next 0x00 (docs/10 §4); it must not kill the session.
+                        // next 0x00 (docs/07-gl-link-and-host-tools.md); it must not kill the session.
                         if let Some(Ok(f)) = self.dec.feed(b) {
                             self.dispatch(&f, console)?;
                         }
@@ -235,9 +235,9 @@ impl<S: ImageSink> DeviceSession<S> {
         self.push_log(0, stage, level, text)
     }
 
-    /// Queue one LOG_EVENT frame (docs/10 §3.1.2). Public so the board link
+    /// Queue one LOG_EVENT frame (docs/07-gl-link-and-host-tools.md). Public so the board link
     /// runner can stream the Black Box ring after the session ends but
-    /// before the UART becomes the guest's (docs/09 §2, docs/11 §5).
+    /// before the UART becomes the guest's (docs/02-components.md, docs/07-gl-link-and-host-tools.md).
     pub fn push_log(&mut self, ts_us: u64, stage: u8, level: u8, text: &[u8]) -> R<()> {
         let l = payload::LogEvent {
             ts_us,
@@ -248,9 +248,9 @@ impl<S: ImageSink> DeviceSession<S> {
         self.queue(MsgType::LogEvent, l.encode())
     }
 
-    /// Queue one SESSION_STATE frame (docs/10 §3.1.2). Public so the board
+    /// Queue one SESSION_STATE frame (docs/07-gl-link-and-host-tools.md). Public so the board
     /// link runner can report session states the dispatcher does not own —
-    /// VERIFY/CLEAN/TAMPERED from the storage verify path (docs/05 §9).
+    /// VERIFY/CLEAN/TAMPERED from the storage verify path (docs/01-architecture.md).
     pub fn push_state(&mut self, state: u8, stage: u8, detail: &[u8]) -> R<()> {
         let s = SessionStateMsg {
             state,
@@ -280,7 +280,7 @@ impl<S: ImageSink> DeviceSession<S> {
                 // Reconnect before SESSION_OPEN (e.g. a dropped `gl
                 // console`): the session decoder ate the frame, so feed the
                 // decoded hello to a fresh handshake and go back to
-                // Handshake (docs/10 §4 resync).
+                // Handshake (docs/07-gl-link-and-host-tools.md resync).
                 let h = Hello::decode(&f.payload)?;
                 self.hs.accept_hello(&h)?;
                 self.phase = Phase::Handshake;
@@ -306,7 +306,7 @@ impl<S: ImageSink> DeviceSession<S> {
             // Host console input is NOT echoed to the wire — raw bytes would
             // corrupt COBS framing; guest stdin plumbing lands with S8.
             (Phase::Open, MsgType::ConsoleData) => {}
-            // Debug channel (docs/10 §3 ch.5): payloads are opaque here —
+            // Debug channel (docs/07-gl-link-and-host-tools.md ch.5): payloads are opaque here —
             // the firmware runner drains `debug_rx` and applies device-side
             // policy (e.g. panic injection for conformance C-11).
             (Phase::Open, MsgType::DebugPacket) => {
@@ -329,7 +329,7 @@ impl<S: ImageSink> DeviceSession<S> {
 
     fn on_file_begin(&mut self, payload: &[u8]) -> R<()> {
         let b = FileBegin::decode(payload)?;
-        // P3-14 hash-skip: identical id+sha256 already staged this session.
+        //  hash-skip: identical id+sha256 already staged this session.
         if self.done_files.get(&b.id) == Some(&b.sha256) {
             let skip = FileSkip { id: b.id };
             return self.queue(MsgType::FileSkip, skip.encode());
@@ -415,7 +415,7 @@ impl<S: ImageSink> DeviceSession<S> {
         }
     }
 
-    /// P3-14: `FILE_CHUNK_Z` — LZ4-block payload covering `raw_len` bytes at
+    /// : `FILE_CHUNK_Z` — LZ4-block payload covering `raw_len` bytes at
     /// `offset`. Decompressed then fed through the same offset-checked write
     /// path as `FILE_CHUNK`.
     fn on_file_chunk_z(&mut self, payload: &[u8]) -> R<()> {
@@ -737,7 +737,7 @@ mod tests {
         assert!(frames.iter().any(|f| f.type_ == MsgType::SessionClose.id()));
     }
 
-    /// P3-14: FILE_CHUNK_Z (LZ4 block) lands byte-exact, and a repeated
+    /// : FILE_CHUNK_Z (LZ4 block) lands byte-exact, and a repeated
     /// FILE_BEGIN with the same id+sha256 gets FILE_SKIP with no chunks.
     #[test]
     fn compressed_chunk_and_hash_skip() {
@@ -876,7 +876,7 @@ mod tests {
     }
 
     /// A fresh HELLO before SESSION_OPEN restarts the handshake so a dropped
-    /// `gl console` can reconnect (docs/10 §4 resync).
+    /// `gl console` can reconnect (docs/07-gl-link-and-host-tools.md resync).
     #[test]
     fn reconnect_before_session_open() {
         let mut dev = DeviceSession::new(info(), VecSink::default());

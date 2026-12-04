@@ -1,34 +1,34 @@
 /*
- * ghost_probe.S — Ghost-blk probe guest (docs/05 M2, docs/06 §4 G3).
+ * ghost_probe.S — Ghost-blk probe guest (docs/01-architecture.md, docs/09-security-model.md G3).
  *
  * A tiny position-independent aarch64 "kernel" for `gl run --kernel`:
  * plays the ghost-blk client role against the GRM-resident Ghost Layer
  * (gl-ghost engine) over the shared mailbox at 0x68000000:
  *
- *   1. "GHOST1"      — guest alive; mailbox magic written
- *   2. HELLO hvc    — x0 = "GHOS"<<32 | 0 → expect version 2
- *   3. WRITE lba=5  — 4 KiB pattern page → shadow; status must be 0
- *   4. READ  lba=5  — must return OUR pattern (read-your-writes)
- *   5. READ  lba=7  — never written → must return the BACKING pattern
- *                     (u32 = lba repeated — proves fallthrough)
- *   6. WRITE lba=7  — shadow now overrides backing for that LBA
- *   7. READ  lba=7  — must return OUR pattern, not the backing one
- *   8. STATUS hvc   — pages_used ≥ 2 proves COW pages were allocated
- *   9. FLUSH hvc    — status 0 (flush never touches backing, INV-1)
- *  10. "GHOST-END"  — done, park
+ * 1. "GHOST1" — guest alive; mailbox magic written
+ * 2. HELLO hvc — x0 = "GHOS"<<32 | 0 → expect version 2
+ * 3. WRITE lba=5 — 4 KiB pattern page → shadow; status must be 0
+ * 4. READ lba=5 — must return OUR pattern (read-your-writes)
+ * 5. READ lba=7 — never written → must return the BACKING pattern
+ * (u32 = lba repeated — proves fallthrough)
+ * 6. WRITE lba=7 — shadow now overrides backing for that LBA
+ * 7. READ lba=7 — must return OUR pattern, not the backing one
+ * 8. STATUS hvc — pages_used ≥ 2 proves COW pages were allocated
+ * 9. FLUSH hvc — status 0 (flush never touches backing)
+ * 10. "GHOST-END" — done, park
  *
  * HVC ABI v0: x0 = 0x47484F53_00000000 | func
- *   func 0 HELLO (no mailbox needed) → x0 = version
- *   func 1 READ / 2 WRITE / 3 FLUSH / 4 DISCARD / 5 STATUS
- *   meta page @ 0x68000000: +0x00 'GHMB' u32, +0x04 ver u32,
- *   +0x08 lba u64, +0x10 status u32, +0x18 aux u64
- *   data page @ 0x68001000: one 4 KiB block
+ * func 0 HELLO (no mailbox needed) → x0 = version
+ * func 1 READ / 2 WRITE / 3 FLUSH / 4 DISCARD / 5 STATUS
+ * meta page @ 0x68000000: +0x00 'GHMB' u32, +0x04 ver u32,
+ * +0x08 lba u64, +0x10 status u32, +0x18 aux u64
+ * data page @ 0x68001000: one 4 KiB block
  *
  * Reuses the qemu-dump linker contract: ENTRY(_dump_entry), stack symbol
  * __dump_stack_top from boards/qemu-virt-aarch64/dump.ld. PIC via adr;
  * PL011 base is an immediate (0x09000000, QEMU virt MEASURED). 64-bit
  * constants come from `ldr =lit` (literal pool — position independent).
- */
+*/
 
     .section .image.header, "ax"
     .global _dump_entry
@@ -131,7 +131,7 @@ ghost_code:
     bl      uart_puts_z
 
     /* --- READ lba=7 (never written): expect BACKING pattern ---
-       backing page i = u32 i repeated → first u64 = i<<32 | i */
+ backing page i = u32 i repeated → first u64 = i<<32 | i */
     ldr     x9, =MBX
     mov     x10, #7
     str     x10, [x9, #8]
@@ -218,9 +218,9 @@ ghost_code:
     adr     x0, str_crlf
     bl      uart_puts_z
 
-    /* --- CHECKPOINT / ROLLBACK / BRANCH on lba=9 (docs/05 §6) ---
-       A=0x1111111111111111 written, checkpoint, B=0x2222222222222222
-       written, read→B, rollback→read→A again, branch→id. --- */
+    /* --- CHECKPOINT / ROLLBACK / BRANCH on lba=9 (docs/01-architecture.md) ---
+ A=0x1111111111111111 written, checkpoint, B=0x2222222222222222
+ written, read→B, rollback→read→A again, branch→id. --- */
 
     /* WRITE lba=9 pattern A */
     ldr     x9, =MBX
@@ -335,18 +335,18 @@ ghost_code:
     adr     x0, str_crlf
     bl      uart_puts_z
     /* branch id must be nonzero — 0 would mean failure; ST_ERR(1) is a
-       legal-looking id here since ids start at 1, so only 0 fails */
+ legal-looking id here since ids start at 1, so only 0 fails */
     cbz     x19, ghost_fail
 
-    /* --- M1 materialized window (docs/05 §3): present only when the
-       session opened with exposure=m1 under --el2. Backing block i is
-       u32 i repeated — block 1 → 0x0000000100000001, block 16 →
-       0x0000001000000010. Absent (m0 session) → the reads return stale
-       RAM; we report M1=skip rather than fail so one binary serves both
-       session modes. Detection: check the DTB-independent marker — the
-       device printed S7.m1 on ITS console, not ours; instead verify only
-       when the first qword of block 16 matches (16 consecutive equal
-       u32s of value 16 is a 2^-256 accident otherwise). --- */
+    /* --- M1 materialized window (docs/01-architecture.md): present only when the
+ session opened with exposure=m1 under --el2. Backing block i is
+ u32 i repeated — block 1 → 0x0000000100000001, block 16 →
+ 0x0000001000000010. Absent (m0 session) → the reads return stale
+ RAM; we report M1=skip rather than fail so one binary serves both
+ session modes. Detection: check the DTB-independent marker — the
+ device printed S7.m1 on ITS console, not ours; instead verify only
+ when the first qword of block 16 matches (16 consecutive equal
+ u32s of value 16 is a 2^-256 accident otherwise). --- */
     ldr     x22, =MAT + 4096*16
     ldr     x19, [x22]
     ldr     x23, =0x0000001000000010
@@ -380,7 +380,7 @@ ghost_fail:
 /*
  * print_hex64 — x20 → "0x" + 16 lowercase hex digits (same contract as
  * qemu_dump.S / grm_probe.S: x30 saved around uart_putc).
- */
+*/
 print_hex64:
     str     x30, [sp, #-16]!
     mov     w13, #'0'

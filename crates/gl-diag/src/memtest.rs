@@ -1,9 +1,9 @@
-//! Fast memory test (F-085, docs/09 §10): walking-bits and pattern sweeps on
+//! Fast memory test (docs/02-components.md): walking-bits and pattern sweeps on
 //! the heap region ONLY (never guest memory after reservation — R2 scope).
 //! Runs in kmain before the allocator is installed; a failure is fatal for
-//! boot (fail-safe, INV-5) and lands in the Black Box.
+//! boot (fail-safe) and lands in the Black Box.
 //!
-//! spec: 09-diag §10 + 08-hal §6 R2
+//! spec: docs/02-components.md R2
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemTestError {

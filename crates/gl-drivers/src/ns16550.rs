@@ -1,7 +1,7 @@
-//! NS16550A UART (docs/08 §3): console/link for PC-style and many embedded
+//! NS16550A UART (docs/02-components.md): console/link for PC-style and many embedded
 //! parts (RISC-V `virt`, several ARM boards). Register map is the industry
 //! 16550 standard — not a device fact. `inherited` mode performs no
-//! configuration (INV-2): it assumes 8N1 and a working baud divisor left by
+//! configuration: it assumes 8N1 and a working baud divisor left by
 //! the previous stage, and only touches RBR/THR/LSR.
 //!
 //! QEMU `virt` (riscv64) base 0x10000000 is UNVERIFIED until measured against
@@ -17,7 +17,7 @@ const LSR: u64 = 0x05;
 const LSR_DR: u8 = 1 << 0; // receiver data ready
 const LSR_THRE: u8 = 1 << 5; // transmit holding register empty
 
-/// Advisory GL-Link payload MTU default (docs/10 §1) — same as PL011.
+/// Advisory GL-Link payload MTU default (docs/07-gl-link-and-host-tools.md) — same as PL011.
 const LINK_MTU: usize = 1024;
 
 /// NS16550A console over an allowlisted MMIO range.
@@ -28,7 +28,7 @@ pub struct Ns16550Uart {
 
 impl Ns16550Uart {
     /// Build from the profile console entry. No configuration is performed —
-    /// the UART inherits whatever the previous stage left (INV-2).
+    /// the UART inherits whatever the previous stage left.
     pub fn inherited(base: u64, allow: Allowlist) -> Self {
         Self { base, allow }
     }
@@ -45,7 +45,7 @@ impl Ns16550Uart {
 }
 
 impl Console for Ns16550Uart {
-    // spec: 08-hal §2 (Console::write blocks until bytes are handed off)
+    // spec: docs/02-components.md (Console::write blocks until bytes are handed off)
     fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             // Wait while the transmit holding register is busy.
@@ -58,7 +58,7 @@ impl Console for Ns16550Uart {
         }
     }
 
-    // spec: 08-hal §2 (Console::read is non-blocking: returns what is available)
+    // spec: docs/02-components.md (Console::read is non-blocking: returns what is available)
     fn read(&mut self, buf: &mut [u8]) -> usize {
         let mut n = 0;
         while n < buf.len() {
@@ -74,7 +74,7 @@ impl Console for Ns16550Uart {
     }
 }
 
-// spec: 08-hal §2 (ByteLink) + 10-link §1 (GL-Link runs over any byte stream)
+// spec: docs/02-components.md (ByteLink) + docs/07-gl-link-and-host-tools.md (GL-Link runs over any byte stream)
 impl ByteLink for Ns16550Uart {
     /// Write while THRE is set; returns the accepted byte count.
     fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError> {

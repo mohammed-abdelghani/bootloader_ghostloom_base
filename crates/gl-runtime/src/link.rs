@@ -1,5 +1,5 @@
-//! GL-Link device session (docs/10 §3.1, docs/04 S3–S5) — device-agnostic
-//! (ADR-0022).
+//! GL-Link device session (docs/07-gl-link-and-host-tools.md, docs/01-architecture.md S3–S5) — device-agnostic
+//! (docs/10-design-decisions.md).
 //!
 //! Runs after [`crate::boot::try_guest_boot`]: opens the profile console as
 //! a `ByteLink` (UART today; USB/net slots in `link.order` arrive with their
@@ -115,7 +115,7 @@ impl ImageSink for RamSink {
 }
 
 fn device_info() -> gl_link::handshake::DeviceInfo {
-    // Real identity (ADR-0022): the .glp bytes embedded in this firmware are
+    // Real identity (docs/10-design-decisions.md): the.glp bytes embedded in this firmware are
     // the device description — hash them once for both ids.
     let digest = gl_core::sha256(crate::ctx().profile_glb);
     let mut device_id = [0u8; 16];
@@ -153,17 +153,17 @@ fn open_link(console: &mut dyn Console) -> Option<alloc::boxed::Box<dyn ByteLink
 }
 
 /// Run the GL-Link session until close/error, then — on a normal close —
-/// attempt the S8 guest handoff (docs/04 §4) where the arch supports it.
+/// attempt the S8 guest handoff (docs/01-architecture.md) where the arch supports it.
 /// Returns only when no handoff happened (transport error, abort close, a
 /// refused preflight, or no handoff implementation on this arch).
-// spec: 10-link §3.1 (device side) + 04-boot §6 (S3 session → S8 handoff)
+// spec: docs/07-gl-link-and-host-tools.md (device side) + docs/01-architecture.md (S3 session → S8 handoff)
 pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     let Some(mut uart) = open_link(console) else {
         return;
     };
     let info = device_info();
     let mut session = DeviceSession::new(info, RamSink::new());
-    // G0 Pre/Post Verify (docs/05 §9): armed by the session's verify_scope,
+    // G0 Pre/Post Verify (docs/01-architecture.md): armed by the session's verify_scope,
     // consumed at session end — CLEAN/TAMPERED states on the wire.
     let mut verify = crate::verify::SessionVerify::new();
     let mut verify_pre = false;
@@ -185,7 +185,7 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
                 break;
             }
         }
-        // Debug channel (docs/10 §3 ch.5): device-side policy hooks —
+        // Debug channel (docs/07-gl-link-and-host-tools.md ch.5): device-side policy hooks —
         // DEBUG_OP_PANIC drives the real panic path (Black Box + safe
         // halt) for conformance C-11.
         for pkt in session.debug_rx.drain(..) {
@@ -203,9 +203,9 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     // Post-Verify while the link is still ours: CLEAN/TAMPERED frames queue
     // behind the BB export below and flush on the same poll.
     verify.post_verify(&mut session, console);
-    // Telemetry export (docs/09 §2, docs/11 §5): while the UART is still
+    // Telemetry export (docs/02-components.md, docs/07-gl-link-and-host-tools.md): while the UART is still
     // ours, stream the Black Box ring as LOG_EVENT frames — this is the
-    // device side of the `.ghost` package (F-093). Records carry their
+    // device side of the `.ghost` package. Records carry their
     // original timestamps; the host writes them to events.log.
     if let Some(bb) = crate::blackbox() {
         let recs = bb.read_all();
@@ -222,10 +222,10 @@ pub fn run_link_session(console: &mut dyn Console, _plan: Option<&BootPlan>) {
     // error and transport loss included. Only sha256-verified FILE_END
     // images sit in the slots (RamSink::finished), and guest_handoff refuses
     // cleanly when no valid kernel is staged, so a dead link cannot boot a
-    // half-written image; it just parks (fail-open, INV-11).
+    // half-written image; it just parks (fail-open).
     if let Some(open) = session.session.clone() {
         let finished = session.sink().finished().to_vec();
-        // S8 handoff marker (docs/10): guest_handoff invokes this right
+        // S8 handoff marker (docs/07-gl-link-and-host-tools.md): guest_handoff invokes this right
         // before the S7 prints + guest jump — the host switches to raw
         // guest-UART mode on this LOG_EVENT, so nothing the guest prints
         // can be eaten by the frame decoder. Flushed with a NullConsole:

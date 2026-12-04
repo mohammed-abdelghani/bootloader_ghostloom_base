@@ -1,10 +1,10 @@
-//! ARM PL011 UART (docs/08 §3): console for QEMU virt and many boards.
+//! ARM PL011 UART (docs/02-components.md): console for QEMU virt and many boards.
 //! Register map per ARM PrimeCell UART (PL011) TRM; `inherited: true` means
 //! the previous stage configured baud/clock and we only write to DR/FR
-//! (INV-2: inherit, don't init).
+//! (inherit, don't init).
 //!
 //! QEMU virt base address comes from the profile (0x09000000 is the common
-//! value — UNVERIFIED until measured from QEMU's DTB, P0-09).
+//! value — UNVERIFIED until measured from QEMU's DTB).
 
 use crate::allowlist::Allowlist;
 use crate::mmio::{read_u32, write_u32};
@@ -15,7 +15,7 @@ const FR: u64 = 0x18; // flag register
 const FR_TXFF: u32 = 1 << 5; // transmit FIFO full
 const FR_RXFE: u32 = 1 << 4; // receive FIFO empty
 
-/// Advisory GL-Link payload MTU default (docs/10 §1). The UART itself is a
+/// Advisory GL-Link payload MTU default (docs/07-gl-link-and-host-tools.md). The UART itself is a
 /// byte stream; this only reports the protocol default to the link layer.
 const LINK_MTU: usize = 1024;
 
@@ -27,7 +27,7 @@ pub struct Pl011Uart {
 
 impl Pl011Uart {
     /// Build from the profile console entry. No configuration is performed —
-    /// the UART inherits whatever the previous stage left (INV-2).
+    /// the UART inherits whatever the previous stage left.
     pub fn inherited(base: u64, allow: Allowlist) -> Self {
         Self { base, allow }
     }
@@ -44,7 +44,7 @@ impl Pl011Uart {
 }
 
 impl Console for Pl011Uart {
-    // spec: 08-hal §2 (Console::write blocks until bytes are handed off)
+    // spec: docs/02-components.md (Console::write blocks until bytes are handed off)
     fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             // wait while the transmit FIFO is full (bounded by hardware drain)
@@ -57,7 +57,7 @@ impl Console for Pl011Uart {
         }
     }
 
-    // spec: 08-hal §2 (Console::read is non-blocking: returns what is available)
+    // spec: docs/02-components.md (Console::read is non-blocking: returns what is available)
     fn read(&mut self, buf: &mut [u8]) -> usize {
         let mut n = 0;
         while n < buf.len() {
@@ -73,10 +73,10 @@ impl Console for Pl011Uart {
     }
 }
 
-// spec: 08-hal §2 (ByteLink) + 10-link §1 (GL-Link runs over any byte stream)
+// spec: docs/02-components.md (ByteLink) + docs/07-gl-link-and-host-tools.md (GL-Link runs over any byte stream)
 impl ByteLink for Pl011Uart {
     /// Write while the TX FIFO has room; returns the accepted byte count
-    /// (0 when the FIFO is full — the caller retries, INV-11 bounded waits).
+    /// (0 when the FIFO is full — the caller retries, bounded waits).
     fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;
         for &b in bytes {
@@ -90,7 +90,7 @@ impl ByteLink for Pl011Uart {
         Ok(n)
     }
 
-    /// Drain the RX FIFO; `WouldBlock` when nothing is available (docs/10 §4
+    /// Drain the RX FIFO; `WouldBlock` when nothing is available (docs/07-gl-link-and-host-tools.md
     /// polling model — the link layer resynchronizes on the next `0x00`).
     fn recv(&mut self, buf: &mut [u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;

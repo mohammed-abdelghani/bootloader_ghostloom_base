@@ -1,11 +1,11 @@
-//! Android boot image parser/builder (P0-15).
+//! Android boot image parser/builder.
 //!
 //! Layouts follow the official AOSP boot-image-header documentation and
 //! mkbootimg.py (boot v0–v4, vendor_boot v3–v4). `gl patch` composes the
-//! injected image deterministically (docs/18 §2/§12): same inputs → same
+//! injected image deterministically (docs/02-components.md): same inputs → same
 //! bytes, `id[]` recomputed as SHA-1 exactly like mkbootimg.
 //!
-//! spec: 12-features (P0-15) + 18-install §2 (injected image layout) + 18-install §12 (determinism)
+//! spec: docs/02-components.md (injected image layout) + docs/02-components.md (determinism)
 //!
 //! This crate is host-first (std); a no_std read path can be added later.
 
@@ -580,11 +580,11 @@ pub fn info(img: &BootImage) -> ImageInfo {
     }
 }
 
-/// The injected-image kernel field composition (docs/18 §2):
+/// The injected-image kernel field composition (docs/02-components.md):
 /// `[GLB stub][GLB main][assets][original kernel]` — deterministic.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InjectionComponents {
-    /// PIC stub with a Linux Image header (docs/20 §3).
+    /// PIC stub with a Linux Image header (docs/03-building.md).
     pub stub: Vec<u8>,
     /// GLB main payload (activated on key press).
     pub main: Vec<u8>,
@@ -592,7 +592,7 @@ pub struct InjectionComponents {
     pub assets: Vec<u8>,
 }
 
-/// Compose the injected image (docs/18 §2). Everything but the kernel field is
+/// Compose the injected image (docs/02-components.md). Everything but the kernel field is
 /// preserved; sizes and the SHA-1 `id` are recomputed like mkbootimg.
 pub fn patch(stock: &BootImage, components: &InjectionComponents) -> R<BootImage> {
     let mut patched = stock.clone();

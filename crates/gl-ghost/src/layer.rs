@@ -1,4 +1,4 @@
-//! Layer chain implementation (docs/05 §5–§8, §10).
+//! Layer chain implementation (docs/01-architecture.md–).
 
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
@@ -10,43 +10,43 @@ use gl_hal::BlockRead;
 use crate::error::GhostError;
 use crate::header::{FLAG_COMPRESSED, FLAG_WARM_SURVIVE, HEADER_SIZE, ShadowHeader};
 
-/// Block-map entry flags (docs/05 §4: DIRTY, ZERO, DISCARDED, COMPRESSED).
+/// Block-map entry flags (docs/01-architecture.md: DIRTY, ZERO, DISCARDED, COMPRESSED).
 pub const MAP_DIRTY: u16 = 1 << 0;
 pub const MAP_ZERO: u16 = 1 << 1;
 pub const MAP_DISCARDED: u16 = 1 << 2;
 pub const MAP_COMPRESSED: u16 = 1 << 3;
 
 /// State of one block inside a layer.
-// spec: 05-ghost §5 (write/discard/zero semantics)
+// spec: docs/01-architecture.md (write/discard/zero semantics)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageState {
     /// Full block contents held in the shadow store (DIRTY). The bytes are
-    /// shared through the layer's content-addressed dedup pool (docs/05
-    /// §13 Page Elision): identical pages across LBAs cost one allocation.
+    /// shared through the layer's content-addressed dedup pool (docs/01-architecture.md
+    ///  Page Elision): identical pages across LBAs cost one allocation.
     Data(Rc<[u8]>),
-    /// Reads as zeros; no page is stored (docs/05 §4 ZERO flag).
+    /// Reads as zeros; no page is stored (docs/01-architecture.md ZERO flag).
     Zero,
-    /// Reads as zeros; deallocated in the guest view (docs/05 §5 Discard).
+    /// Reads as zeros; deallocated in the guest view (docs/01-architecture.md Discard).
     Discarded,
 }
 
 /// One frozen layer of the chain. Reads walk top → bottom → backing.
-// spec: 05-ghost §6
+// spec: docs/01-architecture.md
 #[derive(Debug, Clone, Default)]
 struct Layer {
-    // checkpoint name — surfaced in session logs (F-013); read there, not here
+    // checkpoint name — surfaced in session logs; read there, not here
     #[allow(dead_code)]
     name: Option<String>,
     entries: BTreeMap<u64, PageState>,
 }
 
 /// Handle to a checkpoint boundary (the frozen layer id).
-// spec: 05-ghost §6 (checkpoint/rollback)
+// spec: docs/01-architecture.md (checkpoint/rollback)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CheckpointId(pub u64);
 
 /// Handle to an independent branch snapshot.
-// spec: 05-ghost §6 (branch from a checkpoint for comparison experiments)
+// spec: docs/01-architecture.md (branch from a checkpoint for comparison experiments)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BranchId(pub u64);
 
@@ -57,7 +57,7 @@ pub struct Branch {
     pub entries: BTreeMap<u64, PageState>,
 }
 
-/// On-full policy (docs/05 §8). None of them may spill to the internal
+/// On-full policy (docs/01-architecture.md). None of them may spill to the internal
 /// backing device — enforced by construction (no write path exists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnFull {
@@ -66,13 +66,13 @@ pub enum OnFull {
     SnapshotAbort,
     /// Report ENOSPC to the guest.
     Enospc,
-    /// Compress older pages (needs vetted LZ4 — ADR-0008; not built yet).
+    /// Compress older pages (needs vetted LZ4 — docs/10-design-decisions.md; not built yet).
     Compress,
     /// Spill excess to Remote Ghost (phase 4; not built yet).
     SpillRemote,
 }
 
-/// Layer configuration (profile `ghost.*`, docs/05 §10–11).
+/// Layer configuration (profile `ghost.*`, docs/01-architecture.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GhostConfig {
     /// log2(block size): 9 = 512 B … 16 = 64 KiB (default 12 = 4 KiB).
@@ -84,7 +84,7 @@ pub struct GhostConfig {
     pub warm_survive: bool,
 }
 
-/// Observable counters (docs/05 §12).
+/// Observable counters (docs/01-architecture.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GhostStats {
     pub reads: u64,
@@ -99,14 +99,14 @@ pub struct GhostStats {
     pub layers: usize,
 }
 
-/// Destination for snapshot export (docs/05 §9: usb / network / serial only —
+/// Destination for snapshot export (docs/01-architecture.md: usb / network / serial only —
 /// the session layer rejects `internal: true` devices before calling this).
 pub trait ExportSink {
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), GhostError>;
 }
 
 /// The copy-on-write layer chain in front of a read-only backing device.
-// spec: 05-ghost §10 (Rust interface — signatures mirrored exactly)
+// spec: docs/01-architecture.md (Rust interface — signatures mirrored exactly)
 pub struct GhostLayer<B: BlockRead> {
     backing: B,
     cfg: GhostConfig,
@@ -114,7 +114,7 @@ pub struct GhostLayer<B: BlockRead> {
     branches: BTreeMap<u64, Branch>,
     next_branch_id: u64,
     generation: u64,
-    /// Content-addressed dedup pool (docs/05 §13 Page Elision): content hash
+    /// Content-addressed dedup pool (docs/01-architecture.md Page Elision): content hash
     /// → shared page bytes. Entries hold `Rc` clones, so identical pages
     /// across LBAs (or layers) occupy one allocation. The pool retains its
     /// pages for the session — the RAM budget bounds the high-water mark.
@@ -130,7 +130,7 @@ pub struct GhostLayer<B: BlockRead> {
 impl<B: BlockRead> GhostLayer<B> {
     /// Build a layer chain over `backing`. `region` is the shadow memory slice
     /// reserved by gl-runtime; the header page is encoded into its start now
-    /// (warm-survive layout lands with dram_retention support, docs/05 §4).
+    /// (warm-survive layout lands with dram_retention support, docs/01-architecture.md).
     pub fn new(backing: B, region: &mut [u8], cfg: GhostConfig) -> Result<Self, GhostError> {
         validate_cfg(&cfg)?;
         if region.len() < HEADER_SIZE {
@@ -173,8 +173,8 @@ impl<B: BlockRead> GhostLayer<B> {
         1usize << self.cfg.block_shift
     }
 
-    /// Logical read of `buf.len()` bytes starting at block `lba`.
-    // spec: 05-ghost §5 (Read: shadow hit / zero / discarded / backing miss)
+    /// Logical read of `buf.len` bytes starting at block `lba`.
+    // spec: docs/01-architecture.md (Read: shadow hit / zero / discarded / backing miss)
     pub fn read(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), GhostError> {
         let bs = self.block_size();
         if !buf.len().is_multiple_of(bs) {
@@ -198,7 +198,7 @@ impl<B: BlockRead> GhostLayer<B> {
     }
 
     /// Logical write of `data` starting at block `lba`. Single-block writes are
-    /// atomic; multi-block writes are ordered but not atomic (docs/05 §5).
+    /// atomic; multi-block writes are ordered but not atomic (docs/01-architecture.md).
     pub fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), GhostError> {
         let bs = self.block_size();
         if data.is_empty() {
@@ -221,8 +221,8 @@ impl<B: BlockRead> GhostLayer<B> {
                 tmp[..take].copy_from_slice(&data[off..off + take]);
                 tmp
             };
-            // Page elision for full-zero blocks (docs/05 §4 ZERO flag) and
-            // content-hash dedup for identical pages (docs/05 §13).
+            // Page elision for full-zero blocks (docs/01-architecture.md ZERO flag) and
+            // content-hash dedup for identical pages (docs/01-architecture.md).
             let state = if page.iter().all(|&b| b == 0) {
                 PageState::Zero
             } else {
@@ -236,7 +236,7 @@ impl<B: BlockRead> GhostLayer<B> {
     }
 
     /// Discard a range: reads as zeros, no page stored, backing untouched.
-    // spec: 05-ghost §5 (Discard) + §14 (idempotence)
+    // spec: docs/01-architecture.md (Discard), (idempotence)
     pub fn discard(&mut self, lba: u64, nblk: u64) -> Result<(), GhostError> {
         if nblk == 0 {
             return Ok(());
@@ -250,13 +250,13 @@ impl<B: BlockRead> GhostLayer<B> {
     }
 
     /// Memory is already coherent — succeeds without touching the backing.
-    // spec: 05-ghost §5 (Flush/FUA: "لا يُمرَّر لـ Backing أبدًا")
+    // spec: docs/01-architecture.md (Flush/FUA: "لا يُمرَّر لـ Backing أبدًا")
     pub fn flush(&mut self) -> Result<(), GhostError> {
         Ok(())
     }
 
     /// Freeze the current top layer and start a fresh one above it.
-    // spec: 05-ghost §6 (Checkpoint)
+    // spec: docs/01-architecture.md (Checkpoint)
     pub fn checkpoint(&mut self, name: &str) -> Result<CheckpointId, GhostError> {
         let frozen = (self.layers.len() - 1) as u64;
         self.layers.push(Layer {
@@ -268,7 +268,7 @@ impl<B: BlockRead> GhostLayer<B> {
 
     /// Drop every layer above `id` (inclusive of nothing above it) — restores
     /// the exact logical state at the checkpoint.
-    // spec: 05-ghost §6 (rollback) + §14 (exact restore)
+    // spec: docs/01-architecture.md (rollback), (exact restore)
     pub fn rollback(&mut self, id: CheckpointId) -> Result<(), GhostError> {
         let idx = id.0 as usize;
         if idx >= self.layers.len() {
@@ -283,7 +283,7 @@ impl<B: BlockRead> GhostLayer<B> {
 
     /// Branch from a checkpoint: an independent merged snapshot for comparison
     /// experiments (memory cost grows with branches — visible in `stats`).
-    // spec: 05-ghost §6 (Branch)
+    // spec: docs/01-architecture.md (Branch)
     pub fn branch(&mut self, from: CheckpointId) -> Result<BranchId, GhostError> {
         if from.0 as usize >= self.layers.len() {
             return Err(GhostError::UnknownCheckpoint);
@@ -305,12 +305,12 @@ impl<B: BlockRead> GhostLayer<B> {
         &self.branches
     }
 
-    /// Merged logical overlay for promote (docs/05 §9 promote path): the
+    /// Merged logical overlay for promote (docs/01-architecture.md promote path): the
     /// effective per-LBA state a backing write must reproduce. `upto` limits
     /// the view to layers `0..=id` — the state frozen at that checkpoint;
     /// `None` merges the whole chain (current logical view). Entries absent
     /// from the map mean "backing unchanged".
-    // spec: 05-ghost §6 (checkpoint boundaries) + §9 (promote semantics)
+    // spec: docs/01-architecture.md (checkpoint boundaries), (promote semantics)
     pub fn promote_view(
         &self,
         upto: Option<CheckpointId>,
@@ -336,7 +336,7 @@ impl<B: BlockRead> GhostLayer<B> {
 
     /// Stream the full shadow-store layout (header + block map + pages) to an
     /// external sink. The session layer is responsible for rejecting internal
-    /// destinations (docs/05 §9).
+    /// destinations (docs/01-architecture.md).
     pub fn export<S: ExportSink>(&self, sink: &mut S) -> Result<(), GhostError> {
         let bs = self.block_size();
         let merged = self.merged_overlay();
@@ -389,7 +389,7 @@ impl<B: BlockRead> GhostLayer<B> {
         Ok(())
     }
 
-    /// Observable counters (docs/05 §12).
+    /// Observable counters (docs/01-architecture.md).
     pub fn stats(&self) -> GhostStats {
         GhostStats {
             reads: self.stats_reads,
@@ -437,7 +437,7 @@ impl<B: BlockRead> GhostLayer<B> {
         Ok(())
     }
 
-    /// The `on_full` error for a budget overflow (docs/05 §8).
+    /// The `on_full` error for a budget overflow (docs/01-architecture.md).
     fn on_full_err(&self) -> GhostError {
         match self.cfg.on_full {
             OnFull::SnapshotAbort | OnFull::Enospc => GhostError::Full,
@@ -482,7 +482,7 @@ impl<B: BlockRead> GhostLayer<B> {
 
 /// FNV-1a 64-bit content hash for the dedup pool key. Not a security hash —
 /// collisions are harmless because `intern` verifies full contents before
-/// sharing (docs/05 §13 dedup by content hash).
+/// sharing (docs/01-architecture.md dedup by content hash).
 fn content_hash(page: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &b in page {
@@ -493,7 +493,7 @@ fn content_hash(page: &[u8]) -> u64 {
 }
 
 fn validate_cfg(cfg: &GhostConfig) -> Result<(), GhostError> {
-    // Block size: power of two between 512 B and 64 KiB (docs/05 §11).
+    // Block size: power of two between 512 B and 64 KiB (docs/01-architecture.md).
     if !(9..=16).contains(&cfg.block_shift) {
         return Err(GhostError::BadConfig);
     }

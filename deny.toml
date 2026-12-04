@@ -1,4 +1,4 @@
-# cargo-deny policy (docs/13 §7): permissive licenses only, no GPL/LGPL (INV-8).
+# cargo-deny policy (docs/04-development.md): permissive licenses only, no GPL/LGPL.
 # Enforced in CI once the first dependency lands; vendored deps live in vendor/.
 
 [licenses]

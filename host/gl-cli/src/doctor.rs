@@ -1,14 +1,14 @@
 //! `gl doctor` — device check + Profile suggestions + maturity report
-//! (docs/11 §1, P2-11 bring-up ladder, P3-20).
+//! (docs/07-gl-link-and-host-tools.md, bring-up ladder).
 //!
 //! Two halves, both host-side and testable:
 //! - [`assess`]: pure — folds a parsed Profile + lint findings + an
-//!   optional link probe into a [`DoctorReport`] (which conformance
-//!   checks are applicable, what the device claimed, suggested next
-//!   step). No I/O.
+//! optional link probe into a [`DoctorReport`] (which conformance
+//! checks are applicable, what the device claimed, suggested next
+//! step). No I/O.
 //! - `cmd_doctor` in main.rs: loads the profile, runs
-//!   `gl_profile::lint_profile`, optionally probes the GL-Link
-//!   handshake (`LinkClient::connect` — read-only, no session), renders.
+//! `gl_profile::lint_profile`, optionally probes the GL-Link
+//! handshake (`LinkClient::connect` — read-only, no session), renders.
 
 use gl_profile::{Exposure, LintSeverity, Profile, StorageType};
 
@@ -38,7 +38,7 @@ pub struct DoctorReport {
     pub lint_warnings: usize,
     pub probe: Option<ProbeInfo>,
     pub checks: Vec<CheckRow>,
-    /// Human-readable suggested next step (docs/11 §6: name cause + step).
+    /// Human-readable suggested next step (docs/07-gl-link-and-host-tools.md: name cause + step).
     pub next_step: String,
 }
 
@@ -182,7 +182,7 @@ pub fn assess(
     }
 }
 
-/// Suggested Profile values from the probe (docs/11 §1 «يقترح قيم
+/// Suggested Profile values from the probe (docs/07-gl-link-and-host-tools.md «يقترح قيم
 /// Profile»): the negotiated MTU/window are the only device-claimed
 /// transport numbers the handshake exposes.
 pub fn suggestions(probe: Option<&ProbeInfo>) -> Vec<String> {
@@ -203,7 +203,7 @@ pub fn suggestions(probe: Option<&ProbeInfo>) -> Vec<String> {
     out
 }
 
-/// Board Passport markdown (P3-13, docs/11 §5): generated from the
+/// Board Passport markdown (docs/07-gl-link-and-host-tools.md): generated from the
 /// Profile + lint findings + the same capability forecast conformance
 /// uses — one file a reviewer can diff between board revisions.
 pub fn passport_markdown(

@@ -1,4 +1,4 @@
-//! virtio-mmio block device (docs/08 §3): the QEMU CI reference backing store.
+//! virtio-mmio block device (docs/02-components.md): the QEMU CI reference backing store.
 //! Modern (v2) virtio-mmio transport, split ring, single in-flight request,
 //! polled used-ring completion (AP-7: single core, no interrupts in v1).
 //! Queue buffers live in RAM the runtime hands over; the request header and
@@ -6,9 +6,9 @@
 //! until completion.
 //!
 //! Register/config offsets per the virtio 1.x MMIO transport spec; device base
-//! comes from the profile (UNVERIFIED until measured on QEMU, P0-09).
+//! comes from the profile (UNVERIFIED until measured on QEMU).
 //!
-//! spec: 05-ghost §10 (implements BlockRead — no write path in this crate)
+//! spec: docs/01-architecture.md (implements BlockRead — no write path in this crate)
 
 use crate::allowlist::Allowlist;
 use crate::mmio::{read_u32, read_u64, write_u32, write_u64};
@@ -281,7 +281,7 @@ impl VirtioBlk {
 }
 
 impl BlockRead for VirtioBlk {
-    // spec: 05-ghost §10 (BlockRead)
+    // spec: docs/01-architecture.md (BlockRead)
     fn block_size(&self) -> u32 {
         512
     }

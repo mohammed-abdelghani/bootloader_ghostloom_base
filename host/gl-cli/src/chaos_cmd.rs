@@ -1,7 +1,7 @@
-//! `gl chaos-check <chaos.yaml>` (F-080 tooling): validate a chaos plan file
+//! `gl chaos-check <chaos.yaml>` ( tooling): validate a chaos plan file
 //! against the `gl-ghost` `ChaosConfig` knobs before a session uses it.
 //! Parsing uses the shared YAML-subset module (gl-profile); the plan itself
-//! is deterministic — same file + same op sequence → same faults (05 §13).
+//! is deterministic — same file + same op sequence → same faults (docs/01-architecture.md).
 
 use gl_ghost::ChaosConfig;
 use gl_profile::yaml::Value;
@@ -60,7 +60,7 @@ pub fn load_plan(src: &str) -> R {
         && v > 1_000_000
     {
         return Err(String::from(
-            "spin_per_read too large (bounded spins only, PT-6 style)",
+            "spin_per_read too large (bounded spins only,  style)",
         ));
     }
     Ok(ChaosConfig {
@@ -99,7 +99,7 @@ pub fn rows(cfg: &ChaosConfig) -> Vec<(&'static str, String)> {
     rows.push(("spin_per_read", cfg.spin_per_read.to_string()));
     rows.push((
         "safety",
-        String::from("backing device is never written (INV-1); corruption stays in served memory"),
+        String::from("backing device is never written; corruption stays in served memory"),
     ));
     rows
 }

@@ -1,4 +1,4 @@
-//! `gl gdb` — minimal gdb-remote (RSP) client (P3-18, docs/10 debug channel
+//! `gl gdb` — minimal gdb-remote (RSP) client (docs/07-gl-link-and-host-tools.md debug channel
 //! complement). Connects to any gdb-remote stub — QEMU `-s`, or a future
 //! device-side stub — over TCP and runs one-shot commands:
 //!

@@ -1,9 +1,9 @@
-//! Terminal presentation layer for the `gl` CLI (docs/11 §6: developer
+//! Terminal presentation layer for the `gl` CLI (docs/07-gl-link-and-host-tools.md: developer
 //! experience). Hand-rolled ANSI SGR sequences — zero new dependencies
-//! (ADR-0006 dependency policy). Colors are enabled only when the target
+//! (docs/10-design-decisions.md dependency policy). Colors are enabled only when the target
 //! stream is a TTY; `NO_COLOR` (no-color.org) or `TERM=dumb` force plain
 //! text so piped and CI output stays machine-clean. Status is never
-//! color-only (INV-14 spirit): every state also carries a symbol (✓/✗/⚠)
+//! color-only ( spirit): every state also carries a symbol (✓/✗/⚠)
 //! and a word.
 //!
 //! Alignment note: banner/rule widths assume every char renders one cell
@@ -14,7 +14,7 @@
 
 use std::io::IsTerminal;
 
-/// Status symbols — the non-color half of every status signal (INV-14).
+/// Status symbols — the non-color half of every status signal.
 pub const SYM_OK: &str = "✓";
 pub const SYM_ERR: &str = "✗";
 pub const SYM_WARN: &str = "⚠";
@@ -138,7 +138,7 @@ pub enum Sev {
 }
 
 impl Sev {
-    /// The word shown in the badge — status is never color-only (INV-14).
+    /// The word shown in the badge — status is never color-only.
     pub const fn word(self) -> &'static str {
         match self {
             Self::Error => "ERROR",
@@ -220,7 +220,7 @@ pub fn kv(p: &Palette, label: &str, value: &str) -> String {
     format!("  {} {}", p.dim(&format!("{label:<LABEL_WIDTH$}")), value)
 }
 
-/// A step row like `✓ lint    clean` — ok/warn/error step in a sequence.
+/// A step row like `✓ lint clean` — ok/warn/error step in a sequence.
 pub fn step(p: &Palette, sev: Sev, label: &str, detail: &str) -> String {
     let head = format!(
         "{} {}",
@@ -271,7 +271,7 @@ pub fn err_line(p: &Palette, cmd: &str, msg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    // spec: 11-host-tools §6 — presentation layer only; plain text when
+    // spec: docs/07-gl-link-and-host-tools.md — presentation layer only; plain text when
     // colors are disabled (pipes/CI) and every state is symbol+word, not
     // color alone.
     use super::*;

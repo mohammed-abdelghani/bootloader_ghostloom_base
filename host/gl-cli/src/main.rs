@@ -1,11 +1,11 @@
-//! `gl` — GhostLoom host CLI (docs/11 §1).
+//! `gl` — GhostLoom host CLI (docs/07-gl-link-and-host-tools.md).
 //!
-//! Implemented now: `gl profile-lint` / `gl profile-build` (P0-07),
-//! `gl image-info` (P0-15/F-060), `gl explain` (F-082), `gl new-board`
-//! (F-039 pulled forward by owner request), `gl chaos-check` (F-080 tooling).
+//! Implemented now: `gl profile-lint` / `gl profile-build`,
+//! `gl image-info`, `gl explain`, `gl new-board`
+//! ( pulled forward by owner request), `gl chaos-check` ( tooling).
 //! Session/patch/install commands land with their phases.
 //!
-//! Presentation (docs/11 §6) lives in `ui`: colored banners/rules/kv rows
+//! Presentation (docs/07-gl-link-and-host-tools.md) lives in `ui`: colored banners/rules/kv rows
 //! with symbol+word status; colors drop to plain text on pipes, CI and
 //! `NO_COLOR`. Exit codes and message semantics are unchanged.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -30,16 +30,16 @@ mod webconsole;
 
 use ui::{Palette, SYM_BULLET, SYM_ERR, SYM_OK, SYM_WARN, Sev};
 
-/// The implemented command set (docs/11 §1) shown by `usage`: syntax line
+/// The implemented command set (docs/07-gl-link-and-host-tools.md) shown by `usage`: syntax line
 /// plus a dim description line beneath it.
 const COMMANDS: &[(&str, &str)] = &[
     (
         "gl profile-lint <profile.yaml>",
-        "يتحقق من الـ Profile مقابل قواعد L-001…L-020 (docs/07)",
+        "يتحقق من الـ Profile مقابل قواعد L-001…L-020 (docs/06-device-profile-reference.md)",
     ),
     (
         "gl profile-build <profile.yaml> --out <profile.glp>",
-        "يولّد profile.glp الثنائي بعد لين ناجح (ADR-0015)",
+        "يولّد profile.glp الثنائي بعد لين ناجح (docs/10-design-decisions.md)",
     ),
     (
         "gl image-info <boot.img> [--vendor-boot <vendor_boot.img>]",
@@ -47,43 +47,43 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "gl explain [<code>]",
-        "شرح أكواد الأخطاء وقواعد الـ lint (docs/11 §6)",
+        "شرح أكواد الأخطاء وقواعد الـ lint (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl new-board <vendor>-<board>",
-        "يهيكل Board Package جديد من القالب (docs/08 §5)",
+        "يهيكل Board Package جديد من القالب (docs/02-components.md)",
     ),
     (
         "gl device new <name> [--kind software|qemu]",
-        "يهيكل جهاز جديد: profile + sim-device + conformance (ADR-0025)",
+        "يهيكل جهاز جديد: profile + sim-device + conformance (docs/10-design-decisions.md)",
     ),
     (
         "gl chaos-check <chaos.yaml>",
-        "يتحقق من خطة حقن الأعطال قبل الجلسة (05 §13)",
+        "يتحقق من خطة حقن الأعطال قبل الجلسة (docs/01-architecture.md)",
     ),
     (
         "gl blackbox <region.bin>",
-        "يستخرج ويعرض سجلات Black Box (docs/09 §2)",
+        "يستخرج ويعرض سجلات Black Box (docs/02-components.md)",
     ),
     (
         "gl patterns <log.txt> [--patterns <dir>]",
-        "يطابق السجل مع مكتبة أنماط الفشل (F-023, docs/09 §5)",
+        "يطابق السجل مع مكتبة أنماط الفشل (docs/02-components.md)",
     ),
     (
         "gl boot-prep <profile.yaml> --kernel K --dtb D --initrd I --out DIR --cmdline \"...\" [--session HEX]",
-        "يجهّز DTB الضيف وخطة الإقلاع (docs/04 §6 S5–S7)",
+        "يجهّز DTB الضيف وخطة الإقلاع (docs/01-architecture.md S5–S7)",
     ),
     (
         "gl dry-run <profile.yaml> --kernel K --dtb D --initrd I --cmdline \"...\" [--session HEX]",
-        "يعرض ما سيُفعَّل بلا إقلاع (docs/11 §1)",
+        "يعرض ما سيُفعَّل بلا إقلاع (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl session ls|show|export <dir>",
-        "إدارة حزم جلسات .ghost محليًا (docs/11 §5)",
+        "إدارة حزم جلسات.ghost محليًا (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl console --link <spec> [--timeout SECS]",
-        "يربط بـ GL-Link ويعرض الكونسول والسجلات (docs/11 §1)",
+        "يربط بـ GL-Link ويعرض الكونسول والسجلات (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl run <board> --kernel K --dtb D --initrd I --cmdline \"...\" --link <spec>",
@@ -91,39 +91,39 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "gl doctor <board> [--link <spec>] [--json]",
-        "يفحص الجهاز ويقترح قيم Profile ويعرض النضج (docs/11 §1)",
+        "يفحص الجهاز ويقترح قيم Profile ويعرض النضج (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl policy list|show|check [args]",
-        "حزم السياسة الجاهزة: عرض واختبار Profile ضد سياسات (P5-08)",
+        "حزم السياسة الجاهزة: عرض واختبار Profile ضد سياسات",
     ),
     (
         "gl companion <session-dir> [--watch SECS]",
-        "عرض مرافق محلي لجلسة .ghost: manifest + آخر الأحداث (P5-14)",
+        "عرض مرافق محلي لجلسة.ghost: manifest + آخر الأحداث",
     ),
     (
-        "gl gdb <host:port> read|write|regs|step|cont|break|status ...",
-        "عميل gdb-remote (RSP) لأمر واحد: ذاكرة/سجلات/تنفيذ (P3-18)",
+        "gl gdb <host:port> read|write|regs|step|cont|break|status...",
+        "عميل gdb-remote (RSP) لأمر واحد: ذاكرة/سجلات/تنفيذ",
     ),
     (
         "gl wear [--partition GB] [--erase MB] [--pe N] [--wa F] [--rate MB/day]",
-        "تقدير بلى الفلاش لثلاثة سيناريوهات (P4-09)",
+        "تقدير بلى الفلاش لثلاثة سيناريوهات",
     ),
     (
         "gl bisect --build \"<cmd>\" [خيارات ci]",
-        "بحث git-bisect: يبني المرشح ويقيسه بأنماط ci (docs/11 §4)",
+        "بحث git-bisect: يبني المرشح ويقيسه بأنماط ci (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl webconsole --link <spec> [--kernel K --dtb D --initrd I] [--port N]",
-        "كونسول ويب على localhost: صفحة + SSE + إدخال للضيف (docs/11 §2)",
+        "كونسول ويب على localhost: صفحة + SSE + إدخال للضيف (docs/07-gl-link-and-host-tools.md)",
     ),
     (
         "gl advise <kernel> [--dtb D] [--cmdline C] [--profile P]",
-        "مستشار إعداد الكيرنال: earlycon/initramfs/pstore (docs/09 §7)",
+        "مستشار إعداد الكيرنال: earlycon/initramfs/pstore (docs/02-components.md)",
     ),
     (
         "gl passport <board> [--out PASSPORT.md]",
-        "يولّد Board Passport من الـ Profile واللين وconformance (P3-13)",
+        "يولّد Board Passport من الـ Profile واللين وconformance",
     ),
 ];
 
@@ -175,7 +175,10 @@ fn main() -> ExitCode {
 fn usage() -> ExitCode {
     let p = Palette::stderr();
     let mut out = String::new();
-    out.push_str(&ui::banner(&p, "host CLI · docs/11 §1"));
+    out.push_str(&ui::banner(
+        &p,
+        "host CLI · docs/07-gl-link-and-host-tools.md",
+    ));
     out.push('\n');
     for (cmd, desc) in COMMANDS {
         out.push_str(&format!("  {}\n", p.accent(cmd)));
@@ -183,13 +186,13 @@ fn usage() -> ExitCode {
     }
     out.push('\n');
     out.push_str(
-        &p.dim("الشرح التفصيلي: gl explain [<code>] — المرجع: docs/docs/11-host-tools.md\n"),
+        &p.dim("الشرح التفصيلي: gl explain [<code>] — المرجع: docs/07-gl-link-and-host-tools.md\n"),
     );
     eprint!("{out}");
     ExitCode::FAILURE
 }
 
-/// One-line stderr failure: `✗ gl <cmd>: <message>` (docs/11 §6: the message
+/// One-line stderr failure: `✗ gl <cmd>: <message>` (docs/07-gl-link-and-host-tools.md: the message
 /// names the cause; commands add the next step themselves).
 fn fail(cmd: &str, msg: &str) -> ExitCode {
     eprintln!("{}", ui::err_line(&Palette::stderr(), cmd, msg));
@@ -442,7 +445,7 @@ fn cmd_new_board(name: &str) -> ExitCode {
             ));
             out.push('\n');
             out.push('\n');
-            out.push_str(&ui::rule(&p, "الخطوات التالية (docs/08 §5)"));
+            out.push_str(&ui::rule(&p, "الخطوات التالية (docs/02-components.md)"));
             out.push('\n');
             for (i, step) in new_board::NEXT_STEPS.iter().enumerate() {
                 out.push_str(&ui::numbered(&p, i + 1, step));
@@ -455,7 +458,7 @@ fn cmd_new_board(name: &str) -> ExitCode {
     }
 }
 
-/// `gl device new <name> [--kind software|qemu]` (ADR-0025): scaffold a
+/// `gl device new <name> [--kind software|qemu]` (docs/10-design-decisions.md): scaffold a
 /// device — profile + simulator description + conformance overrides, and
 /// for `--kind qemu` the firmware BSP skeleton too.
 fn cmd_device_new(args: &[String]) -> ExitCode {
@@ -536,7 +539,7 @@ fn level_paint(p: &Palette, name: &str) -> String {
 }
 
 /// `gl blackbox <region.bin>` — recover and pretty-print a Black Box dump
-/// (what S2 on the next boot would read, docs/09 §2).
+/// (what S2 on the next boot would read, docs/02-components.md).
 fn cmd_blackbox(path: &str) -> ExitCode {
     let blob = match std::fs::read(path) {
         Ok(b) => b,
@@ -582,7 +585,7 @@ fn cmd_blackbox(path: &str) -> ExitCode {
 }
 
 /// `gl patterns <log.txt> [--patterns <dir>]` — match a log against the
-/// failure-pattern library (F-023, docs/09 §5); defaults to `patterns/`.
+/// failure-pattern library (docs/02-components.md); defaults to `patterns/`.
 fn cmd_patterns(args: &[String]) -> ExitCode {
     let log_path = match args.first() {
         Some(p) => p,
@@ -711,7 +714,7 @@ fn read_file(path: &str, cmd: &str) -> Result<Vec<u8>, ExitCode> {
 }
 
 /// Write log lines to stderr and, when `--record` is active, to
-/// `events.log` inside the session package (docs/11 §5).
+/// `events.log` inside the session package (docs/07-gl-link-and-host-tools.md).
 struct LogTee<'a> {
     err: &'a mut dyn std::io::Write,
     file: Option<std::fs::File>,
@@ -735,7 +738,7 @@ impl std::io::Write for LogTee<'_> {
 }
 
 /// Write wrapper that flags when the device's `S8.handoff` LOG_EVENT text
-/// passes through (docs/10): the device emits it as a GL-Link frame right
+/// passes through (docs/07-gl-link-and-host-tools.md): the device emits it as a GL-Link frame right
 /// before handoff prep, so switching to raw UART mode on it guarantees no
 /// guest byte is ever fed to the frame decoder.
 struct HandoffMarker<'a> {
@@ -1018,11 +1021,11 @@ fn cmd_dry_run(args: &[String]) -> ExitCode {
 }
 
 /// `gl session ls|show|export` — local `.ghost` package management
-/// (docs/11 §1/§5). `replay` is refused loudly until the GL-Link device
+/// (docs/07-gl-link-and-host-tools.md). `replay` is refused loudly until the GL-Link device
 /// session loop exists.
 fn cmd_session(args: &[String]) -> ExitCode {
     const CMD: &str = "session";
-    // Positional args only: skip "--session-dir" and its value.
+    // Positional args only: skip"--session-dir" and its value.
     let mut pos: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -1217,7 +1220,7 @@ fn cmd_session_export(src: &str, dst: &str) -> ExitCode {
 /// `gl session replay <dir> --link <spec> [--timeout SECS]` — re-run a
 /// recorded session (`gl run --record DIR`) on a device: handshake,
 /// SESSION_OPEN with the manifest's cmdline/exposure/guards, upload the
-/// recorded images, SESSION_CLOSE (docs/11 §5).
+/// recorded images, SESSION_CLOSE (docs/07-gl-link-and-host-tools.md).
 fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
     const CMD: &str = "session";
     let Some(link) = arg_value(args, "--link") else {
@@ -1240,7 +1243,7 @@ fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
     }
 }
 
-/// `gl ci` — CI mode (docs/11 §3): run a session, watch the guest console
+/// `gl ci` — CI mode (docs/07-gl-link-and-host-tools.md): run a session, watch the guest console
 /// for success/fail patterns, exit with the spec's code. Exit codes:
 /// 0 success+clean, 1 guest failure, 2 TAMPERED, 3 device/link error,
 /// 4 profile/pre-flight error, 5 overall timeout.
@@ -1249,7 +1252,7 @@ fn cmd_ci(args: &[String]) -> ExitCode {
 }
 
 /// The `gl ci` body as a numeric exit code — shared with `gl bisect`,
-/// which maps it onto git-bisect's 0/1/125 vocabulary (docs/11 §4).
+/// which maps it onto git-bisect's 0/1/125 vocabulary (docs/07-gl-link-and-host-tools.md).
 fn ci_exec(args: &[String]) -> i32 {
     const CMD: &str = "ci";
     let toml = gltoml::defaults(arg_value(args, "--config"));
@@ -1411,7 +1414,7 @@ fn ci_exec(args: &[String]) -> i32 {
             }
         });
     }
-    // Capture guest console until --timeout (docs/11 §3: the guest's own
+    // Capture guest console until --timeout (docs/07-gl-link-and-host-tools.md: the guest's own
     // output is the verdict source — patterns are matched on it).
     let deadline = std::time::Instant::now()
         + if secs == 0 {
@@ -1499,10 +1502,10 @@ fn ci_exit(cmd: &str, code: i32, msg: &str, json: bool, junit: Option<&str>) -> 
     code
 }
 
-/// git-bisect exit-code mapping (docs/11 §4): the session verdict comes
+/// git-bisect exit-code mapping (docs/07-gl-link-and-host-tools.md): the session verdict comes
 /// from the same pattern judgement as `gl ci` — 0 good, 1 bad, and every
 /// infrastructure outcome (build failure, link/device error, pre-flight
-/// rejection, timeout) is 125 "skip" so bisect keeps looking instead of
+/// rejection, timeout) is 125"skip" so bisect keeps looking instead of
 /// pinning the blame on an untestable revision.
 fn bisect_map(ci_code: i32) -> i32 {
     match ci_code {
@@ -1513,7 +1516,7 @@ fn bisect_map(ci_code: i32) -> i32 {
 }
 
 /// `gl bisect` — automated search driver for `git bisect run`
-/// (docs/11 §4, P4-08): `--build "<cmd>"` produces the candidate kernel,
+/// (docs/07-gl-link-and-host-tools.md): `--build"<cmd>"` produces the candidate kernel,
 /// then the ci session judges it by the success/fail patterns. Sessions
 /// never write protected storage, so dozens of boots cost nothing.
 fn cmd_bisect(args: &[String]) -> ExitCode {
@@ -1552,8 +1555,8 @@ fn cmd_bisect(args: &[String]) -> ExitCode {
 }
 
 /// `gl doctor <board> [--profile PATH] [--link SPEC] [--json]` — device
-/// check + Profile suggestions + maturity forecast (docs/11 §1,
-/// P2-11/P3-20). Lint is always run; the GL-Link handshake probe is
+/// check + Profile suggestions + maturity forecast (docs/07-gl-link-and-host-tools.md,
+/// /). Lint is always run; the GL-Link handshake probe is
 /// read-only (HELLO/HELLO_ACK/LINK_PARAM — no session opened).
 fn cmd_doctor(args: &[String]) -> ExitCode {
     const CMD: &str = "doctor";
@@ -1678,7 +1681,7 @@ fn cmd_doctor(args: &[String]) -> ExitCode {
         }
     }
     out.push('\n');
-    out.push_str(&p.accent("next: "));
+    out.push_str(&p.accent("next:"));
     out.push_str(&report.next_step);
     out.push('\n');
     println!("{out}");
@@ -1690,7 +1693,7 @@ fn cmd_doctor(args: &[String]) -> ExitCode {
 }
 
 /// `gl webconsole --link SPEC [--kernel K --dtb D --initrd I --cmdline C]
-///   [--bind 127.0.0.1] [--port 8080]` — browser console (docs/11 §2):
+///  [--bind 127.0.0.1] [--port 8080]` — browser console (docs/07-gl-link-and-host-tools.md):
 /// boots the guest like `gl run` when images are given, then serves the
 /// page/SSE/input endpoints until Ctrl-C. Without --kernel it bridges
 /// the framed GL-Link console (ConsoleData/LOG_EVENT) instead.
@@ -1822,12 +1825,12 @@ fn cmd_webconsole(args: &[String]) -> ExitCode {
     );
     println!("{} Ctrl-C to stop", p.dim("press"));
     let shared_srv = std::sync::Arc::clone(&shared);
-    // P4-18: remote binds must carry a shared token — the UI is a debug
+    // : remote binds must carry a shared token — the UI is a debug
     // surface and must never be open to the LAN by accident.
     let loopback = matches!(bind.as_str(), "127.0.0.1" | "localhost" | "::1");
     let token = arg_value(args, "--token").map(str::to_string);
     if !loopback && token.is_none() {
-        return fail(CMD, "remote --bind requires --token <secret> (P4-18)");
+        return fail(CMD, "remote --bind requires --token <secret>");
     }
     let res = webconsole::serve(&bind, port, shared_srv, sink, token);
     shared
@@ -1838,13 +1841,13 @@ fn cmd_webconsole(args: &[String]) -> ExitCode {
         Err(e) => fail(CMD, &e),
     }
 }
-///   [--locked] [--part-size BYTES] [--stock-sha256 HEX] [--backup PATH]
-///   [--battery N] [--yes] [--json]` — the seven mandatory pre-install
-///   safety checks of docs/18 §8, evaluated host-side against the Profile
-///   plus device facts supplied as flags (real device probing lands with
-///   the install transport). Exit 0 = all checks pass, 1 = any refusal.
+///  [--locked] [--part-size BYTES] [--stock-sha256 HEX] [--backup PATH]
+///  [--battery N] [--yes] [--json]` — the seven mandatory pre-install
+///  safety checks of docs/02-components.md, evaluated host-side against the Profile
+///  plus device facts supplied as flags (real device probing lands with
+///  the install transport). Exit 0 = all checks pass, 1 = any refusal.
 /// `gl advise <kernel> [--dtb D] [--cmdline C] [--profile P]` — Kernel
-/// Config Advisor (docs/09 §7, F-026): warns on missing earlycon,
+/// Config Advisor (docs/02-components.md): warns on missing earlycon,
 /// initramfs and a ramoops/pstore capture path; reports IKCONFIG presence.
 fn cmd_advise(args: &[String]) -> ExitCode {
     const CMD: &str = "advise";
@@ -1894,7 +1897,9 @@ fn cmd_advise(args: &[String]) -> ExitCode {
     let summary = if warns == 0 {
         p.ok_bold(&format!("{SYM_OK} no contract gaps found"))
     } else {
-        p.warn(&format!("{SYM_WARN} {warns} warning(s) — see docs/09 §7"))
+        p.warn(&format!(
+            "{SYM_WARN} {warns} warning(s) — see docs/02-components.md"
+        ))
     };
     out.push_str(&summary);
     out.push('\n');
@@ -1907,7 +1912,7 @@ fn cmd_advise(args: &[String]) -> ExitCode {
 }
 
 /// `gl passport <board> [--out PASSPORT.md]` — Board Passport generator
-/// (P3-13/P2-14): Profile + lint + conformance forecast → markdown.
+/// Profile + lint + conformance forecast → markdown.
 fn cmd_passport(args: &[String]) -> ExitCode {
     const CMD: &str = "passport";
     let board = match args.first() {
@@ -1954,7 +1959,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         Ok(p) => p,
         Err(e) => return fail(CMD, &format!("{path}: {e}")),
     };
-    // P4-16/P4-17: install pattern letter (docs/18 §6/§7). S = Standalone
+    // /: install pattern letter (docs/02-components.md). S = Standalone
     // (GLB image replaces boot content — full boot manager), R = Recovery
     // (GLB in the recovery partition only). The mode must be declared in
     // profile.install.modes; it also picks the default target partition.
@@ -1992,7 +1997,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
     let confirmed = args.iter().any(|a| a == "--yes");
     let json = args.iter().any(|a| a == "--json");
 
-    // Built-in deny list (docs/18 §8.2) merged with the profile's.
+    // Built-in deny list (docs/02-components.md) merged with the profile's.
     const DENIED: &[&str] = &[
         "xbl",
         "abl",
@@ -2024,7 +2029,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         "unlocked",
         if locked { "FAIL" } else { "PASS" },
         if locked {
-            "device is locked — install refused (docs/18 §8.1)".into()
+            "device is locked — install refused (docs/02-components.md)".into()
         } else {
             "bootloader unlocked".into()
         },
@@ -2061,7 +2066,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         None => checks.push((
             "image-size",
             "SKIP",
-            "no --part-size: partition size is a device fact (docs/18 §8.3)".into(),
+            "no --part-size: partition size is a device fact (docs/02-components.md)".into(),
         )),
     }
     // 4. stock hash (only when the profile pins known_stock_hashes)
@@ -2102,11 +2107,11 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         .unwrap_or(false);
     checks.push((
         "backup",
-        if backup_ok { "PASS" } else { "FAIL" },
+        if backup_ok {"PASS" } else {"FAIL" },
         if backup_ok {
             format!("backup present: {}", backup.as_deref().unwrap_or(""))
         } else {
-            "no --backup <existing file> — original image must be restorable (docs/18 §8.5)".into()
+            "no --backup <existing file> — original image must be restorable (docs/02-components.md)".into()
         },
     ));
     // 6. battery
@@ -2134,7 +2139,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
         if confirmed {
             "--yes given".into()
         } else {
-            "explicit --yes required (docs/18 §8.7)".into()
+            "explicit --yes required (docs/02-components.md)".into()
         },
     ));
 
@@ -2158,7 +2163,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
     } else {
         let p = Palette::stdout();
         let mut out = String::new();
-        out.push_str(&ui::rule(&p, "install-plan · docs/18 §8"));
+        out.push_str(&ui::rule(&p, "install-plan · docs/02-components.md"));
         out.push('\n');
         if let Some(m) = &mode {
             let pname = match gl_profile::InstallMode::from_word(m) {
@@ -2197,7 +2202,7 @@ fn cmd_install_plan(args: &[String]) -> ExitCode {
 }
 
 /// `gl patch <stock.img> --out out.img [--stub F] [--main F] [--assets F]
-///   [--profile P] [--json]` — deterministic injection (docs/18 §8):
+///  [--profile P] [--json]` — deterministic injection (docs/02-components.md):
 /// prepends stub+main+assets to the kernel field and recomputes the
 /// mkbootimg SHA-1 id (gl-bootimg::patch). v0–v2 headers; v3/v4 need the
 /// vendor_boot layout which is real-device phase work.
@@ -2223,7 +2228,7 @@ fn cmd_patch(args: &[String]) -> ExitCode {
         return fail(
             CMD,
             "boot header v3+ keeps the kernel in vendor_boot — injection there \
-             is real-device phase work (docs/18 §2)",
+             is real-device phase work (docs/02-components.md)",
         );
     }
     // Optional --profile is accepted for forward-compat (boot_key/timeout
@@ -2291,7 +2296,7 @@ fn cmd_patch(args: &[String]) -> ExitCode {
 }
 
 /// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
-/// sessions plus an events.log diff (docs/11 §1, phase 3).
+/// sessions plus an events.log diff (docs/07-gl-link-and-host-tools.md, phase 3).
 fn cmd_duel(args: &[String]) -> ExitCode {
     const CMD: &str = "duel";
     let (Some(a), Some(b)) = (args.first(), args.get(1)) else {
@@ -2318,10 +2323,10 @@ fn cmd_duel(args: &[String]) -> ExitCode {
 
 /// `gl console --link <spec> [--timeout SECS]` — handshake then stream
 /// CONSOLE_DATA/LOG_EVENT/SESSION_* until timeout or remote close
-/// (docs/11 §1). Default timeout 30 s; `--timeout 0` waits forever.
+/// (docs/07-gl-link-and-host-tools.md). Default timeout 30 s; `--timeout 0` waits forever.
 fn cmd_console(args: &[String]) -> ExitCode {
     const CMD: &str = "console";
-    // gl.toml supplies defaults; explicit flags win (docs/11 §1).
+    // gl.toml supplies defaults; explicit flags win (docs/07-gl-link-and-host-tools.md).
     let toml = gltoml::defaults(arg_value(args, "--config"));
     let link = arg_value(args, "--link")
         .map(str::to_string)
@@ -2356,13 +2361,13 @@ fn cmd_console(args: &[String]) -> ExitCode {
     }
 }
 
-/// `gl run <board> --kernel K [--dtb D] [--initrd I] --cmdline "..."
-///   --link <spec> [--exposure m0|m1|m2] [--timeout SECS]`
+/// `gl run <board> --kernel K [--dtb D] [--initrd I] --cmdline"..."
+///  --link <spec> [--exposure m0|m1|m2] [--timeout SECS]`
 /// — handshake, SESSION_OPEN, upload the boot images (FILE_*), then stream
-/// console/log until SESSION_CLOSE or timeout (docs/11 §1, docs/10 §3.1).
+/// console/log until SESSION_CLOSE or timeout (docs/07-gl-link-and-host-tools.md, docs/07-gl-link-and-host-tools.md).
 fn cmd_run(args: &[String]) -> ExitCode {
     const CMD: &str = "run";
-    // gl.toml supplies defaults; explicit flags win (docs/11 §1).
+    // gl.toml supplies defaults; explicit flags win (docs/07-gl-link-and-host-tools.md).
     let toml = gltoml::defaults(arg_value(args, "--config"));
     let json = args.iter().any(|a| a == "--json");
     // `--record DIR`: manifest.yaml + images/ are written after the uploads
@@ -2372,7 +2377,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         Some(b) if !b.starts_with("--") => b.clone(),
         _ => match toml.get("board") {
             Some(b) => b.clone(),
-            None => return fail(CMD, "run needs a board name: gl run <board> ..."),
+            None => return fail(CMD, "run needs a board name: gl run <board>..."),
         },
     };
     let link = arg_value(args, "--link")
@@ -2473,7 +2478,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         &gl_link::payload::SessionOpen {
             session_id: sid,
             exposure,
-            // docs/05 §9 defaults (examples/session-manifest.yaml)
+            // docs/01-architecture.md defaults (examples/session-manifest.yaml)
             on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
             guard_levels: vec![gl_link::payload::GUARD_G0, gl_link::payload::GUARD_G1],
             verify_scope: vec![b"boot".to_vec()],
@@ -2560,7 +2565,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
     }
 
     // Create the package dir up front so events.log can capture the device's
-    // Black Box LOG_EVENT stream (docs/09 §2, docs/11 §5).
+    // Black Box LOG_EVENT stream (docs/02-components.md, docs/07-gl-link-and-host-tools.md).
     let evlog = record_dir.as_ref().and_then(|d| {
         let dir = std::path::Path::new(d);
         std::fs::create_dir_all(dir).ok()?;
@@ -2580,7 +2585,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
         file: evlog,
     };
     // Close right after the uploads: the device hands off to the guest on
-    // SESSION_CLOSE (docs/04 §6 S8), so the session's job is done — the UART
+    // SESSION_CLOSE (docs/01-architecture.md S8), so the session's job is done — the UART
     // now carries the kernel's raw console, not GL-Link frames.
     if let Err(e) = client.close_session(gl_link::payload::CLOSE_NORMAL, "images staged") {
         return fail(CMD, &format!("SESSION_CLOSE: {e}"));
@@ -2685,7 +2690,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `gl policy list|show|check` — Policy Packs (P5-08). Packs live in
+/// `gl policy list|show|check` — Policy Packs. Packs live in
 /// `policies/` at the repo root; `--dir` overrides for tests/other checkouts.
 fn cmd_policy(args: &[String]) -> ExitCode {
     let dir_arg = args
@@ -2866,7 +2871,7 @@ fn resolve_pack(
 }
 
 /// `gl companion <session-dir> [--watch SECS]` — local companion view of a
-/// `.ghost` session (P5-14). `--watch N` re-renders every N seconds until
+/// `.ghost` session. `--watch N` re-renders every N seconds until
 /// interrupted; default is a single snapshot.
 fn cmd_companion(args: &[String]) -> ExitCode {
     let mut watch: Option<u64> = None;
@@ -2906,7 +2911,7 @@ fn cmd_companion(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `gl gdb <host:port> <cmd>` — one-shot gdb-remote (RSP) commands (P3-18).
+/// `gl gdb <host:port> <cmd>` — one-shot gdb-remote (RSP) commands.
 /// Works against QEMU `-s`/`-gdb tcp::1234` and any conforming stub.
 fn cmd_gdb(args: &[String]) -> ExitCode {
     use std::net::TcpStream;
@@ -2974,9 +2979,9 @@ fn cmd_gdb(args: &[String]) -> ExitCode {
     }
 }
 
-/// `gl wear` — flash wear estimator (P4-09). Defaults model an 8 GiB
+/// `gl wear` — flash wear estimator. Defaults model an 8 GiB
 /// partition / 4 MiB erase / 3000 P/E / WA 4 — all UNVERIFIED until
-/// datasheets land (O-06); every flag overrides one input.
+/// datasheets land; every flag overrides one input.
 fn cmd_wear(args: &[String]) -> ExitCode {
     let mut i = wear::WearInput {
         partition_bytes: 8 << 30,
@@ -3001,7 +3006,7 @@ fn cmd_wear(args: &[String]) -> ExitCode {
         j += 1;
     }
     println!(
-        "wear model: partition={}MiB erase={}KiB pe={} wa={} (UNVERIFIED params — O-06)",
+        "wear model: partition={}MiB erase={}KiB pe={} wa={} (UNVERIFIED params)",
         i.partition_bytes >> 20,
         i.erase_block >> 10,
         i.pe_cycles,

@@ -1,4 +1,4 @@
-//! Direction-aware linear layout (docs/19 §6): RTL mirrors the order so the
+//! Direction-aware linear layout (docs/02-components.md): RTL mirrors the order so the
 //! Arabic UI reads right-to-left. Vertical stacks are direction-neutral.
 
 use crate::surface::Rect;

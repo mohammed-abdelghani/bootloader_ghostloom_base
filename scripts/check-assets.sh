@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-assets.sh — binary assets hygiene (docs/20 §4, docs/13 §11):
+# check-assets.sh — binary assets hygiene (docs/03-building.md, docs/04-development.md):
 # - every asset source file must have a license entry in assets/LICENSES.md
 # - no opaque generated binaries committed under assets/ (xtask builds them)
 set -euo pipefail

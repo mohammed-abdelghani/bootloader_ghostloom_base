@@ -1,25 +1,25 @@
-//! MMU measurement payload (P0-13: the ADR-0016 acceptance measurement, O-03).
+//! MMU measurement payload (the docs/10-design-decisions.md acceptance measurement).
 //!
 //! Runs on the QEMU CI reference board via `cargo xtask qemu --mmu-bench`
-//! (docs/14 §6) and executes the three-part plan written into ADR-0016:
+//! (docs/04-development.md) and executes the three-part plan written into docs/10-design-decisions.md:
 //!
 //! 1. Post Verify over a 32 MiB section — the real gl-guard `Verifier`
-//!    (per-block CRC32C, docs/05 §9) — with the MMU off, then with the
-//!    identity map + caches on (cold and warm passes).
+//! (per-block CRC32C, docs/01-architecture.md) — with the MMU off, then with the
+//! identity map + caches on (cold and warm passes).
 //! 2. First-frame render into a synthetic phone-class back buffer — the
-//!    P0-16 model's memory pattern (Surface clear/fills/glyphs, docs/19 §2)
-//!    — in both states.
-//! 3. The PT-2/PT-8 state match: after `mmu::disable_and_clean` (the S7
-//!    sequence, docs/04 §4.5) the observable state must equal the state at
-//!    entry — printed as `PT8-MATCH yes/no`.
+//! model's memory pattern (Surface clear/fills/glyphs, docs/02-components.md)
+//! — in both states.
+//! 3. The / state match: after `mmu::disable_and_clean` (the S7
+//! sequence, docs/01-architecture.md) the observable state must equal the state at
+//! entry — printed as `PT8-MATCH yes/no`.
 //!
-//! Decision rule (ADR-0016, verbatim): no ≥ 20% delta in either workload →
+//! Decision rule (docs/10-design-decisions.md, verbatim): no ≥ 20% delta in either workload →
 //! Phase 1 is built *without* the MMU. The numbers below are the measured
 //! inputs to that rule; the bench itself asserts correctness markers only
 //! (`MMU-BENCH-OK`, `PT8-MATCH yes`) — performance stays an ADR decision.
 //!
 //! The back-buffer size (1080×2340) is a synthetic phone-class value, NOT a
-//! hardware fact (the reference phones are P0-14; INV-9).
+//! hardware fact (the reference phones are;).
 
 #![no_std]
 #![no_main]
@@ -35,13 +35,13 @@ use gl_runtime::handoff::safe_halt;
 use gl_runtime::mmu::MmuState;
 use gl_runtime::{arch, heap_window, mmu};
 
-/// ADR-0016 (1): the 32 MiB protected section for the Post-Verify workload.
+/// docs/10-design-decisions.md (1): the 32 MiB protected section for the Post-Verify workload.
 const VERIFY_BYTES: usize = 32 << 20;
-/// Synthetic phone-class back buffer for ADR-0016 (2) — not a hardware claim.
+/// Synthetic phone-class back buffer for docs/10-design-decisions.md (2) — not a hardware claim.
 const FB_W: u32 = 1080;
 const FB_H: u32 = 2340;
 
-const BANNER: &str = "GhostLoom MMU bench (P0-13 / ADR-0016) - inherit, don't init\r\n";
+const BANNER: &str = "GhostLoom MMU bench (docs/10-design-decisions.md) - inherit, don't init\r\n";
 
 use qemu_virt_aarch64_board as board;
 
@@ -49,11 +49,11 @@ use qemu_virt_aarch64_board as board;
 /// decode → console/allowlist), then the bench main. The bench needs a RAM
 /// map (it sizes the heap from the RAM regions), so where the handover left
 /// x0 = 0 it falls back to the BSP's staged DTB address — the ELF `-kernel`
-/// path passes x0 = 0 (profile.yaml entry notes, P0-17).
+/// path passes x0 = 0 (profile.yaml entry notes).
 #[unsafe(no_mangle)]
 pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
     // SAFETY: DEVICE_DESC is the board package's repr(C) const built from
-    // its embedded .glp + FACTS ('static const data).
+    // its embedded.glp + FACTS ('static const data).
     unsafe { gl_runtime::init_device(board::DEVICE_DESC) };
     #[allow(unused_mut)]
     let mut dtb = dtb;
@@ -82,7 +82,7 @@ fn firmware_panic(info: &core::panic::PanicInfo<'_>) -> ! {
 /// Fixed-capacity console-line writer (mirrors panic.rs `Fixed`): bench
 /// output must never allocate — the first lines are printed BEFORE the heap
 /// exists (S2 ordering: any allocation before `init_heap` panics on the
-/// uninit bump — the same defect class the first QEMU run of P0-17 found,
+/// uninit bump — the same defect class the first QEMU run of found,
 /// and this bench found again on its own first run).
 struct LineBuf {
     buf: [u8; 256],
@@ -109,7 +109,7 @@ fn line(console: &mut arch::EarlyConsole, args: core::fmt::Arguments<'_>) {
     console.write(&w.buf[..w.used]);
 }
 
-/// Fail-safe exit (INV-5): a refused or failed bench prints the FAIL marker
+/// Fail-safe exit: a refused or failed bench prints the FAIL marker
 /// and halts — it never limps on with partially valid results.
 fn bail(console: &mut arch::EarlyConsole, args: core::fmt::Arguments<'_>) -> ! {
     let mut w = LineBuf {
@@ -129,7 +129,7 @@ fn print_state(console: &mut arch::EarlyConsole, tag: &str, s: &MmuState) {
     );
 }
 
-/// Wall-clock one workload with the generic timer (T0 read-only, INV-2).
+/// Wall-clock one workload with the generic timer (T0 read-only).
 fn time_us(timer: &GenericTimer, work: impl FnOnce()) -> u64 {
     let t0 = timer.now_us();
     work();
@@ -153,8 +153,8 @@ fn xorshift_fill(buf: &mut [u8]) {
 }
 
 /// RAM-backed pseudo-block device for the verify workload: 512-byte blocks
-/// read straight out of the bench buffer (docs/05 §10 contract). Read-only
-/// by type (INV-1): no `BlockWrite` impl exists anywhere in this bin.
+/// read straight out of the bench buffer (docs/01-architecture.md contract). Read-only
+/// by type: no `BlockWrite` impl exists anywhere in this bin.
 struct RamBlock {
     data: *mut u8,
     len: usize,
@@ -184,14 +184,14 @@ impl BlockRead for RamBlock {
     }
 }
 
-/// First-frame render workload (P0-16 model, docs/19 §2): the exact memory
+/// First-frame render workload (model, docs/02-components.md): the exact memory
 /// pattern of gl-ui's Surface — full-buffer clear (4-byte RGBA writes per
 /// pixel), clipped per-pixel rect fills, frame edges, and 5×7 debug-font
-/// glyph dots. gl-ui cannot be linked here (docs/13 §4: gl-runtime must not
+/// glyph dots. gl-ui cannot be linked here (docs/04-development.md: gl-runtime must not
 /// depend on gl-ui), so this mirrors its per-pixel loops for the
 /// measurement; the write volume is dominated by the back-buffer clear,
-/// which is precisely what docs/19 §2 says the MMU/cache decision governs.
-// spec: 19-ui §2 (back buffer + the O-03 MMU dependency) + ADR-0016
+/// which is precisely what docs/02-components.md says the MMU/cache decision governs.
+// spec: docs/02-components.md (back buffer + the MMU dependency) + docs/10-design-decisions.md
 struct Frame {
     buf: Vec<u8>,
     w: u32,
@@ -268,7 +268,7 @@ impl Frame {
     }
 }
 
-/// One home-screen frame (docs/19 §5 op mix: device card, badges, tiles,
+/// One home-screen frame (docs/02-components.md op mix: device card, badges, tiles,
 /// footer — screen.rs's geometry at the synthetic resolution).
 fn render_first_frame(f: &mut Frame) {
     const BG: [u8; 4] = [0x10, 0x12, 0x16, 0xFF];
@@ -324,7 +324,7 @@ fn verify_once(console: &mut arch::EarlyConsole, backing: &mut RamBlock, plan: &
     }
 }
 
-/// The bench main (entry contract: x0 = DTB, docs/04 §2). `fallback_ram` is
+/// The bench main (entry contract: x0 = DTB, docs/01-architecture.md). `fallback_ram` is
 /// the board's declared RAM (Board Package constants) used only when no DTB
 /// is parseable — always announced, never silent.
 ///
@@ -336,7 +336,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     let mut console = arch::early_console();
     console.write(BANNER.as_bytes());
 
-    // PT-2 reference state BEFORE anything touches the MMU (docs/18 §5).
+    //  reference state BEFORE anything touches the MMU (docs/02-components.md).
     let pre = mmu::read_state();
     print_state(&mut console, "pre", &pre);
 
@@ -346,7 +346,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     // replaces it once the DTB (or the board fallback) told us where.
     let mut ram: [(u64, u64); arch::MAX_RAM_REGIONS] = [(0, 0); arch::MAX_RAM_REGIONS];
     if dtb != 0 {
-        // SAFETY: the previous stage guarantees the DTB pointer (docs/04 §2);
+        // SAFETY: the previous stage guarantees the DTB pointer (docs/01-architecture.md);
         // on the QEMU ELF path the runner places the dumped DTB at the
         // board's measured DTB address.
         match gl_fdt::DeviceTree::parse(unsafe { arch::slice_at(dtb, 1 << 20) }) {
@@ -408,7 +408,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
 
     let timer = GenericTimer::new();
 
-    // ---- ADR-0016 (1): Post Verify over 32 MiB — the gl-guard Verifier.
+    // ---- docs/10-design-decisions.md (1): Post Verify over 32 MiB — the gl-guard Verifier.
     let mut data: Vec<u8> = alloc::vec![0u8; VERIFY_BYTES];
     xorshift_fill(&mut data);
     let mut backing = RamBlock {
@@ -441,7 +441,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
         format_args!("bench: verify_post_off_us={post_off_us}"),
     );
 
-    // ---- ADR-0016 (2): first-frame render, back buffer written directly.
+    // ---- docs/10-design-decisions.md (2): first-frame render, back buffer written directly.
     line(
         &mut console,
         format_args!("bench: render_size={FB_W}x{FB_H} synthetic_phone_class"),
@@ -452,7 +452,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     line(&mut console, format_args!("bench: render_off_1_us={r1}"));
     line(&mut console, format_args!("bench: render_off_2_us={r2}"));
 
-    // ---- Enable the identity map + caches (ADR-0016 proposal).
+    // ---- Enable the identity map + caches (docs/10-design-decisions.md proposal).
     let console_base = arch::early_console_base();
     // SAFETY: single core, pre-handoff; refusals are checked inside enable.
     if let Err(e) = unsafe { mmu::enable(&regions, console_base) } {
@@ -481,7 +481,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     line(&mut console, format_args!("bench: render_on_cold_us={b1}"));
     line(&mut console, format_args!("bench: render_on_warm_us={b2}"));
 
-    // ---- S7 clean disable + PT-2/PT-8 state match (docs/04 §4.5).
+    // ---- S7 clean disable + / state match (docs/01-architecture.md).
     // SAFETY: single core, pre-handoff; matches the enable call above.
     unsafe { mmu::disable_and_clean() };
     let post = mmu::read_state();

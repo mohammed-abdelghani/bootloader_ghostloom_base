@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# check-write-paths.sh — the write path belongs to gl-promote only (INV-1).
-# spec: 13-repo §5 + 14-testing §5
+# check-write-paths.sh — the write path belongs to gl-promote only.
+# spec: docs/04-development.md + docs/04-development.md
 # - the `write` feature of gl-hal may be enabled only by gl-promote
 # - the trait `BlockWrite` may be mentioned only in gl-hal (definition) and
-#   gl-promote (use); gl-drivers/boards may only `impl` it
+#  gl-promote (use); gl-drivers/boards may only `impl` it
 # - PromoteToken may only appear in gl-hal (type) and gl-promote (construction)
 set -euo pipefail
 cd "$(dirname "$0")/.."

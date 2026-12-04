@@ -1,4 +1,4 @@
-# Cargo build output (Cargo.lock IS committed: reproducible builds, docs/13 §6).
+# Cargo build output (Cargo.lock IS committed: reproducible builds).
 /target
 **/*.rs.bk
 
@@ -15,3 +15,5 @@
 /agent-docs/
 
 
+__pycache__/
+*.pyc

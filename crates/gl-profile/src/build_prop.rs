@@ -1,9 +1,9 @@
-//! Per-device `build.prop` parser (F-090, docs/13 §3 + docs/21): the
+//! Per-device `build.prop` parser (docs/04-development.md + docs/03-building.md): the
 //! host-side metadata file of a board — display dimensions for host rendering
 //! (`gl.display.*`) and device identity (`ro.product.*`) in the familiar
 //! Android Java-properties format. This is NOT the firmware configuration:
-//! the Device Profile (docs/07) stays the firmware authority (INV-6); the
-//! host tools read this file only (ADR-0020).
+//! the Device Profile (docs/06-device-profile-reference.md) stays the firmware authority; the
+//! host tools read this file only (docs/10-design-decisions.md).
 //!
 //! Grammar (subset): `key=value` lines, `#` comment lines and blank lines are
 //! skipped, surrounding whitespace is trimmed, the first `=` splits key from
@@ -49,8 +49,8 @@ impl BuildProp {
     }
 }
 
-/// Parse a `build.prop` source (docs/13 §3 per-device file, docs/21 §…).
-// spec: 13 §3 (per-device tree) + 07 §9 (display facts stay in the profile)
+/// Parse a `build.prop` source (docs/04-development.md per-device file, docs/03-building.md …).
+// spec: docs/04-development.md (per-device tree) + docs/06-device-profile-reference.md (display facts stay in the profile)
 pub fn parse(src: &str) -> Result<BuildProp, BuildPropError> {
     let mut prop = BuildProp::default();
     for (idx, raw) in src.lines().enumerate() {
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn parses_keys_values_and_skips_comments() {
-        // spec: 13 §3 — build.prop is the per-device host metadata file
+        // spec: docs/04-development.md — build.prop is the per-device host metadata file
         let src = "# comment\n\nro.product.manufacturer = qemu\nro.product.device=virt\n";
         let p = parse(src).unwrap_or_else(|_| BuildProp::default());
         assert_eq!(p.get("ro.product.manufacturer"), Some("qemu"));

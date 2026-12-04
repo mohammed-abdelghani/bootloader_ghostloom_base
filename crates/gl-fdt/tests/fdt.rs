@@ -1,5 +1,5 @@
 //! gl-fdt tests: roundtrip determinism and the DTB edits GhostLoom performs
-//! (docs/04 §4 chosen/reserved-memory/session, docs/06 §4 G1 disable/alias).
+//! (docs/01-architecture.md chosen/reserved-memory/session, docs/09-security-model.md G1 disable/alias).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -90,10 +90,10 @@ fn roundtrip_is_byte_identical() {
 #[test]
 fn edits_land_and_preserve_the_rest() {
     let mut tree = sample_tree();
-    // G1: disable the storage node and drop its alias (docs/06 §4)
+    // G1: disable the storage node and drop its alias (docs/09-security-model.md)
     ok(tree.disable_node("/soc/mmc@1c0f000"), "disable");
     ok(tree.remove_alias("mmc0"), "alias");
-    // handoff prep (docs/04 §4)
+    // handoff prep (docs/01-architecture.md)
     ok(tree.set_bootargs("console=ttyAMA0 earlycon"), "bootargs");
     ok(tree.set_initrd(0x8800_0000, 0x8900_0000), "initrd");
     ok(

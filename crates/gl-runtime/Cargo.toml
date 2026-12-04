@@ -1,4 +1,4 @@
-# Firmware runtime (docs/03 §5): entry, allocator, panic, main loop.
+# Firmware runtime (docs/01-architecture.md): entry, allocator, panic, main loop.
 # Target: aarch64-unknown-none; linked with the board's linker script via xtask.
 [package]
 name = "gl-runtime"
@@ -8,7 +8,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "GhostLoom firmware runtime: entry, bump allocator, panic handler, handoff."
 
-# unsafe is allowed in this crate only (INV-7): entry asm, allocator, MMU/cache
+# unsafe is allowed in this crate only: entry asm, allocator, MMU/cache
 [lints.rust]
 unsafe_code = "allow"
 
@@ -22,27 +22,27 @@ gl-fdt = { path = "../gl-fdt" }
 gl-profile = { path = "../gl-profile", default-features = false }
 gl-drivers = { path = "../gl-drivers" }
 gl-diag = { path = "../gl-diag", default-features = false }
-# The real Pre/Post Verify for the MMU bench (P0-13, ADR-0016) — optional so
+# The real Pre/Post Verify for the MMU bench (docs/10-design-decisions.md) — optional so
 # the production payload graph stays unchanged; allowed for gl-runtime by
-# docs/13 §4 (the session host arms the guards from S5).
+# docs/04-development.md (the session host arms the guards from S5).
 gl-guard = { path = "../gl-guard", optional = true }
-# Boot-path prep (docs/04 §6 S5–S7): preflight + guest-DTB preparation on the
-# board-qemu payload. Allowed for gl-runtime by docs/13 §4.
+# Boot-path prep (docs/01-architecture.md S5–S7): preflight + guest-DTB preparation on the
+# board-qemu payload. Allowed for gl-runtime by docs/04-development.md.
 gl-core = { path = "../gl-core" }
 gl-loader = { path = "../gl-loader" }
-# GL-Link device session (docs/10 §3.1): handshake + SESSION_OPEN/FILE_*/
-# CONSOLE over the profile UART. Allowed for gl-runtime by docs/13 §4.
+# GL-Link device session (docs/07-gl-link-and-host-tools.md): handshake + SESSION_OPEN/FILE_*/
+# CONSOLE over the profile UART. Allowed for gl-runtime by docs/04-development.md.
 gl-link = { path = "../gl-link" }
-# Ghost-blk service (docs/05 M2): the EL2 monitor drives the spec'd COW
-# engine over a RAM backing. Allowed for gl-runtime by docs/13 §4.
+# Ghost-blk service (docs/01-architecture.md): the EL2 monitor drives the spec'd COW
+# engine over a RAM backing. Allowed for gl-runtime by docs/04-development.md.
 gl-ghost = { path = "../gl-ghost" }
 
 [features]
 default = []
-# Guard G3/GRM stage-2 bring-up (docs/06 §4): EL2 entry → stage-2 tables →
+# Guard G3/GRM stage-2 bring-up (docs/09-security-model.md): EL2 entry → stage-2 tables →
 # drop to EL1h. aarch64-only services; other arches degrade gracefully.
 # Board packages enable it through their `payload` feature — crates/ never
-# names a device (ADR-0022).
+# names a device (docs/10-design-decisions.md).
 guard = ["dep:gl-guard"]
 # Gates the no_std global allocator for firmware links (every board's
 # `payload` feature enables it through its gl-runtime dep).

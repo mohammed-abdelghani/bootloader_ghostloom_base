@@ -1,20 +1,20 @@
 /*
- * arch/aarch64/boot.S — S1 entry (docs/04 §2). Tiny and documented per
- * docs/20 §2: park secondary cores, remember the DTB pointer, zero BSS,
+ * arch/aarch64/boot.S — S1 entry (docs/01-architecture.md). Tiny and documented per
+ * docs/03-building.md: park secondary cores, remember the DTB pointer, zero BSS,
  * set the stack, call the Rust entry with x0 = DTB.
  *
- * Linker symbols (board linker script, docs/13 §6):
- *   __bss_start, __bss_end, __stack_top, __payload_start, __payload_end
+ * Linker symbols (board linker script, docs/04-development.md):
+ * __bss_start, __bss_end, __stack_top, __payload_start, __payload_end
  *
- * Entry state (docs/04 §2): interrupts masked, DTB in x0 (profile
+ * Entry state (docs/01-architecture.md): interrupts masked, DTB in x0 (profile
  * entry.dtb_in_x0), MMU/cache state not assumed — nothing is enabled here
- * (inherit, don't init; INV-2).
- */
+ * (inherit, don't init;).
+*/
 
     .section .text.boot
     .global _entry
 _entry:
-    /* park secondary cores: only CPU0 proceeds (AP-7, docs/03 §5) */
+    /* park secondary cores: only CPU0 proceeds (AP-7, docs/01-architecture.md) */
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
     cmp     x1, #0
@@ -37,7 +37,7 @@ _entry:
     ldr     x28, =__stack_top
     mov     sp, x28
 
-    /* call the Rust entry: x0 = DTB (docs/04 §2) */
+    /* call the Rust entry: x0 = DTB (docs/01-architecture.md) */
     mov     x0, x19
     bl      gl_runtime_kmain
     /* never returns (fail-safe loop in kmain) */

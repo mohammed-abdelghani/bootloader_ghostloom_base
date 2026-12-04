@@ -3,9 +3,9 @@
  *
  * Same contract as ghost_kernel.S / qemu_dump.S: the 64-byte Linux arm64
  * Image header doubles as entry code (`b` at offset 0), `_dump_entry` is
- * the linker ENTRY, stack is PC-relative .bss (position-independent — the
+ * the linker ENTRY, stack is PC-relative.bss (position-independent — the
  * image runs wherever image_addrs.kernel placed it). x0 = guest DTB.
- */
+*/
 
     .section .image.header, "ax"
     .global _dump_entry

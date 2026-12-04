@@ -1,4 +1,4 @@
-# Host-side simulator description for sim-usb-cdc (ADR-0025, Device C).
+# Host-side simulator description for sim-usb-cdc (docs/10-design-decisions.md, Device C).
 # kind: software → driven by `gl-simdev`, not QEMU. The usb-cdc transport
 # is electrically a byte stream; on the host it is this TCP endpoint —
 # `gl run --link tcp:127.0.0.1:4748` (or `usb:/dev/ttyACM0` on hardware).

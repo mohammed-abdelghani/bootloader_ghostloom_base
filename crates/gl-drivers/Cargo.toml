@@ -1,6 +1,6 @@
-# Device drivers (docs/08 §3). unsafe is confined here (INV-7); every MMIO
-# access goes through the allowlist-checked helper (docs/06 §3) — out-of-range
-# access panics safely with a log (INV-5).
+# Device drivers (docs/02-components.md). unsafe is confined here; every MMIO
+# access goes through the allowlist-checked helper (docs/09-security-model.md) — out-of-range
+# access panics safely with a log.
 [package]
 name = "gl-drivers"
 version = "0.1.0"
@@ -9,7 +9,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "GhostLoom device drivers: pl011, virtio-mmio block (allowlist-checked MMIO)."
 
-# unsafe is allowed in this crate only (INV-7) — mirrors the workspace policy
+# unsafe is allowed in this crate only — mirrors the workspace policy
 # minus the forbid, with the same unwrap/expect denials.
 [lints.rust]
 unsafe_code = "allow"

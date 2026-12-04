@@ -1,28 +1,28 @@
-//! Ghost-blk runtime service (docs/05 M2, docs/06 §4 G3): the GRM-resident
+//! Ghost-blk runtime service (docs/01-architecture.md, docs/09-security-model.md G3): the GRM-resident
 //! half of the virtual block device. The guest issues `hvc #0` with
 //! `x0 = GHOST_MAGIC<<32 | func`; this module serves the request through a
 //! real [`gl_ghost::GhostLayer`] — the spec'd copy-on-write engine — over a
 //! RAM-backed read-only "backing device" and a shared mailbox page.
 //!
-//! Transport v2 (docs/05 §3): a shared ring of 32 slots + one HVC doorbell
+//! Transport v2 (docs/01-architecture.md): a shared ring of 32 slots + one HVC doorbell
 //! (`F_PUMP`) beside the degenerate single-slot mailbox kept for probes and
 //! monitor-side prep work. The guest fills slot meta + data pages, bumps
 //! head, issues one `hvc`; the monitor drains tail→head inside that
 //! exception and writes per-slot status/return. `F_PROMOTE` (token-gated)
 //! writes the merged ghost overlay back to the backing RAM — the bring-up
-//! analog of the Level-2 promote op (docs/05 §9; the backing is RAM here,
+//! analog of the Level-2 promote op (docs/01-architecture.md; the backing is RAM here,
 //! real storage promote lands with gl-promote + a storage transport).
 //!
 //! Memory model (QEMU bring-up, UNVERIFIED for production):
 //! - backing store: phys RAM loaded from a file by a QEMU `loader` device,
-//!   hidden from the guest by the stage-2 map (NoAccess protected window).
+//! hidden from the guest by the stage-2 map (NoAccess protected window).
 //! - shadow store: phys region excluded from the guest stage-2 map; the
-//!   gl-ghost header is encoded at its base. Page data lives in the session
-//!   heap in this bring-up — the reserved region is real, warm-survive
-//!   persistence is not (docs/05 §4 requires dram_retention).
+//! gl-ghost header is encoded at its base. Page data lives in the session
+//! heap in this bring-up — the reserved region is real, warm-survive
+//! persistence is not (docs/01-architecture.md requires dram_retention).
 //! - mailbox: ordinary RW RAM shared by guest and monitor.
 //!
-//! spec: 05-ghost §3 (M2 mechanism), §5 (I/O semantics), 06-guard §4 (G3).
+//! spec: docs/01-architecture.md (M2 mechanism), (I/O semantics), docs/09-security-model.md (G3).
 
 use core::cell::UnsafeCell;
 use gl_ghost::{CheckpointId, GhostConfig, GhostError, GhostLayer, OnFull, PageState};
@@ -50,10 +50,10 @@ const GHOST_VERSION: u64 = 2;
 
 /// Promote requires this aux value — the bring-up stand-in for the Level-2
 /// explicit-confirm the spec puts between a guest request and a backing
-/// write (docs/05 §9, INV-1 exception path).
+/// write (docs/01-architecture.md, exception path).
 const PROMOTE_TOKEN: u64 = 0x5052_4F4D; // "PROM"
 
-// Mailbox meta page layout (base = crate::ctx().facts.ghost.mailbox):
+// Mailbox meta page layout (base = crate::ctx.facts.ghost.mailbox):
 const MBX_MAGIC: usize = 0x00; // u32 'GHMB'
 const MBX_VERSION: usize = 0x04; // u32 = 1
 const MBX_LBA: usize = 0x08; // u64
@@ -63,7 +63,7 @@ const MBX_DATA: usize = 0x1000; // second page: one 4 KiB block
 const MBX_BLOCK: usize = 4096;
 const MBX_MAGIC_VAL: u32 = 0x4748_4D42; // 'GHMB'
 
-// Request ring (docs/05 §3 shared ring + HVC notify). Control fields live in
+// Request ring (docs/01-architecture.md shared ring + HVC notify). Control fields live in
 // the meta page's unused tail; slots start at +0x2000 so the single-slot
 // data page at +0x1000 never collides. Each slot is 8 KiB: 64 B meta then a
 // 4 KiB data page at +0x1000. 32 slots → ring ends at +0x42000.
@@ -90,7 +90,7 @@ const ST_ENOSPC: u64 = 2;
 const ST_BADFUNC: u64 = 3;
 
 /// Read-only backing device: a flat phys RAM region (the QEMU loader image).
-/// `BlockRead` only — INV-1 keeps every write path inside gl-ghost's shadow.
+/// `BlockRead` only — keeps every write path inside gl-ghost's shadow.
 #[derive(Clone, Copy)]
 pub struct RamBacking {
     base: u64,
@@ -124,9 +124,9 @@ impl BlockRead for RamBacking {
 
 impl RamBacking {
     /// Direct phys write — the ONLY backing write path in the system, reached
-    /// exclusively through F_PROMOTE (docs/05 §9 Level-2 promote analog).
+    /// exclusively through F_PROMOTE (docs/01-architecture.md Level-2 promote analog).
     /// Deliberately not a `BlockWrite` impl: gl-hal keeps write capability
-    /// out of the read trait surface (INV-1), and this method is monitor-
+    /// out of the read trait surface, and this method is monitor-
     /// internal, never exposed through the ghost-blk ABI except promote.
     fn write_phys(&self, lba: u64, buf: &[u8]) -> Result<(), BlkError> {
         let off = lba.checked_mul(MBX_BLOCK as u64).ok_or(BlkError::BadLba)?;
@@ -255,7 +255,7 @@ fn status_of(r: Result<(), GhostError>) -> u64 {
 /// Execute one ghost-blk op against `data` (the 4 KiB payload page —
 /// guest-filled for WRITE, monitor-filled for READ, name bytes for
 /// CHECKPOINT). Returns `(status, ret)`: status is ST_* for pollers; ret is
-/// the guest-x0 value (version / pages_used / checkpoint id / branch id /
+/// the guest-x0 value (version / pages_used / checkpoint id / branch id
 /// promote block count). Status funcs return ret=0.
 fn exec_op(func: u32, lba: u64, aux: u64, data: &mut [u8]) -> (u64, u64) {
     match func {
@@ -320,7 +320,7 @@ fn exec_op(func: u32, lba: u64, aux: u64, data: &mut [u8]) -> (u64, u64) {
             },
             None => (ST_ERR, ST_ERR),
         },
-        // Promote (docs/05 §9): aux must carry PROMOTE_TOKEN — the explicit-
+        // Promote (docs/01-architecture.md): aux must carry PROMOTE_TOKEN — the explicit-
         // confirm analog; lba = checkpoint id to promote the frozen state
         // at, or u64::MAX for the current merged view. Writes every overlay
         // entry to the backing RAM (Data→page, Zero/Discarded→zero block);
@@ -443,7 +443,7 @@ fn slot_data(i: u64) -> &'static mut [u8] {
 }
 
 /// F_PUMP: drain ring slots tail..head inside this one exception. Each slot
-/// carries func/lba/aux (+payload page for WRITE/READ/CHECKPOINT-name);
+/// carries func/lba/aux (payload page for WRITE/READ/CHECKPOINT-name);
 /// the monitor writes slot.status + slot.ret per op. Contract: the guest
 /// never lets head-tail exceed NSLOTS (it batches ≤32 ops per pump). An
 /// overflow sets RBX_LASTERR and refuses the pump — the guest resets
@@ -488,7 +488,7 @@ pub fn is_active() -> bool {
 }
 
 /// One mailbox round-trip from the monitor's own EL1 context (post-drop
-/// prep work, docs/05 M1). Writes meta, issues `hvc #0` — the EL2 GRM
+/// prep work, docs/01-architecture.md). Writes meta, issues `hvc #0` — the EL2 GRM
 /// handler services it exactly like a guest call — and returns guest-x0.
 fn hvc_call(func: u32, lba: u64, aux: u64) -> u64 {
     mbx_write_u32(MBX_MAGIC, MBX_MAGIC_VAL);
@@ -505,7 +505,7 @@ fn hvc_call(func: u32, lba: u64, aux: u64) -> u64 {
     ret
 }
 
-/// M1 Materialized (docs/05 §3): copy `nblocks` starting at `lba0` from the
+/// M1 Materialized (docs/01-architecture.md): copy `nblocks` starting at `lba0` from the
 /// hidden backing into guest-visible RAM at `dst`. Each block goes through
 /// the mailbox (F_READ fills the shared data page at EL2) because the
 /// GhostLayer state lives in the shadow region — carved out of the EL1

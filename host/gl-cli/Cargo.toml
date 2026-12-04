@@ -1,6 +1,6 @@
-# gl — GhostLoom host CLI (docs/11 §1). P0-07 scope: profile-lint/profile-build;
+# gl — GhostLoom host CLI (docs/07-gl-link-and-host-tools.md). scope: profile-lint/profile-build;
 # session/patch/install commands land with their phases. Depends on host-shared
-# crates only (docs/13 §4: gl-link, gl-profile, and gl-bootimg for image info).
+# crates only (docs/04-development.md: gl-link, gl-profile, and gl-bootimg for image info).
 [package]
 name = "gl-cli"
 version = "0.1.0"

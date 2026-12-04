@@ -1,20 +1,20 @@
 //! GhostLoom HAL — device-agnostic hardware abstraction traits.
 //!
-//! The core knows no device (INV-6): logic crates depend only on these traits;
+//! The core knows no device: logic crates depend only on these traits;
 //! `gl-drivers` and board packages implement them. Board services glue lives in
 //! [`board`]. The GLB stub uses the alloc-free light variants in [`stub`]
-//! (docs/08 §8) instead of the `Box<dyn …>` services.
+//! (docs/02-components.md) instead of the `Box<dyn …>` services.
 //!
-//! Reference: docs/08-hal-and-board-porting.md §2 (core traits), §4 (board
-//! package), §8 (phone traits v0.4), docs/05-ghost-layer-spec.md §10 (block).
+//! Reference: docs/02-components.md (core traits), (board
+//! package), (phone traits v0.4), docs/01-architecture.md (block).
 
 #![no_std]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 #![allow(clippy::module_name_repetitions)]
 
 // The alloc-based board-services glue ([`board`]) is behind the `alloc`
-// feature (docs/13 §11: the GLB stub links a "no_alloc" light version —
-// PT-1 forbids an allocator in the stub). Alloc-free consumers (gl-stub,
+// feature (docs/04-development.md: the GLB stub links a "no_alloc" light version —
+//  forbids an allocator in the stub). Alloc-free consumers (gl-stub,
 // gl-drivers, boards) depend on gl-hal with `default-features = false`;
 // everything else gets `alloc` via the default features.
 #[cfg(feature = "alloc")]

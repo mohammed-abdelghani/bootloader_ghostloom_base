@@ -13,7 +13,7 @@ pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
     unsafe { gl_runtime::gl_runtime_kmain(dtb, board::DEVICE_DESC) }
 }
 
-/// Firmware panic handler: record in the Black Box and halt safely (INV-5).
+/// Firmware panic handler: record in the Black Box and halt safely.
 #[panic_handler]
 fn firmware_panic(info: &core::panic::PanicInfo<'_>) -> ! {
     gl_runtime::panic::report_and_halt(info)

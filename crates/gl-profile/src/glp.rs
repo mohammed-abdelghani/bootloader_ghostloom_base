@@ -1,10 +1,10 @@
-//! `.glp` binary codec — ADR-0015 draft (resolves O-08, pending acceptance).
+//! `.glp` binary codec — docs/10-design-decisions.md draft (resolves, pending acceptance).
 //!
 //! Format: `GLP` magic + format version + canonical TLV serialization of the
 //! profile document IR + CRC32C trailer. The TLV is deterministic (fields in
 //! document order), fuzzable, and carries `profile_version` inside the
 //! document so the firmware can reject unknown schema versions. Compression
-//! (LZ4, ADR-0008) may wrap the body once the dependency is vetted.
+//! (LZ4, docs/10-design-decisions.md) may wrap the body once the dependency is vetted.
 
 use crate::error::ProfileError;
 use crate::types::Profile;
@@ -29,7 +29,7 @@ const T_SEQ: u8 = 7;
 type R<T> = Result<T, ProfileError>;
 
 // ------------------------------------------------------------------ CRC32C
-// Duplicated in-tree (docs/13 §4 keeps logic crates independent); the
+// Duplicated in-tree (docs/04-development.md keeps logic crates independent); the
 // algorithm is small, standard and fully specified.
 
 const POLY: u32 = 0x82F6_3B78;

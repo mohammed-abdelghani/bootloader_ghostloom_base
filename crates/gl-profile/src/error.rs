@@ -1,4 +1,4 @@
-//! Typed errors for profile loading (agent-docs/docs/AGENTS.md §4).
+//! Typed errors for profile loading (CONTRIBUTING.md).
 
 use alloc::string::String;
 use core::fmt;

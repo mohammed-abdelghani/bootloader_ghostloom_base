@@ -1,7 +1,7 @@
-//! `sim-device.yaml` loader (ADR-0025): the host-side device/simulator
+//! `sim-device.yaml` loader (docs/10-design-decisions.md): the host-side device/simulator
 //! description — which emulator binary, machine args, payload format and
 //! staged addresses a device needs. Data-only; `xtask qemu`/`conformance`
-//! read it instead of hard-coding per-board flags (INV-6 for host tools).
+//! read it instead of hard-coding per-board flags ( for host tools).
 
 use gl_profile::value::Value;
 use std::path::Path;

@@ -1,5 +1,5 @@
-//! xlnx-versal-virt Board Package (docs/08 §4, ADR-0022) — fifth Board Zoo
-//! device (P5-03): QEMU "Xilinx Versal Virtual development board".
+//! xlnx-versal-virt Board Package (docs/02-components.md, docs/10-design-decisions.md) — fifth Board Zoo
+//! device: QEMU "Xilinx Versal Virtual development board".
 //!
 //! The device description is DATA: `profile.yaml` compiles to `profile.glp`
 //! (embedded below) which the firmware decodes at boot — the runtime never
@@ -8,7 +8,7 @@
 //! cmdline, ghost/GRM bring-up windows). Everything here is UNVERIFIED until
 //! measured against QEMU's generated DTB — see profile.yaml tags.
 //!
-//! spec: 08-hal §4 (Board builds services from the profile)
+//! spec: docs/02-components.md (Board builds services from the profile)
 
 #![no_std]
 
@@ -22,23 +22,23 @@ pub const PROFILE_GLP: &[u8] = include_bytes!("../profile.glp");
 /// Console base for PRE-PROFILE tools only (gl-stub PT-*): the stub runs
 /// before any `.glp` decode exists, so the board exports the raw base here.
 /// MUST match `profile.yaml` `console.primary.base` — the profile stays
-/// authoritative for the firmware itself (INV-6). MEASURED on QEMU 10.0.13.
+/// authoritative for the firmware itself. MEASURED on QEMU 10.0.13.
 pub const EARLY_CONSOLE_BASE: u64 = 0xff00_0000;
 
-/// BSP facts with no Device Profile schema field (ADR-0023). All addresses
+/// BSP facts with no Device Profile schema field (docs/10-design-decisions.md). All addresses
 /// UNVERIFIED until measured — see the original board constants' notes.
 pub const FACTS: BspFacts = BspFacts {
     // Machine-DTB staging address for the ELF `-kernel` path: QEMU passes
     // x0 = 0 AND writes no DTB there, so `cargo xtask qemu` stages the
     // machine DTB at this address via a loader device and the firmware
-    // falls back to it for S2. MEASURED on the raw/Image path (P0-17:
+    // falls back to it for S2. MEASURED on the raw/Image path (:
     // `x0 = 0x48000000`).
     staged_dtb: 0x4800_0000,
     // Default guest cmdline for base bring-up (the profile has no
     // `handoff.cmdline_presets` yet; the GL-Link session supplies the real
     // one at S5).
     guest_cmdline: "console=ttyAMA0",
-    // Ghost-blk bring-up windows (docs/05 M2, docs/06 §4 G3): HVC mailbox,
+    // Ghost-blk bring-up windows (docs/01-architecture.md, docs/09-security-model.md G3): HVC mailbox,
     // hidden read-only backing store, firmware-private shadow store and
     // the M1 Materialized guest-visible window. All inside the DTB RAM
     // region, clear of `image_addrs`; UNVERIFIED placement — a production
@@ -54,7 +54,7 @@ pub const FACTS: BspFacts = BspFacts {
         mat_lba: 0,
         mat_blocks: 256,
     },
-    // GRM stage-2 protected windows (docs/06 §4 G3), page-rounded for the
+    // GRM stage-2 protected windows (docs/09-security-model.md G3), page-rounded for the
     // 4 KiB stage-2 granule: the vblk0 virtio-mmio registers at 0xa0000e00
     // (MEASURED slot 7) sit inside the 0xa0000000 page covering all eight
     // /soc/virtio_mmio transports; guest access faults to EL2 and is logged
@@ -82,7 +82,7 @@ pub const DEVICE_DESC: DeviceDesc = DeviceDesc::new(PROFILE_GLP, FACTS);
 
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(
-    // `.text.el3boot` is placed FIRST in .text by linker.ld and is the ELF
+    // `.text.el3boot` is placed FIRST in.text by linker.ld and is the ELF
     // entry (ENTRY(gl_boot_stub)) — both entry conventions land here.
     ".section .text.el3boot",
     ".balign 4",

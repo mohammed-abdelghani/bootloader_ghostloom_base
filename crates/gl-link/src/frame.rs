@@ -1,4 +1,4 @@
-//! Frame codec (docs/10 §1): `ver/type/chan/flags/seq/len/payload/crc32c`,
+//! Frame codec (docs/07-gl-link-and-host-tools.md): `ver/type/chan/flags/seq/len/payload/crc32c`,
 //! COBS-encoded and terminated by `0x00` on the wire.
 
 use crate::cobs;
@@ -6,13 +6,13 @@ use crate::crc32c::crc32c;
 use alloc::vec::Vec;
 
 /// Protocol version carried in every frame `ver` field.
-/// v2 (ADR-0021 rev): `SESSION_OPEN` carries the host-assigned `session_id`.
+/// v2 (docs/10-design-decisions.md rev): `SESSION_OPEN` carries the host-assigned `session_id`.
 pub const PROTOCOL_VERSION: u8 = 2;
 
-/// Default payload MTU before negotiation (docs/10 §1).
+/// Default payload MTU before negotiation (docs/07-gl-link-and-host-tools.md).
 pub const MTU_DEFAULT: usize = 1024;
 
-/// Frame flags (docs/10 §1): bit0 ack_req, bit1 auth, bit2 compressed.
+/// Frame flags (docs/07-gl-link-and-host-tools.md): bit0 ack_req, bit1 auth, bit2 compressed.
 pub const FLAG_ACK_REQ: u8 = 1 << 0;
 pub const FLAG_AUTH: u8 = 1 << 1;
 pub const FLAG_COMPRESSED: u8 = 1 << 2;
@@ -126,7 +126,7 @@ impl Frame {
 }
 
 /// Wire-byte decoder: bytes in, complete frames out (bad frames are reported,
-/// the stream keeps resynchronizing — docs/10 §4).
+/// the stream keeps resynchronizing — docs/07-gl-link-and-host-tools.md).
 pub struct Decoder {
     inner: cobs::Decoder,
 }

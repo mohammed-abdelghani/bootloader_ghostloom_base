@@ -1,10 +1,10 @@
-//! Handoff primitives (docs/04 §4): linker symbols, safe halt, and the
+//! Handoff primitives (docs/01-architecture.md): linker symbols, safe halt, and the
 //! kernel-jump plan. The cache-clean + jump sequence is validated on QEMU
-//! with the stub work (P0-17, PT-8) before being trusted on hardware.
+//! with the stub work before being trusted on hardware.
 
 use gl_profile::El;
 
-/// Addresses from the board's linker script (never hard-coded, INV-6).
+/// Addresses from the board's linker script (never hard-coded).
 #[derive(Debug, Clone, Copy)]
 pub struct LinkerSymbols {
     pub bss_start: u64,
@@ -15,7 +15,7 @@ pub struct LinkerSymbols {
 }
 
 /// Fail-safe termination: mask interrupts and spin on WFE forever.
-// spec: 06-guard §8 (panic = Black Box + safe halt) + 04-boot §7
+// spec: docs/09-security-model.md (panic = Black Box + safe halt) + docs/01-architecture.md
 #[cfg(target_arch = "aarch64")]
 pub fn safe_halt() -> ! {
     loop {
@@ -47,10 +47,10 @@ pub fn safe_halt() -> ! {
     }
 }
 
-/// What S7 must set up before jumping to the kernel (docs/04 §4).
+/// What S7 must set up before jumping to the kernel (docs/01-architecture.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandoffPlan {
-    /// Kernel placement: 2 MiB-aligned base + text_offset (docs/04 §4.1).
+    /// Kernel placement: 2 MiB-aligned base + text_offset (docs/01-architecture.md).
     pub kernel_addr: u64,
     pub dtb_addr: u64,
     pub initrd_start: u64,
@@ -65,13 +65,13 @@ impl HandoffPlan {
     }
 }
 
-/// Same-EL guest jump (docs/04 §4.4): x0 = DTB, x1–x3 = 0, interrupts
+/// Same-EL guest jump (docs/01-architecture.md): x0 = DTB, x1–x3 = 0, interrupts
 /// masked, then `br` to the Image entry. Never returns.
 #[cfg(target_arch = "aarch64")]
 fn jump_same_el(entry: u64, dtb: u64) -> ! {
     // SAFETY: single core, pre-handoff (AP-7); the branch target and DTB
     // pointer are board/profile-placed RAM validated by gl_loader::preflight
-    // + check_dtb. Register contract per docs/04 §4.4.
+    // + check_dtb. Register contract per docs/01-architecture.md.
     unsafe {
         core::arch::asm!(
             "msr daifset, #0xf",
@@ -88,7 +88,7 @@ fn jump_same_el(entry: u64, dtb: u64) -> ! {
 
 /// EL2 → EL1 guest jump: same register contract, but the level change goes
 /// through `eret` with a fabricated SPSR_EL2 (EL1h, AArch64, DAIF masked)
-/// and HCR_EL2.RW=1 so EL1 runs AArch64 (docs/04 §4 item 5). Never returns.
+/// and HCR_EL2.RW=1 so EL1 runs AArch64 (docs/01-architecture.md item 5). Never returns.
 #[cfg(target_arch = "aarch64")]
 fn drop_el2_to_el1(entry: u64, dtb: u64) -> ! {
     // SAFETY: single core, pre-handoff (AP-7); ELR/SPSR writes target only
@@ -117,11 +117,11 @@ fn drop_el2_to_el1(entry: u64, dtb: u64) -> ! {
     }
 }
 
-/// Jump to the guest kernel at `target` EL (docs/04 §4). Supported
+/// Jump to the guest kernel at `target` EL (docs/01-architecture.md). Supported
 /// transitions: same-EL (`br`) and EL2→EL1 (`eret`); anything else is
 /// refused — going UP a level is impossible without the higher EL's firmware.
 ///
-/// Preconditions (caller's job): images placed per docs/04 §4.1–4.3, MMU off,
+/// Preconditions (caller's job): images placed per docs/01-architecture.md, MMU off,
 /// caches coherent to PoC. On QEMU the payload path keeps MMU/D-cache/
 /// I-cache off from entry (profile `entry.mmu_on_entry: disabled`), so the
 /// staged bytes are already visible — no `dc cvac` sweep is needed there.
@@ -141,7 +141,7 @@ pub fn jump_to_guest(_entry: u64, _dtb: u64, _target: El) -> Result<(), &'static
     Err("no aarch64/riscv64 target")
 }
 
-/// RISC-V guest jump (docs/04 §4, riscv64 bring-up level): MEASURED on
+/// RISC-V guest jump (docs/01-architecture.md, riscv64 bring-up level): MEASURED on
 /// QEMU 10.0.13 — `-kernel` boots through OpenSBI, which enters the
 /// payload at S-mode (a0 = hartid, a1 = FDT). The handoff is therefore a
 /// same-privilege S-mode jump with the standard RISC-V boot register

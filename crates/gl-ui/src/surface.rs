@@ -1,5 +1,5 @@
-//! Software renderer surface (docs/19 §2): RGBA8888 back buffer in RAM with
-//! clipped primitives. Writes here are plain RAM writes (INV-2 — the display
+//! Software renderer surface (docs/02-components.md): RGBA8888 back buffer in RAM with
+//! clipped primitives. Writes here are plain RAM writes (the display
 //! controller is never touched; flush to the inherited framebuffer happens in
 //! the compositor with dirty rects only).
 

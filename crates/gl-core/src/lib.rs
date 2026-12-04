@@ -1,11 +1,11 @@
 //! GhostLoom core: sessions, manifest, state machine.
 //!
-//! First increment implements the docs/05 §7 session lifecycle and the
-//! docs/11 §5 session manifest (`.ghost` package) as host-testable logic.
+//! First increment implements the docs/01-architecture.md session lifecycle and the
+//! docs/07-gl-link-and-host-tools.md session manifest (`.ghost` package) as host-testable logic.
 //! GL-Link command handling, boot-path integration, and `.ghost` archive
 //! packaging land in later batches.
 //!
-//! spec: 05-ghost §7 §9 + 11-host-tools §5 + 04-boot §6
+//! spec: docs/01-architecture.md + docs/07-gl-link-and-host-tools.md
 
 #![no_std]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -29,6 +29,6 @@ pub use manifest::{
 };
 pub use session::Session;
 // SHA-256 moved to gl-link (device session hashing lives there); kept as a
-// re-export so existing host-tool imports keep working (ADR-0024).
+// re-export so existing host-tool imports keep working (docs/10-design-decisions.md).
 pub use gl_link::sha256::{Sha256, sha256, sha256_hex};
 pub use state::{SessionEvent, SessionState};

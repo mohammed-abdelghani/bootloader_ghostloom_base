@@ -1,7 +1,7 @@
-//! Host simulator core (F-075 + F-083): renders `gl-ui` screens into PNG
+//! Host simulator core: renders `gl-ui` screens into PNG
 //! screenshots and injects keys (as volume/power buttons) and mouse events
 //! (as touch) — the developer pack for UI work without a device.
-//! spec: 19-ui §8 + 14-testing §10 (screenshot tests)
+//! spec: docs/02-components.md + docs/04-development.md (screenshot tests)
 
 use crate::input::{FocusList, InputEvent};
 use crate::screen::{self, home_layout};
@@ -107,8 +107,8 @@ pub struct SimSession {
 }
 
 impl SimSession {
-    /// `device`/`manufacturer` come from the board's `build.prop` (F-090,
-    /// docs/21) through `cargo xtask ui-sim`.
+    /// `device`/`manufacturer` come from the board's `build.prop` (
+    /// docs/03-building.md) through `cargo xtask ui-sim`.
     pub fn new(
         width: u32,
         height: u32,
@@ -180,7 +180,7 @@ impl SimSession {
         picked
     }
 
-    /// Mouse → touch (F-083): left button down/move/up at pixel coords.
+    /// Mouse → touch: left button down/move/up at pixel coords.
     pub fn mouse(&mut self, x: u32, y: u32, down: bool, moved: bool) -> Option<usize> {
         let action = if down {
             TouchAction::Down
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn banner_follows_session_language() {
-        // spec: 19-ui §6 — the boot-key hint is Arabic for ar, English for en
+        // spec: docs/02-components.md — the boot-key hint is Arabic for ar, English for en
         let ar = SimSession::new(320, 480, Theme::DARK, true, "ar", "virt", "qemu");
         assert_eq!(ar.banner_text(), Some("اضغط Volume Up للدخول إلى وضع GLB"));
         assert_eq!(ar.device, "virt");
