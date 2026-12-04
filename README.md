@@ -1,43 +1,60 @@
-[English](#en) | [العربية](#ar)
+[English](#english) | [العربية](#arabic)
 
-<a id="en"></a>
+<a id="english"></a>
 
 # GhostLoom
 
-GhostLoom is an open-source **bootloader payload** written in Rust
-(`no_std`). It is loaded into memory by a previous boot stage — boot ROM,
-device firmware, or the stock bootloader — inherits the hardware state it
-finds, prepares a guarded session, and hands control to a guest kernel.
-It does not initialize DRAM, clocks, the PMIC, or the display controller.
+GhostLoom is an open-source bootloader payload written in Rust (`no_std`).
+It is loaded into memory by a previous boot stage, inherits the hardware
+state it finds, prepares a guarded session, and hands control to a guest
+kernel. The repository also contains the host-side toolchain: the `gl`
+command-line tool, the `gl-simdev` device simulator, and the `xtask`
+build orchestrator.
 
-The repository also contains the host-side toolchain: the `gl` command
-line tool, the `gl-simdev` device simulator, and the `xtask` build
-orchestrator, plus a device-profile system that describes a board as
-data.
+[![ci](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci/badge.svg)](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## Status
+## About
 
-Verified on simulators only: QEMU (`qemu-virt-aarch64`,
-`qemu-riscv64-virt`), the Xilinx Versal virtual model
-(`xlnx-versal-virt`), and host-side software models. **No physical
-device has been tested.** Hardware facts in the board packages are marked
-`UNVERIFIED` until measured on real silicon; see
+Modern devices chain several boot stages before an operating system
+starts: boot ROM, device firmware, a vendor bootloader, then the kernel.
+Each stage reinitializes hardware it does not own, which makes failures
+hard to attribute and experiments hard to repeat. GhostLoom occupies the
+slot after the stock bootloader: it verifies what it inherits, records
+everything relevant to a failure, and can roll a guarded session back to
+a checkpoint — all inside RAM, without touching storage unless a session
+explicitly asks it to.
+
+It targets developers and researchers who bring up or experiment on
+embedded and mobile boot chains and need deterministic, replayable,
+inspectable boots rather than a black-box bootloader.
+
+## Status and verification scope
+
+All verification to date was performed on simulators: QEMU machine
+models, the Xilinx Versal virtual platform, and host-side software
+models. **No physical device has been tested.** Hardware facts recorded
+in the board packages are marked `UNVERIFIED` until measured on real
+silicon; the procedure for closing each one is in
 [docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md).
 
 ## Features
 
-- Session core with bounded waits, diagnostics, and a heartbeat
-  dead-man switch.
-- Ghost layer: RAM-only checkpoint/rollback and I/O trace & replay.
-- Guard layer: Device Tree blob (DTB) filtering and pre/post-verify of
-  declared storage regions.
-- Device profiles: a board is described by `profile.yaml` and compiled
-  to a binary `.glp` consumed by the firmware.
+- Bounded-wait session core with leveled diagnostics, a Black Box crash
+  log, and a heartbeat dead-man switch
+  ([docs/02-components.md](docs/02-components.md)).
+- Ghost layer: RAM-only checkpoints, rollback, and I/O trace & replay
+  ([docs/01-architecture.md](docs/01-architecture.md)).
+- Guard layer: Device Tree blob filtering and pre/post-verify of declared
+  storage regions ([docs/09-security-model.md](docs/09-security-model.md)).
+- Device profiles: a board is described as data in `profile.yaml`,
+  compiled to a binary `.glp`, and consumed by the firmware
+  ([docs/06-device-profile-reference.md](docs/06-device-profile-reference.md)).
 - GL-Link protocol: COBS-framed, CRC32C-protected messages over UART,
-  USB CDC, or TCP, with `gl` host commands (`run`, `console`, `session`,
-  `replay`, `doctor`, `bisect`, `webconsole`, `advise`, `passport`).
-- Conformance suite (`cargo xtask conformance`): the same C-01…C-11
-  checks run against every simulated device.
+  USB CDC, or TCP, driven by the `gl` host tool
+  ([docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md)).
+- Conformance suite: the same C-01…C-11 checks run against every
+  simulated device ([docs/04-development.md](docs/04-development.md)).
 
 ## Architecture
 
@@ -57,106 +74,219 @@ Host                                     Device
                                                Guest (kernel / OS)
 ```
 
+The firmware side is layered: `gl-core` holds device-agnostic session
+logic; `gl-hal` defines the hardware traits; `gl-drivers` and the board
+package under `boards/` implement them for one device; `gl-runtime` and
+`arch/` provide the machine-level pieces (MMU, allocator, entry code).
+The device profile (`profile.yaml` compiled to `.glp`) supplies every concrete
+address and capability, so no board constant lives in a core crate.
 Details: [docs/01-architecture.md](docs/01-architecture.md).
+
+## Verified devices
+
+Rows below are taken from the `profile.yaml` of each board package.
+"Hardware status" records whether the device itself was exercised; all
+entries are simulator-verified only.
+
+| Device | Architecture | UART | Storage | Verification | Real hardware |
+|---|---|---|---|---|---|
+| qemu-virt-aarch64 | aarch64 | pl011 | virtio-mmio | QEMU | not tested |
+| qemu-riscv64-virt | riscv64 | ns16550 | virtio-mmio | QEMU | not tested |
+| xlnx-versal-virt | aarch64 | pl011 | virtio-mmio | QEMU (Xilinx Versal virt) | not tested |
+| ghost-port-proof | aarch64 (bcm2711) | pl011 | SD (sdhci) | QEMU (raspi4b machine) | not tested |
+| sim-usb-cdc | aarch64 (sim) | none (usb-cdc link) | none | host software model | n/a |
 
 ## Quick start
 
-Requirements: a Rust toolchain matching `rust-toolchain.toml`, Python 3
-(for the font-atlas asset script), and QEMU (`qemu-system-arm`,
-`qemu-system-misc`, `qemu-system-riscv`) for the simulator suites.
+Requirements, as tested on the reference machine: Rust `1.99.1` pinned by
+`rust-toolchain.toml`, Python 3 (for the font-atlas asset script), and
+QEMU (`qemu-system-arm`, `qemu-system-misc`, `qemu-system-riscv`) for the
+simulator suites.
 
 ```sh
-cargo xtask build --board qemu-virt-aarch64   # build the payload image
-cargo xtask qemu --board qemu-virt-aarch64    # run the QEMU suite
-cargo xtask qemu --board qemu-virt-aarch64 --stub       # pass-through suite
-cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench  # MMU measurement
-cargo xtask conformance --device qemu-virt-aarch64      # conformance checks
-cargo test --workspace                       # unit + integration tests
+cargo xtask build --board qemu-virt-aarch64      # builds target/.../payload
+cargo xtask qemu --board qemu-virt-aarch64       # QEMU suite; prints "GhostLoom payload up"
+cargo test --workspace                          # unit + integration tests
+cargo xtask conformance --device qemu-virt-aarch64   # C-01..C-11 checks
+cargo run -p gl-cli --bin gl -- --help          # host CLI help
 ```
 
-The `gl` host tool drives a running device over GL-Link:
-
-```sh
-cargo run -p gl-cli --bin gl -- --help
-```
-
-Full build and run instructions, including troubleshooting:
+Expected results: `xtask build` ends with `xtask build: OK`; the QEMU
+suite exits 0 after printing the payload banner and stage markers;
+`cargo test` reports all tests passed; `conformance` reports PASS for
+each check. Full instructions and troubleshooting:
 [docs/03-building.md](docs/03-building.md).
 
-## Documentation
+## Repository layout
 
-| Document | Contents |
+```
+crates/     firmware libraries (core, ghost, guard, hal, drivers, ...)
+host/       host tools: gl-cli (gl), gl-simdev, xtask
+boards/     board packages: profile.yaml, linker scripts, payload glue
+arch/       architecture-specific assembly and entry code
+guest/      the ghost-kernel guest image used by e2e tests
+assets/     licensed font and message sources for baked bitmaps
+examples/   profile, chaos, DTB-rules and manifest templates
+schemas/    profile.schema.json — the profile.yaml schema
+docs/       the documentation set
+scripts/    check-*.sh gates, accept.sh, asset and SBOM generators
+```
+
+## Porting to a new device
+
+A new device is added as a directory under `boards/` containing a
+`profile.yaml` (hardware facts), a linker script, and thin payload glue.
+`gl device new <name>` scaffolds the package; `cargo xtask conformance`
+then scores it against the same checks every device must pass. The full
+procedure is in [docs/05-device-porting.md](docs/05-device-porting.md),
+and every profile field is specified in
+[docs/06-device-profile-reference.md](docs/06-device-profile-reference.md).
+
+## Host tools
+
+The `gl` CLI drives a running device over GL-Link. Main commands
+(full reference: [docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md)):
+
+| Command | Purpose |
 |---|---|
-| [docs/01-architecture.md](docs/01-architecture.md) | Boot stages, layer boundaries, payload model |
-| [docs/02-components.md](docs/02-components.md) | Every crate, board package, and host tool |
-| [docs/03-building.md](docs/03-building.md) | Requirements, per-board builds, simulators |
-| [docs/04-development.md](docs/04-development.md) | Repo layout, workflow, tests, CI, code style |
-| [docs/05-device-porting.md](docs/05-device-porting.md) | Porting to a new device, step by step |
-| [docs/06-device-profile-reference.md](docs/06-device-profile-reference.md) | Profile fields and validation rules |
-| [docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md) | GL-Link protocol and `gl` command reference |
-| [docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md) | Verifying unverified assumptions on real hardware |
-| [docs/09-security-model.md](docs/09-security-model.md) | Threat model, verification, guarantee limits |
-| [docs/10-design-decisions.md](docs/10-design-decisions.md) | Design decisions: context, choice, consequences |
-| [docs/11-licensing.md](docs/11-licensing.md) | Apache-2.0 and trademark policy in plain terms |
-| [docs/12-glossary.md](docs/12-glossary.md) | Bilingual glossary |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
-| [SECURITY.md](SECURITY.md) | How to report a security issue |
-| [TRADEMARK.md](TRADEMARK.md) | Project name and logo policy |
+| `gl run` | open a GL-Link session, upload images, follow the console |
+| `gl console` | attach to a live GL-Link console and log stream |
+| `gl session` | list, show, and export `.ghost` session bundles |
+| `gl replay` | replay a recorded I/O trace against a backing image |
+| `gl doctor` | probe a device and suggest profile values |
+| `gl bisect` | git-bisect style search using CI-style measurements |
+| `gl webconsole` | local web console for a session |
+| `gl advise` | boot advice for a kernel/DTB/cmdline combination |
+| `gl passport` | emit a Board Passport document for a board |
+| `gl profile-lint` / `gl profile-build` | validate / compile a `profile.yaml` to `.glp` |
+| `gl device new` | scaffold a new device package |
+
+## Known limitations
+
+- No physical device has been exercised; every board package carries
+  `UNVERIFIED` hardware facts pending measurement
+  ([docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md)).
+- The guest kernel path is validated end-to-end only on QEMU; phone-class
+  Android boot flows are designed but unproven on hardware
+  ([docs/05-device-porting.md](docs/05-device-porting.md)).
+- Several guard and wear-model parameters are placeholders pending real
+  measurements ([docs/09-security-model.md](docs/09-security-model.md)).
+- The Arabic UI font pipeline exists, but on-device rendering quality is
+  unverified without hardware
+  ([docs/02-components.md](docs/02-components.md)).
+
+## Safety and disclaimer
+
+GhostLoom writes to storage only through explicitly verified, guarded
+paths, and its install flow requires explicit confirmation. Running a
+bootloader payload on a real device can still erase or corrupt firmware
+partitions if hardware assumptions are wrong. No warranty is provided;
+use on physical hardware is at your own risk. See
+[SECURITY.md](SECURITY.md) for reporting issues.
+
+## Documentation index
+
+| Document | Description |
+|---|---|
+| [01 — Architecture](docs/01-architecture.md) | Boot stages, layer boundaries, payload model |
+| [02 — Components](docs/02-components.md) | Every crate, board package, and host tool |
+| [03 — Building and running](docs/03-building.md) | Requirements, per-board builds, simulators |
+| [04 — Development](docs/04-development.md) | Repo layout, workflow, tests, CI, code style |
+| [05 — Device porting](docs/05-device-porting.md) | Porting to a new device, step by step |
+| [06 — Device profile reference](docs/06-device-profile-reference.md) | Profile fields and validation rules |
+| [07 — GL-Link protocol and host tools](docs/07-gl-link-and-host-tools.md) | GL-Link protocol and `gl` command reference |
+| [08 — Hardware bring-up checklist](docs/08-hardware-bring-up.md) | Verifying unverified assumptions on real hardware |
+| [09 — Security model](docs/09-security-model.md) | Threat model, verification, guarantee limits |
+| [10 — Design decisions](docs/10-design-decisions.md) | Design decisions: context, choice, consequences |
+| [11 — Licensing](docs/11-licensing.md) | Apache-2.0 and trademark policy in plain terms |
+| [12 — Glossary](docs/12-glossary.md) | Bilingual glossary |
+| [Contributing](CONTRIBUTING.md) | How to contribute |
+| [Security Policy](SECURITY.md) | How to report a security issue |
+| [Trademark Policy — GhostLoom](TRADEMARK.md) | Project name and logo policy |
 | [NOTICE](NOTICE) | Copyright and attribution notices |
+| [Asset licenses (docs/03-building.md rule 4)](assets/LICENSES.md) | Third-party licenses for baked binary assets |
+| [HARDWARE.md — ghost-port-proof (QEMU `raspi4b` / Raspberry Pi 4B)](boards/ghost-port-proof/HARDWARE.md) | Hardware facts and verification notes for the ghost-port-proof board |
+| [keys/ — test-only signing material](keys/README.md) | Test-only signing keys, not for production use |
+| [STATUS.md — حالة المشروع (ملف متتبَّع في git)](scripts/closure/STATUS.md) | Tracked project status file used by the local acceptance gate |
+
+## Contributing and security
+
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+workflow, code style, and the documentation rules enforced by
+`scripts/check-docs.sh`. To report a security vulnerability privately,
+follow [SECURITY.md](SECURITY.md).
 
 ## License and trademark
 
-Code is licensed under the Apache License, Version 2.0
-([LICENSE](LICENSE), [docs/11-licensing.md](docs/11-licensing.md)).
-The project name "GhostLoom" and its logo are **not** covered by the
-license; see [TRADEMARK.md](TRADEMARK.md) for what modified versions may
-and may not do.
+The code is licensed under the Apache License, Version 2.0 — see
+[LICENSE](LICENSE) and [docs/11-licensing.md](docs/11-licensing.md). The
+project name "GhostLoom" and its logo are **not** covered by the license;
+[TRADEMARK.md](TRADEMARK.md) states what modified versions may and may
+not do, and [NOTICE](NOTICE) lists copyright and attribution.
+Third-party attributions are in [assets/LICENSES.md](assets/LICENSES.md)
+(e.g. the Noto Sans Arabic font, OFL-1.1).
 
-## Contributing
+## Acknowledgments
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Documentation is bilingual
-(English + Arabic); `scripts/check-docs.sh` enforces the format and runs
-in CI.
+GhostLoom builds on the Rust ecosystem (`core`/`alloc` only in firmware
+code), the `postcard`/`serde` serialization model for profiles, LZ4 for
+payload compression, and QEMU for all simulator verification.
+
+<a id="arabic"></a>
 
 <div dir="rtl" lang="ar">
 
 # GhostLoom
 
-GhostLoom هو **حمل إقلاع** (bootloader payload) مكتوب بلغة Rust
-(`no_std`). يُحمَّل في الذاكرة بواسطة مرحلة إقلاع سابقة — ROM الإقلاع أو
-برنامج الجهاز الثابت أو محمّل الإقلاع الأصلي — فيرث حالة العتاد التي
-يجِدها، ويُعدّ جلسة محروسة، ثم يسلّم التحكم إلى نواة الضيف. لا يقوم بتهيئة
-الذاكرة العشوائية (DRAM) أو الساعات أو وحدة إدارة الطاقة (PMIC) أو
-متحكم الشاشة.
+GhostLoom هو حِمل إقلاع (bootloader payload) مفتوح المصدر مكتوب بلغة Rust
+(`no_std`). يُحمَّل في الذاكرة بواسطة مرحلة إقلاع سابقة، فيرث حالة العتاد
+التي يجدها، ويُعدّ جلسة محروسة، ثم يسلّم التحكم إلى نواة الضيف. ويحتوي
+المستودع أيضًا على سلسلة أدوات المضيف: أداة سطر الأوامر `gl`، ومحاكي
+الجهاز `gl-simdev`، ومنسّق البناء `xtask`.
 
-يحتوي المستودع أيضًا على سلسلة أدوات المضيف: أداة سطر الأوامر `gl`،
-ومحاكي الجهاز `gl-simdev`، ومنسّق البناء `xtask`، إضافة إلى نظام ملفات
-تعريف الجهاز (device profile) الذي يصف اللوحة على شكل بيانات.
+[![ci](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci/badge.svg)](https://github.com/mohammed-abdelghani/bootloader_ghostloom_base/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-## الحالة
+## نبذة عن المشروع
 
-تم التحقق على المحاكيات فقط: QEMU (‏`qemu-virt-aarch64`‏ و
-‏`qemu-riscv64-virt`‏)، والنموذج الافتراضي لإكسيلينكس Versal
-(‏`xlnx-versal-virt`‏)، ونماذج برمجية على المضيف. **لم يُختبر أي جهاز
-فعلي بعد.** حقائق العتاد في حزم اللوحات موسومة `UNVERIFIED` حتى تُقاس على
-السيليكون الحقيقي؛ راجع
+تسلسل إقلاع الأجهزة الحديثة يمر بعدة مراحل قبل بدء نظام التشغيل: ROM
+الإقلاع، ثمبرنامج الجهاز الثابت، ثم محمّل الإقلاع الأصلي، ثم النواة. كل
+مرحلة تعيد تهيئة عتاد لا تملكه، مما يجعل الأعطال صعبة الإسناد
+والتجارب صعبة التكرار. يشغل GhostLoom الموضع التالي لمحمّل الإقلاع
+الأصلي: يتحقق مما يرثه، ويسجّل كل ما يتعلق بالفشل، ويمكنه إعادة الجلسة
+المحروسة إلى نقطة حفظ — وكل ذلك داخل الذاكرة العشوائية، ودون المساس
+بالتخزين إلا إذا طلبت الجلسة ذلك صراحة.
+
+يستهدف GhostLoom المطورين والباحثين الذين يعملون على إقلاع الأجهزة
+المضمّنة (embedded) والجوالة ويحتاجون إقلاعات حتمية وقابلة لإعادة التشغيل
+والفحص بدل محمّل إقلاع صندوق أسود.
+
+## حالة المشروع ونطاق التحقق
+
+تم كل التحقق حتى الآن على المحاكيات: نماذج أجهزة QEMU، ومنصة Xilinx
+Versal الافتراضية، ونماذج برمجية على المضيف. **لم يُختبر أي جهاز فعلي
+بعد.** حقائق العتاد المسجلة في حزم اللوحات موسومة `UNVERIFIED` حتى تُقاس
+على السيليكون الحقيقي؛ وإجراء إغلاق كل منها في
 [docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md).
 
 ## المزايا
 
-- نواة جلسة بمهل محدودة (bounded waits) وتشخيصات ومفتاح إنذار ميت
-  (heartbeat dead-man switch).
-- طبقة Ghost: نقاط حفظ واسترجاع وارتداد (checkpoint/rollback) وتسجيل
-  وإعادة تشغيل الإدخال والإخراج، ولا تعمل إلا في الذاكرة العشوائية.
+- نواة جلسة بمهل محدودة (bounded waits) وسجلات تشخيص بمستويات، وسجل
+  Black Box للأعطال، ومفتاح إنذار ميت (heartbeat dead-man switch)
+  ([docs/02-components.md](docs/02-components.md)).
+- طبقة Ghost: نقاط حفظ واسترجاع وارتداد (checkpoint/rollback) في الذاكرة
+  فقط، وتسجيل وإعادة تشغيل الإدخال والإخراج
+  ([docs/01-architecture.md](docs/01-architecture.md)).
 - طبقة Guard: ترشيح شجرة الأجهزة (DTB) والتحقق المسبق واللاحق من مناطق
-  التخزين المعلنة.
-- ملفات تعريف الجهاز: تُوصف اللوحة بملف `profile.yaml` وتُترجم إلى ملف
-  `.glp` ثنائي تستهلكه البرنامج الثابت.
+  التخزين المعلنة ([docs/09-security-model.md](docs/09-security-model.md)).
+- ملفات تعريف الجهاز: تُوصف اللوحة بيانات في `profile.yaml`، وتُترجم إلى
+  ملف `.glp` ثنائي تستهلكه البرنامج الثابت
+  ([docs/06-device-profile-reference.md](docs/06-device-profile-reference.md)).
 - بروتوكول GL-Link: رسائل مؤطّرة بـ COBS ومحمية بـ CRC32C عبر UART أو
-  USB CDC أو TCP، مع أوامر `gl` على المضيف (`run` و`console` و`session`
-  و`replay` و`doctor` و`bisect` و`webconsole` و`advise` و`passport`).
-- حزمة التوافقية (conformance): المجموعة نفسها C-01…C-11 تعمل على كل جهاز
-  محاكى عبر `cargo xtask conformance`.
+  USB CDC أو TCP، تقودها أداة `gl` على المضيف
+  ([docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md)).
+- حزمة التوافقية: الفحوص نفسها C-01…C-11 تعمل على كل جهاز محاكى
+  ([docs/04-development.md](docs/04-development.md)).
 
 ## المعمارية
 
@@ -176,63 +306,156 @@ Host                                     Device
                                                Guest (kernel / OS)
 ```
 
-التفاصيل: [docs/01-architecture.md](docs/01-architecture.md).
+جانب البرنامج الثابت مُطبَّق على طبقات: يحوي `gl-core` منطق الجلسة
+المستقل عن الجهاز؛ وتعرّف `gl-hal` سمات العتاد (traits)؛ وتنفذها
+`gl-drivers` وحزمة اللوحة تحت `boards/` لجهاز واحد؛ وتوفر `gl-runtime`
+و`arch/` القطع على مستوى الآلة (MMU والموزّع وكود الدخول). ويزوّد ملف
+تعريف الجهاز (`profile.yaml` المُترجَم إلى `.glp`) كل عنوان وقدرة ملموسة، فلا يوجد
+أي ثابت خاص بلوحة داخل حزمة أساسية. التفاصيل:
+[docs/01-architecture.md](docs/01-architecture.md).
+
+## الأجهزة المتحقق منها
+
+الصفوف أدناه مأخوذة من `profile.yaml` لكل حزمة لوحة. يعكس عمود "حالة
+العتاد" ما إذا كان الجهاز نفسه قد شُغِّل؛ وجميع الإدخالات محققة على
+المحاكيات فقط.
+
+| الجهاز | المعمارية | UART | التخزين | التحقق | العتاد الفعلي |
+|---|---|---|---|---|---|
+| qemu-virt-aarch64 | aarch64 | pl011 | virtio-mmio | QEMU | لم يُختبر |
+| qemu-riscv64-virt | riscv64 | ns16550 | virtio-mmio | QEMU | لم يُختبر |
+| xlnx-versal-virt | aarch64 | pl011 | virtio-mmio | QEMU (Xilinx Versal virt) | لم يُختبر |
+| ghost-port-proof | aarch64 (bcm2711) | pl011 | SD (sdhci) | QEMU (raspi4b machine) | لم يُختبر |
+| sim-usb-cdc | aarch64 (محاكاة) | لا يوجد (وصلة usb-cdc) | لا يوجد | نموذج برمجي على المضيف | غير منطبق |
 
 ## البدء السريع
 
-المتطلبات: سلسلة أدوات Rust المطابقة لـ `rust-toolchain.toml`، وPython 3
-(لسكربت توليد خط النص)، وQEMU (‏`qemu-system-arm`‏ و
-‏`qemu-system-misc`‏ و`qemu-system-riscv`) لمجموعات المحاكاة.
+المتطلبات كما اختُبرت على جهاز التطوير المرجعي: Rust `1.99.1` مثبتة عبر
+`rust-toolchain.toml`، وPython 3 (لسكربت توليد خط النص)، وQEMU
+(‏`qemu-system-arm`‏ و`qemu-system-misc`‏ و`qemu-system-riscv`) لمجموعات
+المحاكاة.
 
 ```sh
-cargo xtask build --board qemu-virt-aarch64   # بناء صورة الحمولة
-cargo xtask qemu --board qemu-virt-aarch64    # تشغيل مجموعة QEMU
-cargo xtask qemu --board qemu-virt-aarch64 --stub       # مجموعة pass-through
-cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench  # قياس MMU
-cargo xtask conformance --device qemu-virt-aarch64      # فحوص التوافقية
-cargo test --workspace                       # اختبارات الوحدة والتكامل
+cargo xtask build --board qemu-virt-aarch64      # يبني target/.../payload
+cargo xtask qemu --board qemu-virt-aarch64       # مجموعة QEMU؛ يطبع "GhostLoom payload up"
+cargo test --workspace                          # اختبارات الوحدة والتكامل
+cargo xtask conformance --device qemu-virt-aarch64   # الفحوص C-01..C-11
+cargo run -p gl-cli --bin gl -- --help          # مساعدة أداة سطر الأوامر
 ```
 
-تقود أداة `gl` الجهازَ العامل عبر GL-Link:
+النتائج المتوقعة: ينتهي `xtask build` بسطر `xtask build: OK`؛ وتخرج مجموعة
+QEMU برمز 0 بعد طباعة لافتة الحمولة وعلامات المراحل؛ ويبلّغ `cargo test`
+عن نجاح كل الاختبارات؛ ويبلّغ `conformance` عن PASS لكل فحص. التعليمات
+الكاملة واستكشاف الأخطاء: [docs/03-building.md](docs/03-building.md).
 
-```sh
-cargo run -p gl-cli --bin gl -- --help
+## هيكل المستودع
+
+```
+crates/     مكتبات البرنامج الثابت (core وghost وguard وhal وdrivers وغيرها)
+host/       أدوات المضيف: gl-cli (gl) وgl-simdev وxtask
+boards/     حزم اللوحات: profile.yaml وسكربتات الربط وغراء الحمولة
+arch/       التجميع وكود الدخول الخاص بكل معمارية
+guest/      صورة ghost-kernel الضيفة المستخدمة في اختبارات النهاية
+assets/     مصادر الخط المرخّص ونصوص الرسائل للخرائط المخبوزة
+examples/   قوالب profile وchaos وdtb-rules وmanifest
+schemas/    profile.schema.json — مخطط profile.yaml
+scripts/    بوابات check-*.sh وaccept.sh ومولّدات الأصول وSBOM
+docs/       مجموعة الوثائق
 ```
 
-تعليمات البناء والتشغيل الكاملة، بما فيها استكشاف الأخطاء:
-[docs/03-building.md](docs/03-building.md).
+## تخصيص المشروع لجهاز جديد
 
-## الوثائق
+يُضاف الجهاز الجديد كمجلد تحت `boards/` يحتوي `profile.yaml` (حقائق
+العتاد) وسكربت ربط وغراء حمولة خفيفًا. ينشئ `gl device new <name>` الحزمة؛
+ثم يقيّمها `cargo xtask conformance` بالفحوص نفسها التي يجب أن تجتازها كل
+جهاز. الإجراء الكامل في
+[docs/05-device-porting.md](docs/05-device-porting.md)، ويحدد مرجع
+الملف كل حقل في
+[docs/06-device-profile-reference.md](docs/06-device-profile-reference.md).
 
-| الوثيقة | المحتوى |
+## أدوات المضيف
+
+تقود أداة `gl` الجهاز العامل عبر GL-Link. الأوامر الرئيسية (المرجع الكامل:
+[docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md)):
+
+| الأمر | الغرض |
 |---|---|
-| [docs/01-architecture.md](docs/01-architecture.md) | مراحل الإقلاع وحدود الطبقات ونموذج الحمولة |
-| [docs/02-components.md](docs/02-components.md) | كل حزمة وكل لوحة وكل أداة مضيف |
-| [docs/03-building.md](docs/03-building.md) | المتطلبات والبناء لكل لوحة والمحاكيات |
-| [docs/04-development.md](docs/04-development.md) | بنية المستودع وسير العمل والاختبارات وCI وأسلوب الكود |
-| [docs/05-device-porting.md](docs/05-device-porting.md) | النقل إلى جهاز جديد خطوة بخطوة |
-| [docs/06-device-profile-reference.md](docs/06-device-profile-reference.md) | حقول ملف التعريف وقواعد التحقق |
-| [docs/07-gl-link-and-host-tools.md](docs/07-gl-link-and-host-tools.md) | بروتوكول GL-Link ومرجع أوامر `gl` |
-| [docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md) | التحقق من الافتراضات غير المتحقق منها على عتاد حقيقي |
-| [docs/09-security-model.md](docs/09-security-model.md) | نموذج التهديد والتحقق وحدود الضمانات |
-| [docs/10-design-decisions.md](docs/10-design-decisions.md) | القرارات التصميمية: السياق والاختيار والعواقب |
-| [docs/11-licensing.md](docs/11-licensing.md) | شرح Apache-2.0 وسياسة العلامة التجارية بلغة بسيطة |
-| [docs/12-glossary.md](docs/12-glossary.md) | مسرد المصطلحات ثنائي اللغة |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | كيفية المساهمة |
-| [SECURITY.md](SECURITY.md) | كيفية الإبلاغ عن ثغرة أمنية |
-| [TRADEMARK.md](TRADEMARK.md) | سياسة اسم المشروع والشعار |
+| `gl run` | فتح جلسة GL-Link ورفع الصور ومتابعة الكونسول |
+| `gl console` | الارتباط بكونسول GL-Link حي وبث السجلات |
+| `gl session` | سرد حزم جلسات `.ghost` وعرضها وتصديرها |
+| `gl replay` | إعادة تشغيل تتبع إدخال/إخراج مسجل على صورة أساسية |
+| `gl doctor` | فحص الجهاز واقتراح قيم للـ profile |
+| `gl bisect` | بحث بنمط git-bisect بقياسات على نمط CI |
+| `gl webconsole` | كونسول ويب محلي للجلسة |
+| `gl advise` | نصيحة إقلاع لتركيبة kernel/DTB/cmdline |
+| `gl passport` | إصدار وثيقة Board Passport للوحة |
+| `gl profile-lint` / `gl profile-build` | التحقق من `profile.yaml` / ترجمته إلى `.glp` |
+| `gl device new` | إنشاء هيكل حزمة جهاز جديدة |
+
+## القيود المعروفة
+
+- لم يُشغَّل أي جهاز فعلي؛ وتحمل كل حزمة لوحة حقائق عتاد موسومة `UNVERIFIED`
+  بانتظار القياس ([docs/08-hardware-bring-up.md](docs/08-hardware-bring-up.md)).
+- مسار نواة الضيف محقق طرفًا لطرف على QEMU فقط؛ وتدفقات إقلاع Android
+  لهواتف الفئة مُصمَّمة لكنها غير مثبتة على عتاد
+  ([docs/05-device-porting.md](docs/05-device-porting.md)).
+- عدة معاملات للحماية ونموذج البلى هي قيم مؤقتة بانتظار قياسات حقيقية
+  ([docs/09-security-model.md](docs/09-security-model.md)).
+- خط واجهة المستخدم العربي موجود، لكن جودة العرض على الجهاز غير محققة
+  دون عتاد ([docs/02-components.md](docs/02-components.md)).
+
+## السلامة وإخلاء المسؤولية
+
+يكتب GhostLoom على التخزين فقط عبر مسارات محروسة ومتحقق منها صراحة، ويتطلب
+مسار التثبيت تأكيدًا صريحًا. ومع ذلك، فإن تشغيل حِمل إقلاع على جهاز فعلي
+قد يمحو أو يفسد أقسام البرنامج الثابت إذا كانت افتراضات العتاد خاطئة. لا
+يُقدَّم أي ضمان؛ والاستخدام على عتاد فعلي على مسؤوليتك الخاصة. راجع
+[SECURITY.md](SECURITY.md) للإبلاغ عن المشكلات.
+
+## فهرس الوثائق
+
+| الوثيقة | الوصف |
+|---|---|
+| [01 — Architecture](docs/01-architecture.md) | مراحل الإقلاع وحدود الطبقات ونموذج الحمولة |
+| [02 — Components](docs/02-components.md) | كل حزمة ولوحة وأداة مضيف |
+| [03 — Building and running](docs/03-building.md) | المتطلبات والبناء لكل لوحة والمحاكيات |
+| [04 — Development](docs/04-development.md) | بنية المستودع وسير العمل والاختبارات وCI وأسلوب الكود |
+| [05 — Device porting](docs/05-device-porting.md) | النقل إلى جهاز جديد خطوة بخطوة |
+| [06 — Device profile reference](docs/06-device-profile-reference.md) | حقول ملف التعريف وقواعد التحقق |
+| [07 — GL-Link protocol and host tools](docs/07-gl-link-and-host-tools.md) | بروتوكول GL-Link ومرجع أوامر `gl` |
+| [08 — Hardware bring-up checklist](docs/08-hardware-bring-up.md) | التحقق من الافتراضات غير المتحقق منها على عتاد حقيقي |
+| [09 — Security model](docs/09-security-model.md) | نموذج التهديد والتحقق وحدود الضمانات |
+| [10 — Design decisions](docs/10-design-decisions.md) | القرارات التصميمية: السياق والاختيار والعواقب |
+| [11 — Licensing](docs/11-licensing.md) | شرح Apache-2.0 وسياسة العلامة التجارية بلغة بسيطة |
+| [12 — Glossary](docs/12-glossary.md) | مسرد المصطلحات ثنائي اللغة |
+| [Contributing](CONTRIBUTING.md) | كيفية المساهمة |
+| [Security Policy](SECURITY.md) | كيفية الإبلاغ عن ثغرة أمنية |
+| [Trademark Policy — GhostLoom](TRADEMARK.md) | سياسة اسم المشروع والشعار |
 | [NOTICE](NOTICE) | إشعارات حقوق النشر والنسبة |
+| [Asset licenses (docs/03-building.md rule 4)](assets/LICENSES.md) | تراخيص المكونات الخارجية للأصول الثنائية المخبوزة |
+| [HARDWARE.md — ghost-port-proof (QEMU `raspi4b` / Raspberry Pi 4B)](boards/ghost-port-proof/HARDWARE.md) | حقائق العتاد وملاحظات التحقق للوحة ghost-port-proof |
+| [keys/ — test-only signing material](keys/README.md) | مفاتيح توقيع للاختبار فقط، ليست للاستخدام الإنتاجي |
+| [STATUS.md — حالة المشروع (ملف متتبَّع في git)](scripts/closure/STATUS.md) | ملف حالة المشروع المتتبَّع في git والمستخدم من بوابة القبول المحلية |
+
+## المساهمة والإبلاغ الأمني
+
+المساهمات مرحب بها؛ راجع [CONTRIBUTING.md](CONTRIBUTING.md) لسير العمل
+وأسلوب الكود وقواعد الوثائق التي يفرضها `scripts/check-docs.sh`. وللإبلاغ
+عن ثغرة أمنية بخصوصية، اتبع [SECURITY.md](SECURITY.md).
 
 ## الترخيص والعلامة التجارية
 
-الكود مرخّص بموجب رخصة Apache إصدار 2.0
-(‏[LICENSE](LICENSE)‏ و[docs/11-licensing.md](docs/11-licensing.md)‏).
-اسم المشروع "GhostLoom" وشعاره **غير** مشمولين بالترخيص؛ راجع
-[TRADEMARK.md](TRADEMARK.md) لمعرفة ما يجوز وما لا يجوز للنسخ المعدلة.
+الكود مرخّص بموجب رخصة Apache إصدار 2.0 — راجع [LICENSE](LICENSE) و
+[docs/11-licensing.md](docs/11-licensing.md). اسم المشروع "GhostLoom"
+وشعاره **غير** مشمولين بالترخيص؛ وتحدد [TRADEMARK.md](TRADEMARK.md) ما
+يجوز وما لا يجوز للنسخ المعدلة، وتسرد [NOTICE](NOTICE) حقوق النشر
+والنسبة. ونسب المكونات الخارجية في [assets/LICENSES.md](assets/LICENSES.md)
+(مثل خط Noto Sans Arabic بترخيص OFL-1.1).
 
-## المساهمة
+## الاعتمادات
 
-راجع [CONTRIBUTING.md](CONTRIBUTING.md). الوثائق ثنائية اللغة (الإنجليزية
-والعربية)؛ ويفرض `scripts/check-docs.sh` التنسيق ويعمل ضمن CI.
+يبني GhostLoom على منظومة Rust (‏`core`/`alloc` فقط في كود البرنامج
+الثابت)، ونموذج التسلسل `postcard`/`serde` للـ profiles، وLZ4 لضغط
+الحمولة، وQEMU لكل تحقق على المحاكيات.
 
 </div>
