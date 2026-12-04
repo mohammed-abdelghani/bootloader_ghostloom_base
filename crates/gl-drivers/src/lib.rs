@@ -1,14 +1,14 @@
-//! Device drivers (docs/08 §3).
+//! Device drivers (docs/02-components.md).
 //!
-//! Safety model (INV-3/INV-7, docs/06 §3): every MMIO access passes through
+//! Safety model docs/09-security-model.md): every MMIO access passes through
 //! [`mmio`] helpers that verify the register range against the profile's
 //! `hw_touch_allowlist`; a violation is a safe panic with a log entry, never a
 //! silent access. PMIC has no write path here at all (T3). Drivers inherit
-//! configuration where the profile says `inherited: true` (INV-2).
+//! configuration where the profile says `inherited: true`.
 //!
 //! Concrete addresses come from the Device Profile / Board Package — none are
-//! hard-coded (INV-6). Values observed on QEMU virt remain UNVERIFIED until
-//! measured against QEMU's generated DTB (P0-09).
+//! hard-coded. Values observed on QEMU virt remain UNVERIFIED until
+//! measured against QEMU's generated DTB.
 
 #![no_std]
 #![allow(dead_code)]

@@ -1,17 +1,17 @@
 //! GhostLoom GLB stub — the smallest code that runs on every injected boot
-//! (docs/docs/18 §2–5, P0-17). Key window + transparent pass-through, nothing else
-//! (agent-docs/docs/AGENTS.md §7).
+//! (docs/02-components.md). Key window + transparent pass-through, nothing else
+//! (CONTRIBUTING.md).
 //!
-//! Layering (docs/docs/20 §: [asm] stub trampoline ◄── [Rust] gl-stub decisions):
+//! Layering (docs/03-building.md: [asm] stub trampoline ◄── [Rust] gl-stub decisions):
 //! - `arch/aarch64/stub_tramp.S`: entry, register save, cache clean, jump.
 //! - This lib: config parsing, key window, placement validation — all pure,
-//!   host-tested, `#![no_std]` with **no allocator** (PT-1).
+//! host-tested, `#![no_std]` with **no allocator**.
 //! - `bin/glb-stub.rs`: firmware wiring (board features, T0-only MMIO).
 //! - `bin/assemble-stub.rs`: host assembler used by `cargo xtask build-stub`.
 //!
-//! Safety posture (docs/docs/18 §5, INV-11): any detected problem in the window
+//! Safety posture (docs/02-components.md): any detected problem in the window
 //! fails **open** (pass-through); only a structurally impossible placement
-//! halts (INV-5) — normal boot can never hang or reboot because of the stub.
+//! halts — normal boot can never hang or reboot because of the stub.
 
 #![no_std]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -35,15 +35,15 @@ pub mod message;
 use config::StubConfig;
 use passthrough::PassThroughPlan;
 
-/// What the stub does after the key window (docs/docs/18 §3 flow).
+/// What the stub does after the key window (docs/02-components.md flow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StubAction {
-    /// Transparent pass-through to the embedded original kernel (PT-2…PT-4).
+    /// Transparent pass-through to the embedded original kernel (…).
     PassThrough { target: u64 },
     /// Boot key pressed → GLB mode (menus/sessions arrive in later phases).
     GlbMode,
     /// Placement is structurally impossible: best-effort marker, then the
-    /// fail-safe halt (INV-5). Normal boot cannot be served, so fail-open
+    /// fail-safe halt. Normal boot cannot be served, so fail-open
     /// does not apply — never a silent write path.
     FatalHalt(passthrough::PlacementError),
 }
@@ -52,8 +52,8 @@ pub enum StubAction {
 ///
 /// `plan` is the validated copy plan built from the structural image fields;
 /// a `Err` here means the image itself is broken (never a config issue —
-/// corrupt configs already fell back to defaults and keep booting, PT-5).
-// spec: 18-install §3 (flow) + §5 PT-5 (fail-open) + INV-5
+/// corrupt configs already fell back to defaults and keep booting).
+// spec: docs/02-components.md (flow), (fail-open)
 pub fn decide<K: gl_hal::stub::StubKeyInput, T: gl_hal::Timer>(
     key: &mut K,
     timer: &T,
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn happy_path_passes_through_to_the_baked_target() {
-        // spec: 18-install §3 (no key → pass-through to the original kernel)
+        // spec: docs/02-components.md (no key → pass-through to the original kernel)
         let cfg = StubConfig::default();
         let mut key = FakeKey(vec![Keys::default()], 0);
         let timer = FakeTimer(core::cell::Cell::new(0));
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn key_press_beats_a_broken_placement() {
         // The window runs first: a press *inside* the window reaches GLB mode
-        // even when the image is structurally broken (docs/docs/18 §3 — the branch
+        // even when the image is structurally broken (docs/02-components.md — the branch
         // happens at the window, not after placement checks).
         let cfg = StubConfig::default();
         let mut key = FakeKey(vec![Keys::default(), Keys::VOL_UP], 0);
@@ -130,9 +130,9 @@ mod tests {
 
     #[test]
     fn broken_placement_without_key_halts_failsafe() {
-        // spec: 18-install §5 (PT-5 boundary: the placement is structural —
+        // spec: docs/02-components.md ( boundary: the placement is structural —
         // booting a non-placed kernel would be worse than the safe halt of
-        // 06-guard §8)
+        // docs/09-security-model.md)
         let cfg = StubConfig::default();
         let mut key = FakeKey(vec![Keys::default()], 0);
         let timer = FakeTimer(core::cell::Cell::new(0));

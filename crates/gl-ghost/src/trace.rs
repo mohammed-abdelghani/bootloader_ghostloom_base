@@ -1,4 +1,4 @@
-//! I/O Trace & Replay core (F-081 — docs/05 §13, host-first nucleus).
+//! I/O Trace & Replay core (docs/01-architecture.md, host-first nucleus).
 //! Records every layer operation (op, lba, length, result, payloads) so a
 //! problematic session can be replayed deterministically and diffed against
 //! the reference model. Wire/export formats land in phase 3.
@@ -60,7 +60,7 @@ pub struct Trace {
     pub records: Vec<TraceRecord>,
 }
 
-/// Sink receiving key=value trace lines (docs/05 §12 style).
+/// Sink receiving key=value trace lines (docs/01-architecture.md style).
 pub trait TraceSink {
     fn record(&mut self, line: &str);
 }
@@ -205,7 +205,7 @@ impl<B: BlockRead> TracedGhostLayer<B> {
 /// Replay a trace against a fresh layer over the same backing. Checkpoint ids
 /// reproduce deterministically because ops run in recorded order. Failing
 /// ops are re-attempted and must fail the same way (determinism check).
-// spec: 05-ghost §13 (I/O Trace & Replay) + F-081
+// spec: docs/01-architecture.md (I/O Trace & Replay)
 pub fn replay<B: BlockRead>(
     trace: &Trace,
     backing: B,

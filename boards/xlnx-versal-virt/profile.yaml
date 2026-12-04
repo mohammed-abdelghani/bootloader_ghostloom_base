@@ -1,12 +1,12 @@
 # Device profile for xlnx-versal-virt — QEMU "Xilinx Versal Virtual
-# development board" (P5-03, fifth Board Zoo member). Addresses MEASURED on
+# development board" ( fifth Board Zoo member). Addresses MEASURED on
 # QEMU 10.0.13 (2026-12-03) against `-machine dumpdtb` + register probes:
 # - RAM sits at 0x0 and scales with -m (512M → reg size 0x20000000);
-#   sim-device.yaml requests 2048M → RAM 0x0..0x80000000.
+#  sim-device.yaml requests 2048M → RAM 0x0..0x80000000.
 # - PL011 UART0 (stdout-path) at 0xff000000 — measured by writing markers
-#   to both UARTs; only UART0 reaches the -serial/-nographic channel.
-# - virtio-mmio transports at 0xa0000000 + i*0x200 (8 slots, /soc child
-#   nodes); virtio-blk-device measured at slot 7 → 0xa0000e00.
+#  to both UARTs; only UART0 reaches the -serial/-nographic channel.
+# - virtio-mmio transports at 0xa0000000 + i*0x200 (8 slots, soc child
+#  nodes); virtio-blk-device measured at slot 7 → 0xa0000e00.
 profile_version: 1
 device: {name: xlnx-versal-virt, vendor: xlnx, soc: versal-virt, arch: aarch64}
 maturity: experimental
@@ -24,7 +24,7 @@ memory:
   # zoo device whose RAM starts at address zero. Size = -m 2048M.
   ram: [{base: 0x0, size: 2GiB}]
   # image_addrs reuse the qemu-virt-aarch64 guest-image window: all inside
-  # 0x0..0x80000000 and clear of the payload (0x40080000+) and the staged
+  # 0x0..0x80000000 and clear of the payload (0x40080000) and the staged
   # DTB (0x48000000). The conf-probe dump.ld ORIGIN is shared.
   image_addrs: {kernel: 0x4a000000, dtb: 0x4f000000, initrd: 0x50000000}
 console:
@@ -45,13 +45,13 @@ ghost:
   export_snapshot: [serial]
 guard:
   levels: [G0, G1]
-  # GRM stage-2 protected windows (docs/06 §4 G3): storage-controller MMIO.
+  # GRM stage-2 protected windows (docs/09-security-model.md G3): storage-controller MMIO.
   # Raw device ranges; the firmware page-rounds them for the 4 KiB stage-2
   # granule (board package carries GRM_PROTECTED = page cover).
   mmio_ranges:
     - {base: 0xa0000e00, size: 0x200, owner: vblk0}
   dtb_rules:
-    # G1 (docs/06 §4): the vblk0 virtio-mmio node only exists in the DTB
+    # G1 (docs/09-security-model.md): the vblk0 virtio-mmio node only exists in the DTB
     # when the device is actually instantiated — sim-device.yaml attaches
     # virtio-blk-device, so the node is /virtio_mmio@a0000e00 (MEASURED in
     # target/<board>.dtb: root-level child like QEMU virt).

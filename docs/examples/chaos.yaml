@@ -1,8 +1,0 @@
-# Chaos Mode plan (docs/05 section 13). All faults are injected inside the Ghost Layer (RAM only).
-seed: 42
-faults:
-  - {kind: read_error,  probability: 0.001, lba_range: [0, 2097152]}
-  - {kind: latency_ms,  probability: 0.01,  value: 50}
-  - {kind: torn_write,  probability: 0.0005}
-  - {kind: bit_flip,    probability: 0.00001}
-  - {kind: power_cut,   after_writes: 5000}      # ignores all writes after the Nth

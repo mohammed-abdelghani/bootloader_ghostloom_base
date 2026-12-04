@@ -1,4 +1,4 @@
-//! Boot-path DTB preparation (docs/04 §4 + docs/06 §4): parse the guest DTB,
+//! Boot-path DTB preparation (docs/01-architecture.md + docs/09-security-model.md): parse the guest DTB,
 //! apply Guard G1 `dtb_rules`, apply loader handoff edits, re-serialize.
 //!
 //! This is the S7-prep nucleus the firmware boot path calls once the session
@@ -36,7 +36,7 @@ impl core::fmt::Display for BootPrepError {
 
 /// Prepare the guest DTB bytes for handoff: G1 rules first, then the loader's
 /// `/chosen`/initrd/reserved-memory/session edits, then serialize.
-// spec: 04-boot §4 (تعديلات DTB) + 06-guard §4 (G1 dtb_rules) + 07-profile §4
+// spec: docs/01-architecture.md (تعديلات DTB) + docs/09-security-model.md (G1 dtb_rules) + docs/06-device-profile-reference.md
 pub fn prepare_guest_dtb(
     dtb: &[u8],
     rules: &DtbRules,
@@ -48,7 +48,7 @@ pub fn prepare_guest_dtb(
     gl_fdt::ser::serialize(&tree).map_err(BootPrepError::Fdt)
 }
 
-/// Images + session inputs for one boot (docs/04 §6 S5–S7).
+/// Images + session inputs for one boot (docs/01-architecture.md S5–S7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootRequest {
     pub kernel: Vec<u8>,
@@ -56,7 +56,7 @@ pub struct BootRequest {
     pub initrd: Vec<u8>,
     pub cmdline: String,
     pub session_id: [u8; 16],
-    /// Ghost + Black Box reserved region for `/reserved-memory` (05 §4).
+    /// Ghost + Black Box reserved region for `/reserved-memory` (docs/01-architecture.md).
     pub ghost_region: Option<(u64, u64)>,
 }
 
@@ -154,7 +154,7 @@ fn prepare_boot_inner(
 }
 
 /// Run S5 preflight + S7 DTB prep against profile `memory`/`dtb_rules`.
-// spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready) + 07-profile §4
+// spec: docs/01-architecture.md (S5.preflight_ok → S7.dtb_ready) + docs/06-device-profile-reference.md
 pub fn prepare_boot(
     memory: &Memory,
     rules: &DtbRules,
@@ -182,7 +182,7 @@ pub fn prepare_boot_ram(
     prepare_boot_inner(memory, rules, enter_el, inputs)
 }
 
-/// `prepare_boot` driven straight from a Device Profile (docs/07 §4 handoff).
+/// `prepare_boot` driven straight from a Device Profile (docs/06-device-profile-reference.md handoff).
 pub fn prepare_boot_profile(
     profile: &Profile,
     req: BootRequest,

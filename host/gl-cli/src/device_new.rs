@@ -1,13 +1,13 @@
-//! `gl device new <name> [--kind software|qemu]` (ADR-0025): scaffold a
+//! `gl device new <name> [--kind software|qemu]` (docs/10-design-decisions.md): scaffold a
 //! GhostLoom *device* — the data-only unit the whole system is built
 //! around (profile + simulator description + conformance overrides).
 //!
 //! - `software` (default): a `gl-simdev` device — profile.yaml +
-//!   sim-device.yaml + tests/conformance.yaml only. No Rust code at all:
-//!   this is the Porting Proof path (docs/porting-guide.md).
+//! sim-device.yaml + tests/conformance.yaml only. No Rust code at all:
+//! this is the Porting Proof path (docs/05-device-porting.md).
 //! - `qemu`: additionally emits the firmware skeleton (Cargo.toml,
-//!   src/lib.rs BSP stub, linker.ld) for a device that runs the real
-//!   payload under QEMU.
+//! src/lib.rs BSP stub, linker.ld) for a device that runs the real
+//! payload under QEMU.
 
 use std::path::Path;
 
@@ -15,7 +15,7 @@ use crate::new_board::valid_name;
 
 const SOFTWARE_PROFILE: &str = r#"# Device Profile — <NAME> (scaffolded by `gl device new`).
 # Software-simulated device: every concrete fact is ASSUMED/UNVERIFIED —
-# see docs/device-spec-assumed.md before claiming anything real (INV-9).
+# see docs/05-device-porting.md before claiming anything real.
 profile_version: 1
 device: {name: NAME, vendor: VENDOR, soc: SOC, arch: ARCH}
 maturity: experimental
@@ -63,7 +63,7 @@ capabilities:
   irq: false
 "#;
 
-const SOFTWARE_SIM: &str = r#"# sim-device.yaml — <NAME> (ADR-0025). kind: software runs
+const SOFTWARE_SIM: &str = r#"# sim-device.yaml — <NAME> (docs/10-design-decisions.md). kind: software runs
 # under `gl-simdev`; the usb-cdc link is a TCP endpoint on the host.
 kind: software
 listen: "127.0.0.1:PORT"
@@ -72,10 +72,10 @@ sessions: 4          # max GL-Link sessions before gl-simdev exits
 faults: {}           # drop_after_rx_bytes: N → disconnect-mid-upload fault
 "#;
 
-const QEMU_SIM: &str = r#"# sim-device.yaml — <NAME> (ADR-0025). kind: qemu runs the
+const QEMU_SIM: &str = r#"# sim-device.yaml — <NAME> (docs/10-design-decisions.md). kind: qemu runs the
 # real firmware payload under the emulator below; fields mirror
 # boards/qemu-virt-aarch64/sim-device.yaml — verify every value against
-# `qemu-system-<arch> -M <machine>,dumpdtb` before trusting it (INV-9).
+# `qemu-system-<arch> -M <machine>,dumpdtb` before trusting it ().
 kind: qemu
 qemu:
   binary: QEMU_BINARY      # e.g. qemu-system-aarch64 / qemu-system-riscv64
@@ -97,7 +97,7 @@ const QEMU_PROFILE_EXTRA: &str = r#"# NOTE: for a QEMU device also generate the 
 "#;
 
 const BOARD_CARGO: &str = r#"# Board package for <NAME> — HAL-facing BSP facts plus the
-# firmware payload bin (ADR-0022: adding a device never touches crates/).
+# firmware payload bin (docs/10-design-decisions.md: adding a device never touches crates/).
 [package]
 name = "<NAME>-board"
 version = "0.1.0"
@@ -146,16 +146,16 @@ pub extern "C" fn gl_runtime_kmain(dtb: u64) -> ! {
     unsafe { gl_runtime::gl_runtime_kmain(dtb, board::DEVICE_DESC) }
 }
 
-/// Firmware panic handler: record in the Black Box and halt safely (INV-5).
+/// Firmware panic handler: record in the Black Box and halt safely.
 #[panic_handler]
 fn firmware_panic(info: &core::panic::PanicInfo<'_>) -> ! {
     gl_runtime::panic::report_and_halt(info)
 }
 "#;
 
-const BOARD_LIB: &str = r#"//! <NAME> board package (ADR-0022): BSP facts the firmware consumes
+const BOARD_LIB: &str = r#"//! <NAME> board package (docs/10-design-decisions.md): BSP facts the firmware consumes
 //! via `init_device`. Every address below is ASSUMED — replace with
-//! MEASURED values from the first QEMU boot / DTB dump (INV-9).
+//! MEASURED values from the first QEMU boot / DTB dump.
 #![no_std]
 
 use gl_hal::device::{BspFacts, DeviceDesc};
@@ -279,10 +279,10 @@ pub fn create_at(boards_root: &Path, name: &str, kind: &str) -> Result<Vec<Strin
     Ok(created)
 }
 
-/// Next steps printed after scaffolding (docs/porting-guide.md is the
+/// Next steps printed after scaffolding (docs/05-device-porting.md is the
 /// full procedure; these are the mechanical ones).
 pub const DEVICE_NEXT_STEPS: &[&str] = &[
-    "املأ profile.yaml بقيم MEASURED/UNVERIFIED الموثقة — كل رقم يحتاج مصدرًا (INV-9).",
+    "املأ profile.yaml بقيم MEASURED/UNVERIFIED الموثقة — كل رقم يحتاج مصدرًا.",
     "gl profile-lint boards/<name>/profile.yaml حتى يصفر بلا أخطاء.",
     "gl-simdev --device <name> أو xtask qemu --board <name> للتشغيل.",
     "cargo xtask conformance --device <name> — يجب أن تمر أو تُتخطى بسبب موثق.",

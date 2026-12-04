@@ -1,4 +1,4 @@
-//! Host-side `ByteLink` transports (docs/10 §1, docs/11 §1 `--link`):
+//! Host-side `ByteLink` transports (docs/07-gl-link-and-host-tools.md, docs/07-gl-link-and-host-tools.md `--link`):
 //! `tcp:host:port` for QEMU `-serial tcp:` and USB-serial adapters, and
 //! `uart:/dev/ttyX@baud` for real UARTs. std-only — firmware keeps using its
 //! own `ByteLink` impls (PL011 etc.).
@@ -38,7 +38,7 @@ impl TcpLink {
 
     /// Wrap an accepted/connected stream (device side: `gl-simdev` accepts
     /// the host's `tcp:` link the same way QEMU's `-serial tcp:...,server`
-    /// does — docs/10 §1).
+    /// does — docs/07-gl-link-and-host-tools.md).
     pub fn from_stream(stream: TcpStream) -> std::io::Result<Self> {
         stream.set_nonblocking(true)?;
         Ok(Self { stream })
@@ -108,7 +108,7 @@ impl UartLink {
             let mut buf = [0u8; 256];
             loop {
                 match f.read(&mut buf) {
-                    // VMIN=0/VTIME=0 (stty above) makes read() poll: Ok(0)
+                    // VMIN=0/VTIME=0 (stty above) makes read poll: Ok(0)
                     // means "no data yet", NOT eof — keep polling or the
                     // queue starves and every handshake times out.
                     Ok(0) => std::thread::sleep(std::time::Duration::from_millis(1)),
@@ -151,7 +151,7 @@ impl ByteLink for UartLink {
     }
 }
 
-/// Resolve a `usb` spec to a tty path (docs/10 §9, docs/11 §1):
+/// Resolve a `usb` spec to a tty path (docs/07-gl-link-and-host-tools.md, docs/07-gl-link-and-host-tools.md):
 /// `usb` → first `/dev/ttyACM*` (CDC-ACM); `usb:/dev/ttyACM0` (or any explicit
 /// path, e.g. `/dev/pts/N`) → that device. A PTY is electrically identical
 /// to a USB-serial cable, which is how the QEMU simulation works
@@ -176,7 +176,7 @@ fn usb_path(spec: &str) -> Result<String, String> {
         .ok_or_else(|| "usb: no /dev/ttyACM* device found".to_string())
 }
 
-/// Parse a `--link` spec (docs/11 §1): `tcp:host:port`,
+/// Parse a `--link` spec (docs/07-gl-link-and-host-tools.md): `tcp:host:port`,
 /// `uart:/dev/ttyX@baud`, or `usb[:/dev/ttyACM0|/dev/pts/N]`.
 pub fn open_link(spec: &str) -> Result<Box<dyn ByteLink + Send>, String> {
     if let Some(addr) = spec.strip_prefix("tcp:") {

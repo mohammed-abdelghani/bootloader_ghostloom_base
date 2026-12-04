@@ -1,5 +1,5 @@
-//! Theme tokens (docs/19 §5): colors as 0xRRGGBB, dark/light presets.
-//! UI-4/UI-5: status must never rely on color alone — every color use here is
+//! Theme tokens (docs/02-components.md): colors as 0xRRGGBB, dark/light presets.
+//! /: status must never rely on color alone — every color use here is
 //! paired with text in the widgets.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

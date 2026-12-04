@@ -1,4 +1,4 @@
-# gl-diag (docs/09): developer logger nucleus — Black Box ring, boot timeline,
+# gl-diag (docs/02-components.md): developer logger nucleus — Black Box ring, boot timeline,
 # crash card, failure-pattern matching. Host-testable core; the firmware links
 # it with default-features = false (no_std).
 [package]
@@ -9,7 +9,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "GhostLoom diagnostics: Black Box ring, timeline, crash card, failure patterns."
 
-# Black Box owns a raw memory region: unsafe is confined to blackbox.rs (INV-7
+# Black Box owns a raw memory region: unsafe is confined to blackbox.rs (
 # style — the same policy as gl-drivers), with the usual unwrap/expect denials.
 [lints.rust]
 unsafe_code = "allow"

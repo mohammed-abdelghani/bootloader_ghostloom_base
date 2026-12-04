@@ -1,23 +1,23 @@
-//! MMU identity map + cache control (O-03, ADR-0016, docs/04 §4.5).
+//! MMU identity map + cache control (docs/10-design-decisions.md, docs/01-architecture.md).
 //!
-//! The decision ADR-0016 proposes — identity map with D/I caches on, and a
+//! The decision docs/10-design-decisions.md proposes — identity map with D/I caches on, and a
 //! clean handoff at S7 — is gated on a measurement (`cargo xtask qemu
-//! --mmu-bench`, P0-13). This module provides the primitives:
+//! --mmu-bench`). This module provides the primitives:
 //!
 //! - **Table builders** (pure, host-tested in `tests/mmu_tables.rs`): a
-//!   single L1 table for a 4 KiB granule with `TCR_EL1.T0SZ = 32` (a 4 GiB
-//!   VA window starting the walk at level 1). Every 1 GiB slot covered by a
-//!   DTB RAM range maps Normal WB cacheable RWX; every other slot maps
-//!   Device-nGnRE (safe for MMIO, never speculative) or stays unmapped.
-//!   Nothing board-specific is hard-coded (INV-6): the RAM ranges come from
-//!   the DTB the previous stage handed over (docs/04 §3).
+//! single L1 table for a 4 KiB granule with `TCR_EL1.T0SZ = 32` (a 4 GiB
+//! VA window starting the walk at level 1). Every 1 GiB slot covered by a
+//! DTB RAM range maps Normal WB cacheable RWX; every other slot maps
+//! Device-nGnRE (safe for MMIO, never speculative) or stays unmapped.
+//! Nothing board-specific is hard-coded: the RAM ranges come from
+//! the DTB the previous stage handed over (docs/01-architecture.md).
 //! - **Enable**: stale cache/TLB state is swept first, then M|C|I are set.
 //! - **Disable (S7-style)**: D-cache cleaned set/way to PoC, I-cache
-//!   invalidated, and the *exact entry SCTLR* restored — the PT-2/PT-8 state
-//!   match (`docs/04 §4.5`: MMU off, D-cache off, I-cache per convention)
-//!   that the bench asserts before and after.
+//! invalidated, and the *exact entry SCTLR* restored — the / state
+//! match (`docs/01-architecture.md`: MMU off, D-cache off, I-cache per convention)
+//! that the bench asserts before and after.
 //!
-//! Sources for the cache-primitive encodings (INV-9: verified, not assumed):
+//! Sources for the cache-primitive encodings (verified, not assumed):
 //! ARM Trusted Firmware `lib/aarch64/cache_helpers.S` — LoC at CLIDR_EL1
 //! bits [26:24], Ctype for level N at bits [3N:3N-2], CSSELR value = level
 //! index << 1, set shift = LineSize_field + 4, way shift = clz(Assoc_field),
@@ -46,7 +46,7 @@ pub enum SlotAttr {
 /// maps the slot onto PA 0x00000000 (measured: the first bench run fetched
 /// zeros through exactly that hole). XN=1 for Device slots (nothing
 /// executes from MMIO); Device slots use MAIR attr 0, Normal slots attr 1.
-// spec: 04-boot §4.5 (MMU/cache handoff state) + ADR-0016
+// spec: docs/01-architecture.md (MMU/cache handoff state) + docs/10-design-decisions.md
 pub fn block_descriptor(attr: SlotAttr) -> u64 {
     const VALID: u64 = 1 << 0;
     const NS_NON_SECURE: u64 = 1 << 5; // matches non-secure EL1 execution
@@ -125,7 +125,7 @@ pub fn set_way_shifts(ccsidr: u64) -> (u64, u64, u64, u64) {
     (set_shift, way_shift, sets_field + 1, assoc_field + 1)
 }
 
-/// Observable processor state for the PT-2/PT-8 style match (docs/18 §5):
+/// Observable processor state for the / style match (docs/02-components.md):
 /// SCTLR_EL1, DAIF, and the current exception level (number only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MmuState {
@@ -135,7 +135,7 @@ pub struct MmuState {
 }
 
 /// The SCTLR_EL1 value found at entry, saved by [`enable`] and restored by
-/// [`disable_and_clean`] — the PT-2 state match is then exact by
+/// [`disable_and_clean`] — the state match is then exact by
 /// construction, whatever the previous stage left in the other bits.
 static ENTRY_SCTLR: AtomicU64 = AtomicU64::new(0);
 
@@ -236,9 +236,9 @@ fn dc_csw(op: u64) {
 
 /// Set/way sweep over every data-cacheable level up to LoC — the whole-cache
 /// op the enable path needs (stale tags from the previous stage) and the S7
-/// clean-to-PoC (docs/04 §4.5). `clean_only` selects DC CSW (S7: dirty data
+/// clean-to-PoC (docs/01-architecture.md). `clean_only` selects DC CSW (S7: dirty data
 /// must reach DRAM) vs DC CISW (enable: clean + invalidate).
-// spec: 04-boot §4.5 (clean to PoC) + ADR-0016
+// spec: docs/01-architecture.md (clean to PoC) + docs/10-design-decisions.md
 #[cfg(target_arch = "aarch64")]
 fn sweep_set_way(clean_only: bool) {
     let clidr = clidr_read();
@@ -268,8 +268,8 @@ fn sweep_set_way(clean_only: bool) {
     dsb_sy();
 }
 
-/// Read the observable state (SCTLR/DAIF/EL) for the PT-2/PT-8 match.
-// spec: 18-install §5 (PT-2 observable state)
+/// Read the observable state (SCTLR/DAIF/EL) for the / match.
+// spec: docs/02-components.md ( observable state)
 #[cfg(target_arch = "aarch64")]
 pub fn read_state() -> MmuState {
     let daif: u64;
@@ -297,7 +297,7 @@ pub fn read_state() -> MmuState {
 }
 
 /// Why [`enable`] refused to run — surfaced as `MMU-BENCH-FAIL` on the
-/// console (INV-5: refuse, never limp).
+/// console (refuse, never limp).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MmuError {
     /// No RAM ranges were provided — nothing to map cacheable.
@@ -307,8 +307,8 @@ pub enum MmuError {
     ConsoleWouldBeCached,
     /// The executing image is not inside a Normal (RAM) slot.
     CodeNotInRam,
-    /// The MMU is already on — an unexpected previous-stage state (docs/04
-    /// §2 says GhostLoom never assumes it off, it *checks*).
+    /// The MMU is already on — an unexpected previous-stage state (docs/01-architecture.md
+    ///  says GhostLoom never assumes it off, it *checks*).
     AlreadyEnabled,
 }
 
@@ -332,7 +332,7 @@ struct PageTable([u64; 512]);
 
 static mut L1_TABLE: PageTable = PageTable([0; 512]);
 
-/// Enable the identity map + caches (ADR-0016 proposal). Refuses (before
+/// Enable the identity map + caches (docs/10-design-decisions.md proposal). Refuses (before
 /// touching any state) unless: RAM ranges are known, the console stays on a
 /// Device slot, the executing image sits in a Normal slot, and the MMU is
 /// currently off. The entry SCTLR is saved for [`disable_and_clean`].
@@ -351,7 +351,7 @@ pub unsafe fn enable(ram_ranges: &[(u64, u64)], console_base: u64) -> Result<(),
     }
     let table = build_l1_table(ram_ranges);
 
-    // Board sanity (INV-5): refuse instead of faulting halfway.
+    // Board sanity: refuse instead of faulting halfway.
     if console_base != 0
         && entry_attr(table[(console_base >> 30) as usize]) != Some(SlotAttr::Device)
     {
@@ -422,10 +422,10 @@ fn write_ttbr0(v: u64) {
     unsafe { core::arch::asm!("msr ttbr0_el1, {}", in(reg) v) }
 }
 
-/// S7-style clean disable (docs/04 §4.5): D-cache cleaned set/way to PoC,
+/// S7-style clean disable (docs/01-architecture.md): D-cache cleaned set/way to PoC,
 /// I-cache invalidated, MMU/D-cache off by restoring the exact entry SCTLR
 /// (I-cache per the entry convention), then TLB entries dropped. After this,
-/// `read_state()` must equal the state captured at entry (PT-2 match).
+/// `read_state` must equal the state captured at entry ( match).
 ///
 /// A no-op if [`enable`] never ran (the saved value stays 0): the caller's
 /// bench treats that as a fail marker rather than silently "passing".

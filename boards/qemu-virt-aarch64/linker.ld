@@ -1,13 +1,13 @@
 /*
- * qemu-virt-aarch64 linker script (docs/13 §6). The load address comes from
+ * qemu-virt-aarch64 linker script (docs/04-development.md). The load address comes from
  * the board profile entry.load_addr; the QEMU virt common -kernel load
  * address 0x40080000 is UNVERIFIED until measured against QEMU's generated
- * DTB (P0-09, docs/examples/profile-qemu-virt-aarch64.yaml).
+ * DTB examples/profile-qemu-virt-aarch64.yaml).
  *
  * This script is passed to the linker by `cargo xtask build --board
  * qemu-virt-aarch64` (the linker script lives in the board directory,
- * docs/13 §6).
- */
+ * docs/04-development.md).
+*/
 
 ENTRY(_entry)
 

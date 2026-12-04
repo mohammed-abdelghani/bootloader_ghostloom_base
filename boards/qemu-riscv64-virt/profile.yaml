@@ -1,7 +1,7 @@
-# Device B — QEMU virt machine on RISC-V 64 (ADR-0022/0025).
+# Device B — QEMU virt machine on RISC-V 64 (docs/10-design-decisions.md).
 # Different arch (riscv64 vs aarch64), different UART (ns16550 vs pl011),
 # different memory map. Every concrete address is UNVERIFIED until measured
-# on the first QEMU boot (INV-9) — QEMU `virt` documented values are used
+# on the first QEMU boot — QEMU `virt` documented values are used
 # as ASSUMED placeholders and tagged accordingly.
 profile_version: 1
 device: {name: qemu-riscv64-virt, vendor: qemu, soc: virt, arch: riscv64}
@@ -40,7 +40,7 @@ guard:
   levels: [G0, G1]
   mmio_ranges: []
   dtb_rules:
-    # G1 (docs/06 §4): populated virtio node only — /soc/virtio_mmio@10008000
+    # G1 (docs/09-security-model.md): populated virtio node only — /soc/virtio_mmio@10008000
     # (MEASURED: riscv virt nests transports under /soc, unlike aarch64's
     # root-level /virtio_mmio@*).
     disable_nodes: ["/soc/virtio_mmio@10008000"]

@@ -1,12 +1,12 @@
-//! GLB stub firmware (docs/18 §2–5, P0-17): the smallest code that runs on
+//! GLB stub firmware (docs/02-components.md): the smallest code that runs on
 //! every injected boot. asm side: `arch/aarch64/stub_tramp.S` (entry, register
 //! save, cache clean, jump). Rust side: key window + placement decision +
 //! kernel copy — all logic lives in the host-tested `gl_stub` lib.
 //!
-//! State discipline (PT-1/PT-2, INV-2): no MMU, no allocator, no driver init.
+//! State discipline: no MMU, no allocator, no driver init.
 //! MMIO is read-only polling of the profile console (T0) plus DR writes for
 //! the markers; the framebuffer/message path stays skipped until a
-//! framebuffer exists (P0-18 bakes the bitmaps). Nothing is configured —
+//! framebuffer exists (bakes the bitmaps). Nothing is configured —
 //! everything is inherited from the previous stage.
 
 #![no_std]
@@ -23,7 +23,7 @@ mod action {
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(include_str!("../../../../arch/aarch64/stub_tramp.S"));
 
-/// Trampoline entry (docs/20 §: [asm] stub trampoline ◄── [Rust] decisions).
+/// Trampoline entry (docs/03-building.md: [asm] stub trampoline ◄── [Rust] decisions).
 /// x0 = runtime image base, x1 = config/blob start, x2 = target slot pointer.
 /// Returns the action code; for `PASS_THROUGH` the target is in the slot.
 ///
@@ -42,7 +42,7 @@ extern "C" fn gl_stub_decide(image_base: u64, blob_addr: u64, target_slot: *mut 
     #[cfg(not(feature = "board-qemu"))]
     {
         // No board wiring: without a key source we cannot open GLB mode, and
-        // without a validated placement we must not jump — fail safe (INV-5).
+        // without a validated placement we must not jump — fail safe.
         let _ = (image_base, blob_addr, target_slot);
         action::FATAL
     }
@@ -51,7 +51,7 @@ extern "C" fn gl_stub_decide(image_base: u64, blob_addr: u64, target_slot: *mut 
 /// Firmware panic handler (aarch64 only — host builds link std's). The stub
 /// has no Black Box; the window logic is panic-free by construction (no
 /// unwrap/expect, no unguarded slicing — workspace lints) and this is the
-/// last resort: best-effort marker, then the fail-safe park (INV-5).
+/// last resort: best-effort marker, then the fail-safe park.
 #[cfg(target_arch = "aarch64")]
 #[panic_handler]
 fn stub_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
@@ -65,7 +65,7 @@ fn stub_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
-/// Board wiring for the QEMU CI reference board (docs/13 §6). The key window
+/// Board wiring for the QEMU CI reference board (docs/04-development.md). The key window
 /// is *simulated* here: the profile console (PL011) doubles as the key input
 /// — any received byte is a simulated `vol_up` press — and the timer is the
 /// architected generic counter (T0 reads only).
@@ -77,10 +77,10 @@ mod qemu {
     use gl_stub::config::StubConfig;
 
     /// Console range from the board profile `hw_touch_allowlist` entry for
-    /// pl011 (size 0x1000) — the stub's only MMIO window (INV-3, T0/T1).
+    /// pl011 (size 0x1000) — the stub's only MMIO window ( T0/T1).
     const CONSOLE_SIZE: u64 = 0x1000;
 
-    /// PL011 register offsets (docs/08 §3): DR at 0x00, FR at 0x18.
+    /// PL011 register offsets (docs/02-components.md): DR at 0x00, FR at 0x18.
     const FR: u64 = 0x18;
     const FR_TXFF: u32 = 1 << 5;
     const FR_RXFE: u32 = 1 << 4;
@@ -95,12 +95,12 @@ mod qemu {
     }
 
     /// Allowlist-guarded MMIO read (None = outside the window → treated as
-    /// "no signal", the fail-open reading, PT-5).
-    // spec: 08-hal §3 (T0 read) + 18-install §5 PT-5
+    /// "no signal", the fail-open reading).
+    // spec: docs/02-components.md (T0 read) + docs/02-components.md
     fn mmio_read32(addr: u64) -> Option<u32> {
         if in_console_range(addr) {
             // SAFETY: address checked against the board allowlist range; the
-            // console is inherited and read-only here (INV-2/INV-3).
+            // console is inherited and read-only here.
             Some(unsafe { (addr as *const u32).read_volatile() })
         } else {
             None
@@ -108,17 +108,17 @@ mod qemu {
     }
 
     /// Allowlist-guarded MMIO write — DR bytes for markers only.
-    // spec: 08-hal §3 (T1 owned-peripheral write: inherited console DR)
+    // spec: docs/02-components.md (T1 owned-peripheral write: inherited console DR)
     fn mmio_write32(addr: u64, v: u32) {
         if in_console_range(addr) {
             // SAFETY: address checked against the board allowlist range; the
-            // only writes are data-register bytes (inherited UART, INV-2).
+            // only writes are data-register bytes (inherited UART).
             unsafe { (addr as *mut u32).write_volatile(v) }
         }
     }
 
     /// Marker writer: never blocks indefinitely (TXFF is bounded by hardware
-    /// drain) and never panics (PT-5).
+    /// drain) and never panics.
     pub fn uart_write(bytes: &[u8]) {
         let base = console_base();
         for &b in bytes {
@@ -134,8 +134,8 @@ mod qemu {
 
     /// Simulated boot key: any byte received on the console is a press of
     /// the configured key (the harness writes one byte into stdin; the stub
-    /// config defaults to `key = vol_up`, docs/18 §4). Read-only,
-    /// non-blocking, no driver init (PT-1).
+    /// config defaults to `key = vol_up`, docs/02-components.md). Read-only,
+    /// non-blocking, no driver init.
     struct UartKeys;
 
     impl StubKeyInput for UartKeys {
@@ -153,7 +153,7 @@ mod qemu {
     }
 
     /// Architected generic timer (CNTVCT_EL0 / CNTFRQ_EL0) — T0 reads, no
-    /// configuration (INV-2). Bounds the window loop (PT-6).
+    /// configuration. Bounds the window loop.
     struct CntvctTimer;
 
     impl Timer for CntvctTimer {
@@ -180,31 +180,31 @@ mod qemu {
         }
     }
 
-    /// The one decision (docs/18 §3): read the structural fields, validate
+    /// The one decision (docs/02-components.md): read the structural fields, validate
     /// placement, run the key window, then act.
     pub fn decide(image_base: u64, blob_addr: u64, target_slot: *mut u64) -> u64 {
-        // Structural fields (docs/18 §2 layout): the stub's own image_size at
+        // Structural fields (docs/02-components.md layout): the stub's own image_size at
         // 0x10 (for the overlap check) and the baked target/size at 0x40/0x48.
         // These are our own loaded image bytes — the bootloader fetched them
         // contiguously.
         let image_size = read_u64(image_base + 0x10);
         let target = read_u64(image_base + 0x40);
         let size = read_u64(image_base + 0x48);
-        // PT-4's placement rule is relative to the EMBEDDED KERNEL's own
+        // 's placement rule is relative to the EMBEDDED KERNEL's own
         // Image header (its text_offset lives inside the blob we copy), not
         // the stub's header: target must be (2 MiB-aligned base) + kernel
-        // text_offset (docs/04 §4.1).
+        // text_offset (docs/01-architecture.md).
         let kernel_text_offset = read_u64(blob_addr + gl_stub::layout::CONFIG_SIZE + 0x08);
         let plan =
             gl_stub::passthrough::plan(kernel_text_offset, image_base, image_size, target, size);
 
-        // Config block at the blob start; corrupt/missing → defaults (PT-5).
+        // Config block at the blob start; corrupt/missing → defaults.
         let cfg = StubConfig::decode(config_bytes(blob_addr));
 
-        // Message path (P0-18): the baked bitmap (config msg fields, CRC
+        // Message path: the baked bitmap (config msg fields, CRC
         // checked) is drawn when a board provides a framebuffer; qemu
         // -nographic provides none, so this stays skipped here — the blit
-        // itself is host-tested (gl-stub::draw). Fail-open throughout (PT-5).
+        // itself is host-tested (gl-stub::draw). Fail-open throughout.
         draw_baked_message(&cfg, image_base, image_size, None);
 
         let mut keys = UartKeys;
@@ -231,9 +231,9 @@ mod qemu {
         }
     }
 
-    /// Draw the baked window message (bottom-centre, docs/18 §4). Every
+    /// Draw the baked window message (bottom-centre, docs/02-components.md). Every
     /// step is fail-open: no framebuffer, bad config fields, out-of-image
-    /// bounds, or a failed blit simply skip the message (PT-5).
+    /// bounds, or a failed blit simply skip the message.
     fn draw_baked_message(
         cfg: &StubConfig,
         image_base: u64,
@@ -281,7 +281,7 @@ mod qemu {
     }
 
     /// u64-chunked copy with a byte tail (the blob length is arbitrary).
-    // SAFETY: `plan()` validated [dst, dst+len) disjoint from the running
+    // SAFETY: `plan` validated [dst, dst+len) disjoint from the running
     // image and inside RAM (baked from the board profile by the assembler);
     // src is our own loaded image.
     fn copy_kernel(src: u64, dst: u64, len: u64) {

@@ -1,4 +1,4 @@
-//! Boot Timeline (F-020, docs/04 §6 + docs/09 §8): stage events with
+//! Boot Timeline (docs/01-architecture.md + docs/02-components.md): stage events with
 //! timestamps, durations, and baseline regression comparison for
 //! `gl ci --baseline` (phase 3 integration; the format is `key=value` text).
 
@@ -34,7 +34,7 @@ impl Timeline {
     }
 
     /// Record an event (e.g. `S1.entry`, `S2.console_up`, `S7.handoff`).
-    // spec: 04-boot §6 (timeline event names) + 09-diag §8
+    // spec: docs/01-architecture.md (timeline event names) + docs/02-components.md
     pub fn mark(&mut self, stage: Stage, event: &str, t_us: u64) {
         self.entries.push(TimelineEntry {
             stage,
@@ -62,7 +62,7 @@ impl Timeline {
     }
 
     /// Events slower than the baseline by more than `tolerance_pct`.
-    // spec: 09-diag §8 (تنبيه الانحدار عن الخط المرجعي)
+    // spec: docs/02-components.md (تنبيه الانحدار عن الخط المرجعي)
     pub fn regressions(&self, baseline: &Timeline, tolerance_pct: u32) -> Vec<Regression> {
         let mut out = Vec::new();
         let base: Vec<(String, u64)> = baseline.cumulative();

@@ -1,13 +1,13 @@
-//! Chaos nucleus (F-080 — docs/05 §13): deterministic fault injection at the
+//! Chaos nucleus (docs/01-architecture.md): deterministic fault injection at the
 //! *served-data* boundary only. Corruption flips bytes in the copied buffer
 //! (host memory) — the backing device is never written and never modified
-//! (INV-1). Full session-level chaos (torn writes, power-cut simulation)
+//!. Full session-level chaos (torn writes, power-cut simulation)
 //! lands in phase 3 on top of this nucleus.
 
 use gl_hal::{BlkError, BlockRead};
 
 /// Deterministic chaos plan. Every knob is deterministic: same plan + same
-/// op sequence → same behavior (reproducible sessions, docs/05 §14).
+/// op sequence → same behavior (reproducible sessions, docs/01-architecture.md).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChaosConfig {
     /// Fail every Nth read (1 = fail all; None = disabled).
@@ -57,7 +57,7 @@ impl<B: BlockRead> BlockRead for FaultyBlockRead<B> {
 
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError> {
         self.read_counter += 1;
-        // simulated latency (bounded spin — never an unbounded wait, PT-6 style)
+        // simulated latency (bounded spin — never an unbounded wait, style)
         for _ in 0..self.cfg.spin_per_read {
             core::hint::spin_loop();
         }
@@ -76,7 +76,7 @@ impl<B: BlockRead> BlockRead for FaultyBlockRead<B> {
             return Err(BlkError::Io);
         }
         self.inner.read_blocks(lba, buf)?;
-        // bit flips apply to the served copy only (docs/05 §13: داخل الذاكرة فقط)
+        // bit flips apply to the served copy only (docs/01-architecture.md: داخل الذاكرة فقط)
         if let Some(off) = self.cfg.flip_bits {
             let bs = self.inner.block_size() as u64;
             if bs > 0 {

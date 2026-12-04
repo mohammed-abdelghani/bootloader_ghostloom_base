@@ -1,4 +1,4 @@
-//! Device description data (ADR-0022/0023): capability flags the core checks
+//! Device description data (docs/10-design-decisions.md): capability flags the core checks
 //! before touching a service, and `BspFacts` — the const facts a Board
 //! Support Package carries for hardware details that have no Device Profile
 //! schema field yet. Everything here is plain data (`Copy`/`&'static`), so a
@@ -6,9 +6,9 @@
 
 /// Capability bitflags: what the device declares it provides. The core
 /// degrades gracefully on a missing capability (skips the feature with a
-/// log line) — it never assumes hardware (INV-6) and never silently
-/// downgrades a *required* security capability (docs/04 §7).
-// spec: 08-hal §2 + ADR-0023
+/// log line) — it never assumes hardware and never silently
+/// downgrades a *required* security capability (docs/01-architecture.md).
+// spec: docs/02-components.md + docs/10-design-decisions.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceCaps(pub u32);
 
@@ -71,7 +71,7 @@ impl DeviceCaps {
     }
 }
 
-/// Ghost-blk window addresses for the bring-up/test harness (docs/05 M2).
+/// Ghost-blk window addresses for the bring-up/test harness (docs/01-architecture.md).
 /// These are *board facts*, not profile fields yet — a production profile
 /// reserves them via `reserved-memory`/no-map instead. All zeros = the
 /// ghost-blk service is disabled on this device.
@@ -116,8 +116,8 @@ impl GhostFacts {
 /// Facts a Board Support Package declares that have no Device Profile schema
 /// field. Every board crate exports `pub const FACTS: BspFacts`; the runtime
 /// reads it through the `board-<name>` cargo feature — never by name in core
-/// code (INV-6). Extend the profile schema instead when a fact deserves one
-/// (docs/07; schema change needs an ADR).
+/// code. Extend the profile schema instead when a fact deserves one
+/// (docs/06-device-profile-reference.md; schema change needs an ADR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BspFacts {
     /// Address where the boot chain stages a machine DTB the firmware can
@@ -129,7 +129,7 @@ pub struct BspFacts {
     pub guest_cmdline: &'static str,
     /// Ghost-blk bring-up windows (see [`GhostFacts`]).
     pub ghost: GhostFacts,
-    /// GRM stage-2 protected windows (docs/06 §4 G3), page-aligned.
+    /// GRM stage-2 protected windows (docs/09-security-model.md G3), page-aligned.
     /// Normally derived from `guard.mmio_ranges`; the BSP may override for
     /// page-granule rounding. Empty = no protected windows.
     pub grm_protected: &'static [(u64, u64)],
@@ -146,7 +146,7 @@ impl BspFacts {
 }
 
 /// FFI-safe device description handed from the board package to the
-/// firmware entry (ADR-0022). `repr(C)` plain-old-data: raw pointer+length
+/// firmware entry (docs/10-design-decisions.md). `repr(C)` plain-old-data: raw pointer+length
 /// pairs replace Rust slices/`&str` so the layout is fully specified and the
 /// struct can cross the asm-called `extern "C"` boundary without relying on
 /// fat-pointer representation.

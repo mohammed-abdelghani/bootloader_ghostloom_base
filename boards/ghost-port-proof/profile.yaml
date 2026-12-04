@@ -1,11 +1,11 @@
 # Device Profile — ghost-port-proof: QEMU `raspi4b` (Raspberry Pi 4B).
-# Porting-proof device (ADR-0022/0025): a REAL board — different SoC
+# Porting-proof device (docs/10-design-decisions.md): a REAL board — different SoC
 # (BCM2711), different memory map (RAM at 0x0), different UART instance
 # (PL011 @ 0xFE201000), different storage (SDHCI @ 0xFE300000), and a
 # different boot contract (EL3h entry, x0 = VideoCore params — the BSP
 # stub drops to EL1h and hands the embedded machine FDT in x0).
 # Every concrete address is MEASURED from QEMU 10.0.13 `info mtree`
-# (INV-9 — see HARDWARE.md for the measurement log).
+# (see HARDWARE.md for the measurement log).
 profile_version: 1
 device: {name: ghost-port-proof, vendor: raspberrypi, soc: bcm2711, arch: aarch64}
 maturity: experimental
@@ -18,8 +18,8 @@ entry:
   mmu_on_entry: disabled     # QEMU reset state; stub does not enable MMU
 memory:
   ram: [{base: 0x0, size: 2048MiB}]   # MEASURED: 0x0..0x7fffffff (-m fixed)
-  # Guest-image slots inside RAM, clear of the payload (0x40080000+) and
-  # the .machine_dtb section — ASSUMED placement, UNVERIFIED until a guest
+  # Guest-image slots inside RAM, clear of the payload (0x40080000) and
+  # the.machine_dtb section — ASSUMED placement, UNVERIFIED until a guest
   # boot is exercised on this device.
   image_addrs: {kernel: 0x50000000, dtb: 0x54000000, initrd: 0x56000000}
 console:

@@ -1,7 +1,7 @@
-//! Unified input (F-079, docs/19 §3 + ADR-0017): keys (primary, UI-6) and
+//! Unified input (docs/02-components.md + docs/10-design-decisions.md): keys (primary) and
 //! touch (base-level) produce the same selection semantics.
 //!
-//! Key map (docs/19 §3): vol_up = up, vol_down = down, power = select,
+//! Key map (docs/02-components.md): vol_up = up, vol_down = down, power = select,
 //! long-press power = back (handled by the app layer via Press events).
 //! Touch: tap (Down→Up within the drag threshold) selects the item under the
 //! point; vertical drag beyond the threshold moves the selection like vol
@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn touch_up_selects_item_under_point() {
         let mut f = FocusList::new(3);
-        // item rects: y in [0,40) = 0, [48,88) = 1 ...
+        // item rects: y in [0,40) = 0, [48,88) = 1...
         let hit = |x: u32, y: u32| {
             if x < 100 && y < 40 {
                 Some(0)

@@ -1,4 +1,4 @@
-//! Minimal YAML-subset parser for Device Profiles (docs/07 §2–§4).
+//! Minimal YAML-subset parser for Device Profiles (docs/06-device-profile-reference.md–).
 //!
 //! Supports exactly what profiles use: block mappings, block sequences,
 //! single-line flow mappings/sequences (`{a: b, c: d}`, `[a, b]`), and scalars
@@ -6,7 +6,7 @@
 //! explicit booleans). Comments are captured so `UNVERIFIED` tags reach the
 //! lint (L-013).
 //!
-//! YAML 1.1 pitfall guard (docs/07 §3): bare `on/off/yes/no` are rejected as
+//! YAML 1.1 pitfall guard (docs/06-device-profile-reference.md): bare `on/off/yes/no` are rejected as
 //! values — booleans must be written `true`/`false` and enum words spelled out
 //! (`enabled`/`disabled`/`unknown`).
 
@@ -343,12 +343,12 @@ fn parse_scalar(s: &str, line: usize) -> Result<Value, YamlError> {
         "true" => return Ok(Value::Bool(true)),
         "false" => return Ok(Value::Bool(false)),
         // YAML 1.1 pitfall: these parse as booleans in many parsers — reject
-        // so profiles must spell words out explicitly (docs/07 §3).
+        // so profiles must spell words out explicitly (docs/06-device-profile-reference.md).
         "on" | "off" | "yes" | "no" | "On" | "Off" | "Yes" | "No" | "ON" | "OFF" | "YES" | "NO" => {
             return Err(YamlError {
                 line,
                 message: String::from(
-                    "bare on/off/yes/no are forbidden — write true/false or an explicit word (docs/07 §3)",
+                    "bare on/off/yes/no are forbidden — write true/false or an explicit word (docs/06-device-profile-reference.md)",
                 ),
             });
         }

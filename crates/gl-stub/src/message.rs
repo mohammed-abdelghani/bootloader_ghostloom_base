@@ -1,4 +1,4 @@
-//! Boot-key window message asset builder (docs/18 §4, docs/20 §3) — HOST
+//! Boot-key window message asset builder (docs/02-components.md, docs/03-building.md) — HOST
 //! side only (the firmware never parses fonts or shapes text: the message
 //! reaches the stub as a pre-rendered 1bpp bitmap baked into the image).
 //!
@@ -7,9 +7,9 @@
 //! (Arabic iso/init/med/fin by neighbour join classes, runs laid RTL) →
 //! packed 1bpp bitmap (rows MSB-first, byte-aligned) → `msg-<lang>.bin`,
 //! plus a PNG preview for human review. Deterministic: same inputs produce
-//! byte-identical output (docs/20 §4 rule 2).
+//! byte-identical output (docs/03-building.md rule 2).
 //!
-//! This is NOT the UI font engine (O-17 stays open for GLB main): the stub
+//! This is NOT the UI font engine ( stays open for GLB main): the stub
 //! carries no shaper — see [`crate::draw`] for the runtime blit.
 
 use std::{
@@ -370,7 +370,7 @@ pub struct MessageBitmap {
     pub data: Vec<u8>,
 }
 
-/// Size budget per message bitmap (docs/20 §4 rule 5).
+/// Size budget per message bitmap (docs/03-building.md rule 5).
 pub const MSG_BUDGET: usize = 2048;
 
 impl MessageBitmap {
@@ -496,7 +496,7 @@ mod tests {
 
     #[test]
     fn glyph_table_parses() {
-        // spec: 20-artifacts §3 (msg-<lang>.bin built from source)
+        // spec: docs/03-building.md (msg-<lang>.bin built from source)
         let t = table();
         assert_eq!(t.font, "msg13");
         assert!(t.glyphs.len() >= 40, "expected the full message glyph set");
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn arabic_message_renders_within_budget() {
-        // spec: 18-install §4 (baked message bitmap per language)
+        // spec: docs/02-components.md (baked message bitmap per language)
         let t = table();
         let bm = render(&text("ar"), &t);
         let bm = match bm {
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn rendering_is_deterministic() {
-        // spec: 20-artifacts §4 rule 2 (same inputs → same hash)
+        // spec: docs/03-building.md rule 2 (same inputs → same hash)
         let t = table();
         let a = render(&text("ar"), &t)
             .map_err(|e| panic!("{e:?}"))

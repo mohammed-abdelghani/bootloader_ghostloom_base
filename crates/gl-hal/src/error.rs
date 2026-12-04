@@ -1,9 +1,9 @@
-//! Typed errors for the HAL traits (agent-docs/docs/AGENTS.md §4: typed enum per crate).
+//! Typed errors for the HAL traits (CONTRIBUTING.md: typed enum per crate).
 
 use core::fmt;
 
 /// Errors for block device operations (`BlockRead`/`BlockWrite`).
-// spec: 05-ghost §5 (errors surface as I/O failures; never fall back to a write path).
+// spec: docs/01-architecture.md (errors surface as I/O failures; never fall back to a write path).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlkError {
     /// Device reported an I/O failure while servicing the request.
@@ -51,7 +51,7 @@ impl fmt::Display for LinkError {
     }
 }
 
-/// Errors for hardware sensors (read-only monitoring, docs/docs/06 §5).
+/// Errors for hardware sensors (read-only monitoring, docs/09-security-model.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SensorError {
     /// Sensor not present or not readable now.

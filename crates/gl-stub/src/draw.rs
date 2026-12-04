@@ -1,4 +1,4 @@
-//! Runtime message blit (docs/18 §4, PT-1/PT-5): draws the baked 1bpp
+//! Runtime message blit (docs/02-components.md): draws the baked 1bpp
 //! window-message bitmap into the inherited framebuffer. Allocation-free,
 //! bounds-checked, and any failure is surfaced to the caller — the stub
 //! boots normally whether or not the message was drawn (fail-open).
@@ -9,7 +9,7 @@
 use gl_hal::stub::StubFramebuffer;
 use gl_hal::{PixelFormat, Rect};
 
-/// Blit failure (fail-open: callers only report and continue, PT-5).
+/// Blit failure (fail-open: callers only report and continue).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlitError;
 
@@ -37,8 +37,8 @@ impl<'a> Bitmap<'a> {
     }
 
     /// Draw the bitmap with its top-left at `(x, y)`, ink as white pixels in
-    /// the inherited framebuffer format. Bounded loops only (PT-6).
-    // spec: 18-install §4 (message drawn into the inherited framebuffer, PT-1)
+    /// the inherited framebuffer format. Bounded loops only.
+    // spec: docs/02-components.md (message drawn into the inherited framebuffer)
     pub fn draw(&self, fb: &mut dyn StubFramebuffer, x: u32, y: u32) -> Result<(), BlitError> {
         let info = fb.info();
         if x.checked_add(self.width).ok_or(BlitError)? > info.width
@@ -67,7 +67,7 @@ impl<'a> Bitmap<'a> {
     }
 }
 
-/// Write one white pixel in the inherited format (INV-2: pixel writes only).
+/// Write one white pixel in the inherited format (pixel writes only).
 fn write_pixel(buf: &mut [u8], info: &gl_hal::FbInfo, x: u32, y: u32) -> Result<(), BlitError> {
     let (bpp, bytes): (u32, [u8; 4]) = match info.format {
         PixelFormat::Xrgb8888 => (4, [0xFF, 0xFF, 0xFF, 0x00]),
@@ -133,8 +133,8 @@ mod tests {
 
     #[test]
     fn blits_1bpp_bitmap_as_white_pixels() {
-        // spec: 18-install §4 (message drawn into the inherited framebuffer)
-        // 2x2 "bitmap": row 0 = ##, row 1 = ..
+        // spec: docs/02-components.md (message drawn into the inherited framebuffer)
+        // 2x2 "bitmap": row 0 = ##, row 1 =..
         let bm = Bitmap::new(2, 2, &[0b1100_0000, 0]).unwrap();
         let mut fb = FakeFb::new(16, 16);
         bm.draw(&mut fb, 3, 4)
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn out_of_bounds_draw_fails_open() {
-        // spec: 18-install §5 PT-5 (draw failure must not stop the boot)
+        // spec: docs/02-components.md (draw failure must not stop the boot)
         let bm = Bitmap::new(4, 4, &[0xFF; 4]).unwrap();
         let mut fb = FakeFb::new(8, 8);
         assert!(bm.draw(&mut fb, 6, 6).is_err(), "clipped draw must Err");

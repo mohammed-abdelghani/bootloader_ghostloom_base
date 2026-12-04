@@ -1,4 +1,4 @@
-# gl-simdev — GhostLoom software device simulator (ADR-0025).
+# gl-simdev — GhostLoom software device simulator (docs/10-design-decisions.md).
 # Runs the real device-side GL-Link session (gl_link::device::DeviceSession)
 # on the host against a data-only boards/<name>/sim-device.yaml + profile.yaml.
 # Host tool: deps limited to gl-hal/gl-link/gl-profile by scripts/check-deps.sh.

@@ -1,4 +1,4 @@
-//! G3/GRM stage-2 foundation (docs/06 §4): when the payload enters at EL2h
+//! G3/GRM stage-2 foundation (docs/09-security-model.md): when the payload enters at EL2h
 //! (`xtask qemu --el2` → `-machine virt,virtualization=on`), build the
 //! stage-2 identity map from the DTB RAM regions plus a device window for
 //! the low MMIO half, enable `HCR_EL2.VM` + `RW`, and drop to EL1h. The rest
@@ -11,7 +11,7 @@
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(include_str!("../../../arch/aarch64/el2_vectors.S"));
 
-/// Bring-up self-test (docs/06 §4): protect one 4 KiB page and poke it
+/// Bring-up self-test (docs/09-security-model.md): protect one 4 KiB page and poke it
 /// from EL1 after the drop — the stage-2 permission fault must print
 /// `G3FLT` via the EL2 vector and park. VERIFIED on QEMU
 /// (esr=0x9309004f DFSC=permission-fault-L3, far=0x4f000000); set true
@@ -23,8 +23,8 @@ const S2_SELFTEST: bool = false;
 /// `regions` are the DTB `/memory` RAM regions (base, size). Returns true
 /// when the EL2 path ran (entry was EL2h); false when already at EL1 or on
 /// a refusal — the caller continues identically either way (fail-open to
-/// the previous behavior, INV-5 style: refuse loudly, never limp silently).
-// spec: 06-guard §4 (G3) + 03-arch §EL2
+/// the previous behavior, style: refuse loudly, never limp silently).
+// spec: docs/09-security-model.md (G3) + docs/01-architecture.md EL2
 #[cfg(target_arch = "aarch64")]
 pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)]) -> bool {
     let el = crate::mmu::read_state().el;
@@ -34,7 +34,7 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
 
     // GRM monitor print path (grm.rs putc is PL011-specific): publish the
     // profile console base so EL2 fault logs reach the same UART the
-    // session uses — never a hardcoded board address (INV-6). A non-PL011
+    // session uses — never a hardcoded board address. A non-PL011
     // console leaves the base at 0 and monitor prints stay disabled.
     let primary = &crate::ctx().profile.console.primary;
     #[cfg(target_arch = "aarch64")]
@@ -79,9 +79,9 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         });
     }
 
-    // Ghost-blk (docs/05 M2): the shadow store is firmware-private — carve
+    // Ghost-blk (docs/01-architecture.md): the shadow store is firmware-private — carve
     // it out of every mapped range so the guest cannot even translate it
-    // (reserved-memory/no-map semantics, docs/05 §4).
+    // (reserved-memory/no-map semantics, docs/01-architecture.md).
     let hole = (
         crate::ctx().facts.ghost.shadow_base,
         crate::ctx().facts.ghost.shadow_base + crate::ctx().facts.ghost.shadow_size,
@@ -110,10 +110,10 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     }
     ranges = carved_ranges;
 
-    // Protected windows (docs/06 §4 GRM): the board's storage-MMIO ranges
+    // Protected windows (docs/09-security-model.md GRM): the board's storage-MMIO ranges
     // become no-access stage-2 pages — guest touches fault to EL2 and are
     // logged by the monitor. The ghost backing store joins them: it is the
-    // hidden read-only "device" (docs/05 M0/M2) — guest writes are logged
+    // hidden read-only "device" (docs/01-architecture.md/M2) — guest writes are logged
     // and skipped, reads park. S2_SELFTEST adds one RO page for the
     // bring-up fault check.
     let mut prot_v: alloc::vec::Vec<gl_guard::stage2::ProtectedRange> = crate::ctx()
@@ -159,7 +159,7 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         emit(console, "G3: stage2 table alloc failed\r\n");
         return true;
     }
-    // SAFETY: `ptr` is a live tables_size() allocation from the global
+    // SAFETY: `ptr` is a live tables_size allocation from the global
     // allocator; used only as the table image until the EL drop (which
     // never returns to this frame's caller in the normal sense — the code
     // continues at EL1 and keeps using the same memory).
@@ -169,7 +169,7 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // Register the GRM windows with the EL2 fault monitor BEFORE stage-2
     // goes live so the first protected access is already classified. The
     // ghost backing store is registered too: direct guest writes to the
-    // "device" are blocked attempts worth logging (docs/06 §4).
+    // "device" are blocked attempts worth logging (docs/09-security-model.md).
     let mut prot_windows = alloc::vec::Vec::new();
     prot_windows.extend_from_slice(crate::ctx().facts.grm_protected);
     prot_windows.push((
@@ -202,7 +202,7 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         console.write(&line);
     }
 
-    // Arm the Ghost-blk service (docs/05 M2): gl-ghost engine over the RAM
+    // Arm the Ghost-blk service (docs/01-architecture.md): gl-ghost engine over the RAM
     // backing + reserved shadow region. Runs at EL2h pre-drop; the monitor
     // serves guest HVCs after handoff.
     match crate::ghost::init() {

@@ -1,6 +1,6 @@
-# Ghost Layer (docs/05): copy-on-write RAM layer in front of a read-only
+# Ghost Layer (docs/01-architecture.md): copy-on-write RAM layer in front of a read-only
 # backing device. Host-testable core (AP-5); the type system keeps every write
-# path away from the backing (INV-1): we depend on BlockRead only.
+# path away from the backing: we depend on BlockRead only.
 [package]
 name = "gl-ghost"
 version = "0.1.0"

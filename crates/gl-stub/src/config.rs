@@ -1,9 +1,9 @@
-//! Stub config block (docs/18 §4): the boot-key window settings baked into
-//! the image at inject time (`gl patch --boot-key … --timeout …`, ADR-0014 —
+//! Stub config block (docs/02-components.md): the boot-key window settings baked into
+//! the image at inject time (`gl patch --boot-key … --timeout …`, docs/10-design-decisions.md —
 //! no runtime config writes in v1).
 //!
 //! 64 bytes, CRC32C over bytes 0..0x3C. A corrupt/missing block **fails
-//! open** (PT-5, INV-11): the defaults are used and the boot still passes
+//! open**: the defaults are used and the boot still passes
 //! through to the original kernel — placement (target/size) is structural,
 //! outside this block, so a corrupt config can never break normal boot.
 
@@ -11,12 +11,12 @@ use crate::crc32c::crc32c;
 use crate::layout::CONFIG_MAGIC;
 use gl_hal::Keys;
 
-/// Block version (bump on layout change, docs/18 §4).
+/// Block version (bump on layout change, docs/02-components.md).
 pub const CONFIG_VERSION: u16 = 1;
 /// CRC field offset: everything before it is covered by the CRC32C.
 const CRC_OFFSET: usize = 0x3C;
 
-/// Language of the baked window message (docs/18 §4 `language`).
+/// Language of the baked window message (docs/02-components.md `language`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lang {
     #[default]
@@ -40,7 +40,7 @@ impl Lang {
     }
 }
 
-/// Baked boot-key window configuration (docs/18 §4 table).
+/// Baked boot-key window configuration (docs/02-components.md table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StubConfig {
     /// Key (or combination mask) that opens GLB mode; default `vol_up`.
@@ -53,7 +53,7 @@ pub struct StubConfig {
     pub language: Lang,
     /// Whether a key held before the window counts as a press.
     pub detect_held: bool,
-    /// Message bitmap offset from image start (0 = none; P0-18 bakes these).
+    /// Message bitmap offset from image start (0 = none; bakes these).
     pub msg_offset: u32,
     /// Message bitmap size in bytes (0 = none).
     pub msg_len: u32,
@@ -66,12 +66,12 @@ pub struct StubConfig {
 impl Default for StubConfig {
     fn default() -> Self {
         Self {
-            key: Keys::VOL_UP,  // docs/18 §4: key = vol_up
-            timeout_ms: 2000,   // docs/18 §4: timeout_ms = 2000
-            show_message: true, // docs/18 §4: show_message = true
-            language: Lang::Ar, // docs/18 §4: language = ar
+            key: Keys::VOL_UP,  // docs/02-components.md: key = vol_up
+            timeout_ms: 2000,   // docs/02-components.md: timeout_ms = 2000
+            show_message: true, // docs/02-components.md: show_message = true
+            language: Lang::Ar, // docs/02-components.md: language = ar
             detect_held: false, // per-device; conservative default
-            msg_offset: 0,      // bitmaps land with P0-18
+            msg_offset: 0,      // bitmaps land with
             msg_len: 0,
             msg_width: 0,
             msg_height: 0,
@@ -102,8 +102,8 @@ impl StubConfig {
     }
 
     /// Decode a block read from the image. Unknown version or bad CRC returns
-    /// the defaults (fail-open, PT-5): the boot must proceed normally.
-    // spec: 18-install §5 PT-5 (fail-open) + §4 (baked settings)
+    /// the defaults (fail-open): the boot must proceed normally.
+    // spec: docs/02-components.md (fail-open), (baked settings)
     #[must_use]
     pub fn decode(bytes: &[u8]) -> Self {
         if bytes.len() != 64 || &bytes[..8] != CONFIG_MAGIC {
@@ -137,7 +137,7 @@ impl StubConfig {
     }
 
     /// `true` when a baked message bitmap should be drawn this boot
-    /// (docs/18 §4: no message when the window is disabled via timeout 0).
+    /// (docs/02-components.md: no message when the window is disabled via timeout 0).
     #[must_use]
     pub fn wants_message(&self, fb_present: bool) -> bool {
         self.show_message && fb_present && self.timeout_ms > 0 && self.msg_len > 0
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn encode_decode_roundtrip() {
-        // spec: 18-install §4 (baked window settings)
+        // spec: docs/02-components.md (baked window settings)
         let cfg = StubConfig {
             key: Keys::VOL_UP.union(Keys::VOL_DOWN),
             timeout_ms: 3500,
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn corrupt_block_fails_open_to_defaults() {
-        // spec: 18-install §5 PT-5 (any stub error passes through)
+        // spec: docs/02-components.md (any stub error passes through)
         let mut block = StubConfig {
             timeout_ms: 7777,
             ..StubConfig::default()
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn message_only_when_window_and_bitmap_exist() {
-        let cfg = StubConfig::default(); // msg_len = 0 → no draw until P0-18
+        let cfg = StubConfig::default(); // msg_len = 0 → no draw until 
         assert!(!cfg.wants_message(true));
         let with_msg = StubConfig {
             msg_len: 100,

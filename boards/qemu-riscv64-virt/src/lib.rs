@@ -1,10 +1,10 @@
-//! qemu-riscv64-virt Board Package (ADR-0022): Device B — RISC-V 64 on the
+//! qemu-riscv64-virt Board Package (docs/10-design-decisions.md): Device B — RISC-V 64 on the
 //! QEMU `virt` machine, ns16550 console (not PL011), different memory map.
 //!
 //! The device description is DATA: `profile.yaml` compiles to `profile.glp`
 //! (embedded below) which the firmware decodes at boot. `FACTS` carries only
 //! BSP glue with no schema field. All addresses UNVERIFIED until the first
-//! measured boot (INV-9) — see profile.yaml tags.
+//! measured boot — see profile.yaml tags.
 
 #![no_std]
 
@@ -19,7 +19,7 @@ pub const PROFILE_GLP: &[u8] = include_bytes!("../profile.glp");
 /// `profile.yaml` `console.primary.base`.
 pub const EARLY_CONSOLE_BASE: u64 = 0x1000_0000;
 
-/// BSP facts with no Device Profile schema field (ADR-0023). No staged DTB
+/// BSP facts with no Device Profile schema field (docs/10-design-decisions.md). No staged DTB
 /// fallback is needed: the RISC-V boot flow passes the FDT pointer in a1
 /// and QEMU's `-kernel` ELF path does provide it (UNVERIFIED until first
 /// boot — if x0/a1 handover differs, this is where the fix lands).

@@ -1,4 +1,4 @@
-//! qemu-virt-aarch64 Board Package (docs/08 §4, ADR-0022).
+//! qemu-virt-aarch64 Board Package (docs/02-components.md, docs/10-design-decisions.md).
 //!
 //! The device description is DATA: `profile.yaml` compiles to `profile.glp`
 //! (embedded below) which the firmware decodes at boot — the runtime never
@@ -7,7 +7,7 @@
 //! cmdline, ghost/GRM bring-up windows). Everything here is UNVERIFIED until
 //! measured against QEMU's generated DTB — see profile.yaml tags.
 //!
-//! spec: 08-hal §4 (Board builds services from the profile)
+//! spec: docs/02-components.md (Board builds services from the profile)
 
 #![no_std]
 
@@ -21,23 +21,23 @@ pub const PROFILE_GLP: &[u8] = include_bytes!("../profile.glp");
 /// Console base for PRE-PROFILE tools only (gl-stub PT-*): the stub runs
 /// before any `.glp` decode exists, so the board exports the raw base here.
 /// MUST match `profile.yaml` `console.primary.base` — the profile stays
-/// authoritative for the firmware itself (INV-6). MEASURED on QEMU 10.0.13.
+/// authoritative for the firmware itself. MEASURED on QEMU 10.0.13.
 pub const EARLY_CONSOLE_BASE: u64 = 0x0900_0000;
 
-/// BSP facts with no Device Profile schema field (ADR-0023). All addresses
+/// BSP facts with no Device Profile schema field (docs/10-design-decisions.md). All addresses
 /// UNVERIFIED until measured — see the original board constants' notes.
 pub const FACTS: BspFacts = BspFacts {
     // Machine-DTB staging address for the ELF `-kernel` path: QEMU passes
     // x0 = 0 AND writes no DTB there, so `cargo xtask qemu` stages the
     // machine DTB at this address via a loader device and the firmware
-    // falls back to it for S2. MEASURED on the raw/Image path (P0-17:
+    // falls back to it for S2. MEASURED on the raw/Image path (:
     // `x0 = 0x48000000`).
     staged_dtb: 0x4800_0000,
     // Default guest cmdline for base bring-up (the profile has no
     // `handoff.cmdline_presets` yet; the GL-Link session supplies the real
     // one at S5).
     guest_cmdline: "console=ttyAMA0",
-    // Ghost-blk bring-up windows (docs/05 M2, docs/06 §4 G3): HVC mailbox,
+    // Ghost-blk bring-up windows (docs/01-architecture.md, docs/09-security-model.md G3): HVC mailbox,
     // hidden read-only backing store, firmware-private shadow store and
     // the M1 Materialized guest-visible window. All inside the DTB RAM
     // region, clear of `image_addrs`; UNVERIFIED placement — a production
@@ -53,7 +53,7 @@ pub const FACTS: BspFacts = BspFacts {
         mat_lba: 0,
         mat_blocks: 256,
     },
-    // GRM stage-2 protected windows (docs/06 §4 G3), page-rounded for the
+    // GRM stage-2 protected windows (docs/09-security-model.md G3), page-rounded for the
     // 4 KiB stage-2 granule: the vblk0 virtio-mmio registers at 0x0a003e00
     // (UNVERIFIED device order) sit inside the 0x0a003000 page; guest access
     // faults to EL2 and is logged by the GRM monitor (`GRM.blk`). Mirrors

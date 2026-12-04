@@ -1,4 +1,4 @@
-//! ghost-kernel — bring-up guest kernel (docs/05 M2, docs/06 §4 G3).
+//! ghost-kernel — bring-up guest kernel (docs/01-architecture.md, docs/09-security-model.md G3).
 //!
 //! Plays the role the spec's `guest/` ghost-blk module plays on phones:
 //! a block-device driver over the GRM-resident Ghost Layer (HVC mailbox
@@ -7,7 +7,7 @@
 //! GHOST_BACKING_BASE — COW writes land in the EL2 shadow, reads fall
 //! through to backing until shadowed.
 //!
-//! spec: 05-ghost §3 (M2) + §5 (I/O semantics) + 06-guard §4 (G3 GRM)
+//! spec: docs/01-architecture.md (M2), (I/O semantics) + docs/09-security-model.md (G3 GRM)
 
 #![no_std]
 #![no_main]
@@ -38,7 +38,7 @@ const F_WRITE: u32 = 2;
 const F_STATUS: u32 = 5;
 const F_CHECKPOINT: u32 = 6;
 const F_ROLLBACK: u32 = 7;
-const F_PUMP: u32 = 9; // ring doorbell (docs/05 §3 shared ring + notify)
+const F_PUMP: u32 = 9; // ring doorbell (docs/01-architecture.md shared ring + notify)
 const F_PROMOTE: u32 = 10; // checkpoint→backing write-back
 const PROMOTE_TOKEN: u64 = 0x5052_4F4D; // "PROM" — explicit-confirm analog
 
@@ -138,7 +138,7 @@ static ALLOC: Bump = Bump {
 };
 
 // ---------------------------------------------------------------------------
-// ghost-blk driver — the guest-side half of the M2 device (docs/05 §3).
+// ghost-blk driver — the guest-side half of the M2 device (docs/01-architecture.md).
 // ---------------------------------------------------------------------------
 
 /// One ghost-blk HVC: x0 = "GHOS"<<32 | func; mailbox meta fields are
@@ -206,7 +206,7 @@ fn mbx_init() {
 
 /// The ghost-blk block device: 4 KiB blocks over the GRM Ghost Layer.
 /// Reads go through the shadow→backing chain inside EL2; writes land in
-/// the COW shadow (INV-1: backing is never written — it can't be, the
+/// the COW shadow (backing is never written — it can't be, the
 /// stage-2 map denies it).
 struct GhostBlk;
 
@@ -261,7 +261,7 @@ impl BlockRead for GhostBlk {
         if lba + n as u64 > NBLOCKS {
             return Err(BlkError::BadLba);
         }
-        // Ring path (docs/05 §3): enqueue ≤32 READ ops, ONE hvc doorbell,
+        // Ring path (docs/01-architecture.md): enqueue ≤32 READ ops, ONE hvc doorbell,
         // then harvest each slot's status + data page.
         let mut done = 0usize;
         while done < n {
@@ -508,7 +508,7 @@ pub extern "C" fn kmain() {
         Err(_) => line("GK.ring FAIL"),
     }
 
-    // --- Promote proof (docs/05 §9) -------------------------------------
+    // --- Promote proof (docs/01-architecture.md) -------------------------------------
     // checkpoint → COW-write lba 401 → promote(current view) writes the
     // overlay into backing → rollback drops the shadow entry → the read
     // now falls through to backing and must return the promoted bytes.

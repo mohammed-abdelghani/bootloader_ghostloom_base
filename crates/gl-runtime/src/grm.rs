@@ -1,17 +1,17 @@
-//! GRM runtime monitor (docs/06 §4 G3): the EL2-resident half of the
+//! GRM runtime monitor (docs/09-security-model.md G3): the EL2-resident half of the
 //! stage-2 guard. `arch/aarch64/el2_vectors.S` saves the interrupted
 //! context and calls [`gl_grm_fault`]; this module classifies the fault,
-//! logs every blocked guest attempt (spec: «يمنع الوصول ... ويرصد
+//! logs every blocked guest attempt (spec: «يمنع الوصول... ويرصد
 //! المحاولات — كل محاولة محجوبة»), and decides the resume action.
 //!
 //! Policy:
 //! - Guest access inside a protected window → `GRM.blk` log; a *write*
-//!   (data-abort WnR) is skipped (`ELR += 4`, guest survives); a read or
-//!   an instruction fetch parks — we never fabricate a value.
+//! (data-abort WnR) is skipped (`ELR += 4`, guest survives); a read or
+//! an instruction fetch parks — we never fabricate a value.
 //! - HVC/SMC → PSCI passthrough: every function returns
-//!   `PSCI_NOT_SUPPORTED` and the guest continues (spec: «يجب أن يمرّر
-//!   PSCI»; -smp 1 guests make no power calls anyway).
-//! - Anything else → `G3FLT` dump + park (fail-safe, docs/06 §8).
+//! `PSCI_NOT_SUPPORTED` and the guest continues (spec: «يجب أن يمرّر
+//! PSCI»; -smp 1 guests make no power calls anyway).
+//! - Anything else → `G3FLT` dump + park (fail-safe, docs/09-security-model.md).
 //!
 //! Runs at EL2h on the dedicated monitor stack; no alloc, no locks.
 
@@ -27,7 +27,7 @@ static PROT_END: [AtomicU64; gl_guard::stage2::MAX_PROTECTED] =
 static PROT_LEN: AtomicUsize = AtomicUsize::new(0);
 
 /// Monitor-print UART base — written once by `stage2::install_if_el2` from
-/// the profile console (`console.primary`), never a board constant (INV-6).
+/// the profile console (`console.primary`), never a board constant.
 /// The GRM print path is PL011-specific; 0 = monitor prints disabled.
 #[cfg(target_arch = "aarch64")]
 #[unsafe(no_mangle)]
@@ -71,8 +71,8 @@ fn in_protected(ipa: u64) -> bool {
 }
 
 // Frame layout written by el2_vectors.S (offsets in bytes):
-//   x0..x29 @ 0..232, x30 @ 240, esr @ 248, elr @ 256, far @ 264,
-//   spsr @ 272, action @ 280.
+//  x0..x29 @ 0..232, x30 @ 240, esr @ 248, elr @ 256, far @ 264,
+//  spsr @ 272, action @ 280.
 const F_ESR: usize = 248 / 8;
 const F_ELR: usize = 256 / 8;
 const F_FAR: usize = 264 / 8;
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
         match ec {
             EC_DATA_ABORT_LOWER | EC_INSN_ABORT_LOWER => {
                 if in_protected(far) {
-                    // GRM: every blocked attempt is recorded (docs/06 §4).
+                    // GRM: every blocked attempt is recorded (docs/09-security-model.md).
                     print_str("GRM.blk esr=");
                     print_hex(esr);
                     print_str(" elr=");
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
                 }
             }
             EC_HVC => {
-                // Ghost-blk (docs/05 M2): x0 = "GHOS"<<32 | func → the
+                // Ghost-blk (docs/01-architecture.md): x0 = "GHOS"<<32 | func → the
                 // mailbox service; anything else is a PSCI call.
                 let x0 = *frame;
                 if crate::ghost::is_ghost_x0(x0) {

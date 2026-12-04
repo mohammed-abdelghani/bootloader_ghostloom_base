@@ -1,4 +1,4 @@
-//! `gl-simdev --device <name>` (ADR-0025): run a software-simulated GhostLoom
+//! `gl-simdev --device <name>` (docs/10-design-decisions.md): run a software-simulated GhostLoom
 //! device on the host. The device side of GL-Link is the *real*
 //! [`gl_link::DeviceSession`] — the same code the firmware runs — driven by
 //! a `ByteLink` over TCP and an in-memory [`ImageSink`]. Everything that
@@ -6,16 +6,16 @@
 //! listen address, console sink, session/fault knobs.
 //!
 //! Usage:
-//!   gl-simdev --device <name> [--listen ADDR:PORT]
-//!   gl run <name> --link tcp:127.0.0.1:PORT ...   (from another terminal)
+//! gl-simdev --device <name> [--listen ADDR:PORT]
+//! gl run <name> --link tcp:127.0.0.1:PORT... (from another terminal)
 //!
 //! `sim-device.yaml` (kind: software):
-//!   listen:   "127.0.0.1:4747"   — bind address (gl-simdev listens; the
-//!                                  host CLI connects, like QEMU -serial tcp)
-//!   console:  stderr|none        — where device Console output goes
-//!   sessions: 1                  — max accepted sessions (default: unlimited)
-//!   faults.drop_after_rx_bytes: N — close the link after N received bytes
-//!                                  (disconnect-mid-upload scenario)
+//! listen: "127.0.0.1:4747" — bind address (gl-simdev listens; the
+//! host CLI connects, like QEMU -serial tcp)
+//! console: stderr|none — where device Console output goes
+//! sessions: 1 — max accepted sessions (default: unlimited)
+//! faults.drop_after_rx_bytes: N — close the link after N received bytes
+//! (disconnect-mid-upload scenario)
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -190,7 +190,7 @@ impl ImageSink for MemSink {
 }
 
 /// `ByteLink` wrapper that closes the transport after `limit` received
-/// bytes — the `drop_after_rx_bytes` disconnect fault (ADR-0025).
+/// bytes — the `drop_after_rx_bytes` disconnect fault (docs/10-design-decisions.md).
 struct DropLink {
     inner: TcpLink,
     rx: u64,
@@ -365,7 +365,7 @@ fn main() {
         eprintln!("gl-simdev: session from {peer}");
         served += 1;
         // Sequential sessions: DeviceSession is !Sync state; one host link
-        // at a time is the documented sim model (docs/10 §1).
+        // at a time is the documented sim model (docs/07-gl-link-and-host-tools.md).
         if let Err(e) = run_session(stream, info, &spec) {
             eprintln!("gl-simdev: {e}");
         }

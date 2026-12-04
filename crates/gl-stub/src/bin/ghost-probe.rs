@@ -1,4 +1,4 @@
-//! Ghost-blk probe guest (docs/05 M2): plays the role of the ghost-blk
+//! Ghost-blk probe guest (docs/01-architecture.md): plays the role of the ghost-blk
 //! kernel module — issues HVC calls into the GRM-resident Ghost Layer and
 //! verifies read-your-writes + backing fallthrough. All logic is in
 //! `ghost_probe.S`; this bin only assembles it. Linked with

@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Trace & chaos nucleus tests (F-080/F-081).
-//! spec: 05-ghost §13 — trace/replay reproduces state deterministically;
-//! chaos corrupts the served copy only and never the backing (INV-1).
+//! Trace & chaos nucleus tests.
+//! spec: docs/01-architecture.md — trace/replay reproduces state deterministically;
+//! chaos corrupts the served copy only and never the backing.
 
 use std::vec::Vec;
 

@@ -1,4 +1,4 @@
-//! ghost-port-proof board package (ADR-0022): BSP facts + boot glue the
+//! ghost-port-proof board package (docs/10-design-decisions.md): BSP facts + boot glue the
 //! firmware consumes via `init_device`.
 //!
 //! Device: QEMU `raspi4b` (Raspberry Pi 4B) — a REAL board, not the `virt`
@@ -8,7 +8,7 @@
 //! VideoCore boot parameters, NOT a DTB.
 //!
 //! All addresses below are MEASURED from `info mtree` on QEMU 10.0.13
-//! (INV-9). See HARDWARE.md for the measurement log.
+//!. See HARDWARE.md for the measurement log.
 #![no_std]
 
 use gl_hal::device::{BspFacts, DeviceDesc};
@@ -57,9 +57,9 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/machine_dtb.s"))
 
 #[cfg(target_arch = "aarch64")]
 core::arch::global_asm!(
-    // `.text.el3boot` is placed FIRST in .text by linker.ld: QEMU's
+    // `.text.el3boot` is placed FIRST in.text by linker.ld: QEMU's
     // raspi4b -kernel path enters at the kernel load base (ELR measured at
-    // 0x40080000 = .text start), not e_entry — the stub must own that
+    // 0x40080000 =.text start), not e_entry — the stub must own that
     // address so both entry conventions land here.
     ".section .text.el3boot",
     ".balign 4",

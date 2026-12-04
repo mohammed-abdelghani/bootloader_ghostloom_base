@@ -1,11 +1,11 @@
-//! `ui-sim` — GLB UI host simulator (F-075 + F-083, docs/19 §8).
+//! `ui-sim` — GLB UI host simulator docs/02-components.md).
 //! Renders the home screen in theme/direction combinations and writes PNG
 //! screenshots; injects key/touch sequences to demonstrate interaction.
 //! Device identity and dimensions usually arrive via `cargo xtask ui-sim`
-//! from the board's `build.prop` (F-090, docs/21).
+//! from the board's `build.prop` (docs/03-building.md).
 //!
 //! USAGE: ui-sim --out <dir> [--width W --height H] [--lang ar|en|both]
-//!                [--device NAME] [--manufacturer NAME]
+//! [--device NAME] [--manufacturer NAME]
 
 use std::process::ExitCode;
 

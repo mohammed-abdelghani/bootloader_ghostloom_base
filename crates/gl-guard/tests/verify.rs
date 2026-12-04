@@ -1,6 +1,6 @@
 //! G0 Verify nucleus tests: CLEAN on untouched backing, TAMPERED with exact
-//! first-differing LBA after any external write (docs/05 §9 + docs/06 §8).
-//! spec: 05-ghost §9 + 06-guard §4 §8
+//! first-differing LBA after any external write (docs/01-architecture.md + docs/09-security-model.md).
+//! spec: docs/01-architecture.md + docs/09-security-model.md
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -51,7 +51,7 @@ fn tampered_reports_first_differing_lba() {
     let plan = Verifier::pre_verify(&mut backing, &ranges).unwrap_or_else(|e| panic!("{e:?}"));
 
     // a write inside range 1 (LBA 25) — simulated guest escape (the negative
-    // test of docs/14 §4 C-08 shape)
+    // test of docs/04-development.md C-08 shape)
     backing.data[25 * 512 + 100] ^= 0xFF;
     let outcome = Verifier::post_verify(&mut backing, &plan).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(

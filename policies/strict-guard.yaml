@@ -1,4 +1,4 @@
-# Policy Pack: strict-guard — أقصى تشدّد للبيئات الحساسة (P5-08)
+# Policy Pack: strict-guard — أقصى تشدّد للبيئات الحساسة
 name: strict-guard
 version: 1
 description: "أقصى حماية: G1+، تعرّض Ghost ≤ M1، USB gadget إلزامي، بلا headless، بلا وضع Install"

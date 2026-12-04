@@ -1,21 +1,21 @@
 /*
- * arch/aarch64/stub_tramp.S — GLB stub trampoline (docs/18 §2–5, P0-17).
+ * arch/aarch64/stub_tramp.S — GLB stub trampoline (docs/02-components.md).
  *
  * The stock bootloader loads this image as "the kernel" (it starts with a
  * valid arm64 Image header) and enters at its first byte. The trampoline:
- *   1. saves the handoff registers (PT-2),
- *   2. parks secondary cores + zeroes BSS + sets the stack (own state only),
- *   3. calls the Rust decision (`gl_stub_decide`: key window + placement),
- *   4. PassThrough → cleans the copied range to PoC (PT-4), restores x0–x3
- *      exactly as received, and branches to the kernel (same EL, MMU/cache
- *      state untouched — PT-2),
- *   5. GlbMode/Fatal → the Rust side printed its marker; park (fail-safe).
+ * 1. saves the handoff registers,
+ * 2. parks secondary cores + zeroes BSS + sets the stack (own state only),
+ * 3. calls the Rust decision (`gl_stub_decide`: key window + placement),
+ * 4. PassThrough → cleans the copied range to PoC, restores x0–x3
+ * exactly as received, and branches to the kernel (same EL, MMU/cache
+ * state untouched),
+ * 5. GlbMode/Fatal → the Rust side printed its marker; park (fail-safe).
  *
- * Register-state assumptions (docs/20 §2): entered per the arm64 boot
+ * Register-state assumptions (docs/03-building.md): entered per the arm64 boot
  * protocol — x0 = DTB (physical), x1–x3 as handed over, interrupts masked,
- * MMU/D-cache state per protocol, other cores parked (docs/04 §2). Nothing
- * here enables the MMU, caches, or any peripheral (INV-2: inherit, don't
- * init). No allocator is ever linked (PT-1).
+ * MMU/D-cache state per protocol, other cores parked (docs/01-architecture.md). Nothing
+ * here enables the MMU, caches, or any peripheral ( inherit, don't
+ * init). No allocator is ever linked.
  *
  * Position independence: every image-relative access uses `adr` (PC-relative,
  * ±1 MiB), so the image runs wherever the bootloader loads the kernel field.
@@ -24,15 +24,15 @@
  *
  * x19–x22 hold the handoff x0–x3 across the Rust call (callee-saved per the
  * Rust ABI); x23 holds the kernel target across the cache clean.
- */
+*/
 
     .section .image.header, "ax"
     .global _stub_entry
 _stub_entry:
-    /* Linux arm64 Image header (docs/04 §4.1): 64 bytes, magic at 0x38. */
+    /* Linux arm64 Image header (docs/01-architecture.md): 64 bytes, magic at 0x38. */
     b       stub_code               /* 0x00: code0 — branch to the first byte of code */
     .word   0                       /* 0x04: code1 (unused) */
-    .quad   0x80000                 /* 0x08: text_offset — board load address, UNVERIFIED until the QEMU run (P0-09) */
+    .quad   0x80000                 /* 0x08: text_offset — board load address, UNVERIFIED until the QEMU run */
     .quad   0                       /* 0x10: image_size — patched by assemble-stub */
     .quad   0                       /* 0x18: flags */
     .quad   0                       /* 0x20: res2 */
@@ -44,20 +44,20 @@ _stub_entry:
     .section .image.target, "aw"
     .global __stub_target
 __stub_target:
-    .quad   0                       /* 0x40: kernel target — patched by assemble-stub (structural, CRC-free: PT-5) */
+    .quad   0                       /* 0x40: kernel target — patched by assemble-stub (structural, CRC-free:) */
     .global __stub_kernel_size
 __stub_kernel_size:
     .quad   0                       /* 0x48: kernel blob size — patched by assemble-stub */
 
     .section .text.stub, "ax"
 stub_code:
-    /* save the handoff registers before anything clobbers them (PT-2) */
+    /* save the handoff registers before anything clobbers them */
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
     mov     x22, x3
 
-    /* park secondary cores: only CPU0 proceeds (entry contract, docs/04 §2) */
+    /* park secondary cores: only CPU0 proceeds (entry contract, docs/01-architecture.md) */
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
     cmp     x1, #0
@@ -78,8 +78,8 @@ stub_code:
     mov     sp, x28
 
     /* Rust decision: x0 = image base, x1 = config/blob start, x2 = &slot.
-       Returns x0 = action (0 = PassThrough, 1 = GlbMode, 2 = fatal); for
-       PassThrough the target address is written through x2. */
+ Returns x0 = action (0 = PassThrough, 1 = GlbMode, 2 = fatal); for
+ PassThrough the target address is written through x2. */
     adr     x0, __stub_image_start
     adr     x1, __stub_blob_start
     sub     sp, sp, #16
@@ -88,13 +88,13 @@ stub_code:
     cbz     x0, 5f
 
     /* GlbMode / FatalHalt: the Rust side already printed its marker. Park
-       fail-safe (INV-5): the stock bootloader is untouched, so hardware
-       fastboot/recovery keys remain available. */
+ fail-safe: the stock bootloader is untouched, so hardware
+ fastboot/recovery keys remain available. */
     add     sp, sp, #16
 6:  wfe
     b       6b
 
-5:  /* PassThrough (PT-2…PT-4) */
+5:  /* PassThrough (…) */
     ldr     x23, [sp]               /* kernel target from the stack slot */
     add     sp, sp, #16
     /* clean the copied range to PoC: [target, target + size) */
@@ -103,7 +103,7 @@ stub_code:
     ldr     x1, [x1]
     bl      stub_clean_range_poc    /* clobbers x9–x15 only; x19–x23 callee-saved */
     /* restore the handoff registers exactly as received and jump. The
-       same-EL branch leaves PSTATE (EL, DAIF, MMU, caches) untouched (PT-2). */
+ same-EL branch leaves PSTATE (EL, DAIF, MMU, caches) untouched. */
     mov     x0, x19
     mov     x1, x20
     mov     x2, x21
@@ -112,11 +112,11 @@ stub_code:
 
 /*
  * stub_clean_range_poc — clean [x0, x0 + x1) to the point of coherency and
- * invalidate the I-cache (PT-4). Surgical: only the bytes we just copied
+ * invalidate the I-cache. Surgical: only the bytes we just copied
  * need coherency. With D-cache off at entry (boot protocol) the DC CVAC
  * loop is a no-op; with a cache-on previous stage it is required.
  * Clobbers x9–x15.
- */
+*/
 stub_clean_range_poc:
     cbz     x1, 8f                  /* nothing copied — nothing to clean */
     mrs     x10, ctr_el0

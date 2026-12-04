@@ -1,6 +1,6 @@
 //! Arch bring-up (S1/S2): entry asm, early console bootstrap, DTB helpers.
 //! Linker symbols (`__bss_start`, `__bss_end`, `__stack_top`, `__payload_*`)
-//! come from the board's linker script (docs/13 §6) — never hard-coded (INV-6).
+//! come from the board's linker script (docs/04-development.md) — never hard-coded.
 
 use crate::handoff::LinkerSymbols;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -21,18 +21,18 @@ unsafe extern "C" {
 
 /// Console base registered once the profile-driven console is built — the
 /// MMU enable path sanity-checks that this MMIO address stays on a Device
-/// slot (a cacheable UART mapping would stall, INV-5). 0 before S2.
+/// slot (a cacheable UART mapping would stall). 0 before S2.
 static EARLY_CONSOLE_BASE: AtomicU64 = AtomicU64::new(0);
 
 /// The registered early-console base (0 before registration) — the MMU
 /// enable path sanity-checks that this MMIO address stays on a Device slot
-/// (a cacheable UART mapping would stall, INV-5).
+/// (a cacheable UART mapping would stall).
 pub fn early_console_base() -> u64 {
     EARLY_CONSOLE_BASE.load(Ordering::Acquire)
 }
 
 /// One UART device: the two console/link parts the profile can name today
-/// (docs/07 `console.primary.type`). Both implement `Console` + `ByteLink`
+/// (docs/06-device-profile-reference.md `console.primary.type`). Both implement `Console` + `ByteLink`
 /// so the same object can serve the R0 banner and the GL-Link session.
 pub enum Uart {
     Pl011(gl_drivers::Pl011Uart),
@@ -76,9 +76,9 @@ impl gl_hal::ByteLink for Uart {
 }
 
 /// The R0 console: profile-declared UART, allowlisted by the profile's
-/// `hw_touch_allowlist` (+ the console range itself). Allocation-light on
+/// `hw_touch_allowlist` ( the console range itself). Allocation-light on
 /// purpose: it is built right after the profile decode, before the heap.
-// spec: 08-hal §6 R0 (banner printed on the profile console)
+// spec: docs/02-components.md R0 (banner printed on the profile console)
 pub enum EarlyConsole {
     Null(NullConsole),
     Uart(alloc::boxed::Box<Uart>),
@@ -124,7 +124,7 @@ fn mmio_allowlist(profile: &gl_profile::Profile, console_base: u64) -> gl_driver
 }
 
 /// Build the UART named by `console` (`type`/`base` from the profile).
-/// `inherited` mode: no configuration, INV-2.
+/// `inherited` mode: no configuration,.
 fn uart_for(kind: &str, base: u64, allow: gl_drivers::Allowlist) -> Option<Uart> {
     match kind {
         "pl011" => Some(Uart::Pl011(gl_drivers::Pl011Uart::inherited(base, allow))),
@@ -137,7 +137,7 @@ fn uart_for(kind: &str, base: u64, allow: gl_drivers::Allowlist) -> Option<Uart>
 
 /// The profile's primary console as a `Console` (R0 banner + logs).
 /// `Null` before the device context exists (panic path) or when the profile
-/// names no known console — graceful degradation, never a guess (INV-6).
+/// names no known console — graceful degradation, never a guess.
 pub fn early_console() -> EarlyConsole {
     let Some(ctx) = crate::try_ctx() else {
         return EarlyConsole::Null(NullConsole);
@@ -177,7 +177,7 @@ impl gl_hal::Console for NullConsole {
     }
 }
 
-/// Read the linker symbols once (docs/04 §2: load_addr from the script).
+/// Read the linker symbols once (docs/01-architecture.md: load_addr from the script).
 pub fn symbols() -> LinkerSymbols {
     // addr_of! on linker symbols: addresses only, never dereferences.
     LinkerSymbols {
@@ -194,7 +194,7 @@ pub fn symbols() -> LinkerSymbols {
 /// # Safety
 ///
 /// The previous stage guarantees the pointer per the entry contract
-/// (docs/04 §2); the caller bounds the length.
+/// (docs/01-architecture.md); the caller bounds the length.
 pub unsafe fn slice_at(ptr: u64, len: usize) -> &'static [u8] {
     unsafe { core::slice::from_raw_parts(ptr as *const u8, len) }
 }
@@ -202,7 +202,7 @@ pub unsafe fn slice_at(ptr: u64, len: usize) -> &'static [u8] {
 /// R1 support: extract RAM regions from the DTB `/memory` node. Allocation-
 /// free (fixed capacity): runs before the heap exists (S2 ordering — the
 /// heap itself is sized FROM these regions).
-// spec: 04-boot §3 (memory discovery from DTB)
+// spec: docs/01-architecture.md (memory discovery from DTB)
 pub const MAX_RAM_REGIONS: usize = 8;
 
 pub fn ram_regions(tree: &gl_fdt::DeviceTree) -> [(u64, u64); MAX_RAM_REGIONS] {

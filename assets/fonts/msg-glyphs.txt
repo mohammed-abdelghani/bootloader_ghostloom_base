@@ -1,16 +1,16 @@
 // msg-glyphs — hand-drawn pixel glyphs for the baked boot-key window message
-// (docs/18 §4). GhostLoom original, CC0-1.0 (see assets/LICENSES.md).
+// (docs/02-components.md). GhostLoom original, CC0-1.0 (see assets/LICENSES.md).
 //
 // Format (parsed by gl-stub/src/message.rs, host-side asset builder):
-//   font <name>
-//   height <n>
-//   glyph <name> <joinR> <joinL> <scale> <width> <rows> <base>
-//   <rows> lines of <width> chars: '.' = empty, '#' = ink
+//  font <name>
+//  height <n>
+//  glyph <name> <joinR> <joinL> <scale> <width> <rows> <base>
+//  <rows> lines of <width> chars: '.' = empty, '#' = ink
 //
 // joinR = connects to the PREVIOUS glyph (Arabic: ink touches the right edge)
-// joinL = connects to the NEXT glyph   (Arabic: ink touches the left edge)
+// joinL = connects to the NEXT glyph (Arabic: ink touches the left edge)
 // scale = 1 native Arabic, 2 = the 5x7 Latin grid rendered 2x2.
-// base  = baseline row index inside the art. Arabic baseline row 10, join
+// base = baseline row index inside the art. Arabic baseline row 10, join
 // stroke row 6; the shaper picks iso/init/med/fin per neighbour classes.
 // NOTE: comments use '//' — art rows may legitimately start with '#'.
 

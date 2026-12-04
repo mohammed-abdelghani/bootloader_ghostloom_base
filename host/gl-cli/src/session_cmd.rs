@@ -1,5 +1,5 @@
 //! `gl session ls|show|export` — local session-package management
-//! (docs/11 §1, §5). The manifest is parsed host-side with the profile
+//! (docs/07-gl-link-and-host-tools.md). The manifest is parsed host-side with the profile
 //! YAML-subset parser (`gl_profile::yaml`, std only — the firmware never
 //! sees YAML). `replay` needs the GL-Link device session and is refused in
 //! `main.rs` until that loop lands.
@@ -91,7 +91,7 @@ pub fn session_dir(arg: &str) -> PathBuf {
     }
 }
 
-/// Parse `manifest.yaml` (docs/11 §5 subset emitted by
+/// Parse `manifest.yaml` (docs/07-gl-link-and-host-tools.md subset emitted by
 /// `gl_core::SessionManifest::to_yaml`) into display fields.
 #[allow(clippy::field_reassign_with_default)] // conditional manifest fields
 pub fn load_manifest(path: &Path) -> Result<ManifestInfo, String> {
@@ -233,7 +233,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<usize, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Session recording + replay (docs/11 §5 `.ghost` subset, host-side).
+// Session recording + replay (docs/07-gl-link-and-host-tools.md `.ghost` subset, host-side).
 //
 // A recording is a directory with `manifest.yaml` + `images/<name>` — the
 // replayable content of a `gl run` session. Device-side Black Box / Timeline
@@ -345,7 +345,7 @@ pub fn replay_session(dir: &Path, link: &str, timeout_secs: u64) -> Result<Strin
         .open_session(
             &gl_link::payload::SessionOpen {
                 // A replay is a NEW session — fresh UUIDv4, not the recorded
-                // one (docs/05 §4: ids are unique per session).
+                // one (docs/01-architecture.md: ids are unique per session).
                 session_id: crate::link_client::session_id_entropy(),
                 exposure,
                 on_full: gl_link::payload::ONFULL_SNAPSHOT_ABORT,
@@ -383,7 +383,7 @@ pub fn replay_session(dir: &Path, link: &str, timeout_secs: u64) -> Result<Strin
 }
 
 /// `gl duel A B` — compare two recorded sessions field-by-field plus a
-/// line-level diff of their `events.log` captures (docs/11 §1).
+/// line-level diff of their `events.log` captures (docs/07-gl-link-and-host-tools.md).
 pub fn duel_sessions(a: &Path, b: &Path) -> Result<String, String> {
     fn cmp_line(out: &mut String, k: &str, va: &str, vb: &str) {
         if va == vb {
@@ -466,7 +466,7 @@ pub fn duel_sessions(a: &Path, b: &Path) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// `--json` output (docs/11 §1): machine-readable forms of ls/show.
+// `--json` output (docs/07-gl-link-and-host-tools.md): machine-readable forms of ls/show.
 // ---------------------------------------------------------------------------
 
 pub fn json_escape(s: &str) -> String {
@@ -762,7 +762,7 @@ mod tests {
         use std::sync::mpsc;
 
         // Recorded session: manifest + images/<name> with known bytes —
-        // the `.ghost` directory layout replay consumes (docs/11 §5).
+        // the `.ghost` directory layout replay consumes (docs/07-gl-link-and-host-tools.md).
         let dir = tmp_dir("replay-ok");
         std::fs::create_dir_all(dir.join("images")).unwrap();
         std::fs::write(manifest_in(&dir), sample_manifest().to_yaml()).unwrap();

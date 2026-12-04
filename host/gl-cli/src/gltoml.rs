@@ -1,8 +1,8 @@
-//! `gl.toml` defaults reader (docs/11 §1, ADR-0024): a real TOML parser
+//! `gl.toml` defaults reader (docs/07-gl-link-and-host-tools.md, docs/10-design-decisions.md): a real TOML parser
 //! (`toml` crate) replacing the old hand-rolled subset. Semantics stay
 //! flat: top-level `key = "value"` string pairs become defaults; sections
 //! and non-string values are ignored (with a stderr note for sections,
-//! since docs/11 defines only the flat keys).
+//! since docs/07-gl-link-and-host-tools.md defines only the flat keys).
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -1,4 +1,4 @@
-//! profile-lint rules L-001…L-020 (docs/07 §5, §9).
+//! profile-lint rules L-001…L-020 (docs/06-device-profile-reference.md).
 //! L-001 structural validity is enforced by the loader (schema + types);
 //! L-003 (no T3) and L-010/L-016 are guaranteed by the type system — noted
 //! where they apply. The rest run here over the typed profile.
@@ -241,7 +241,7 @@ fn allowlist_covers(p: &Profile, base: u64, size: u64, class: Option<TouchClass>
 }
 
 fn l012(p: &Profile, f: &mut Vec<LintFinding>) {
-    // Headless devices (ADR-0023 capability fallback): `type: none` declares
+    // Headless devices (docs/10-design-decisions.md capability fallback): `type: none` declares
     // no console MMIO at all — there is no range to cover.
     if p.console.primary.kind == "none" {
         return;
@@ -312,7 +312,7 @@ fn l015(p: &Profile, f: &mut Vec<LintFinding>) {
 
 fn l017(p: &Profile, f: &mut Vec<LintFinding>) {
     if let Some(inst) = &p.install {
-        // spec: 07-profile §9 L-017 + 06-guard §11 default deny list
+        // spec: docs/06-device-profile-reference.md L-017 + docs/09-security-model.md default deny list
         const DEFAULT_FORBIDDEN: [&str; 8] = [
             "xbl",
             "abl",
@@ -342,7 +342,7 @@ fn l017(p: &Profile, f: &mut Vec<LintFinding>) {
 
 fn l018(p: &Profile, f: &mut Vec<LintFinding>) {
     if let Some(inst) = &p.install {
-        // boot-class partitions only (INV-12); vbmeta is flags-only and handled
+        // boot-class partitions only; vbmeta is flags-only and handled
         // by a separate explicit step, never by install
         const ALLOWED: [&str; 3] = ["boot", "init_boot", "recovery"];
         for part in &inst.allowed_partitions {

@@ -1,12 +1,12 @@
-// Build script (docs/20 §3): builds the UI font atlas from the vendored
+// Build script (docs/03-building.md): builds the UI font atlas from the vendored
 // licensed font (assets/fonts/noto) via scripts/build_font_atlas.py
 // (HarfBuzz + FreeType, pinned versions in scripts/requirements-assets.txt).
 // The atlas is emitted into OUT_DIR and included with include_bytes! — the
-// firmware never parses fonts, it only blits baked composites (O-17/O-18).
+// firmware never parses fonts, it only blits baked composites.
 //
 // If the Python tooling is unavailable the build still succeeds: an empty
-// placeholder makes `text::builtin_atlas()` return None and the UI falls
-// back to the debug 5x7 font (missing assets stay visible, docs/19 §6).
+// placeholder makes `text::builtin_atlas` return None and the UI falls
+// back to the debug 5x7 font (missing assets stay visible, docs/02-components.md).
 
 use std::env;
 use std::path::PathBuf;

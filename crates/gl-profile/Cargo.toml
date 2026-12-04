@@ -1,13 +1,13 @@
-# Device Profile types + YAML loader (host) + lint (docs/07) + .glp codec
-# (ADR-0015 draft). std is a default feature; the firmware builds with
-# default-features = false and uses the .glp decode path only.
+# Device Profile types + YAML loader (host) + lint (docs/06-device-profile-reference.md) +.glp codec
+# (docs/10-design-decisions.md draft). std is a default feature; the firmware builds with
+# default-features = false and uses the.glp decode path only.
 [package]
 name = "gl-profile"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "GhostLoom Device Profile: types, YAML subset loader, lint rules, .glp codec."
+description = "GhostLoom Device Profile: types, YAML subset loader, lint rules,.glp codec."
 
 [features]
 default = ["std"]

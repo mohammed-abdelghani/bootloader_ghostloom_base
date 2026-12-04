@@ -1,15 +1,15 @@
 /*
- * qemu-riscv64-virt linker script (ADR-0022, docs/13 §6). Load base mirrors
+ * qemu-riscv64-virt linker script (docs/10-design-decisions.md, docs/04-development.md). Load base mirrors
  * profile.yaml entry.load_addr (UNVERIFIED until the first QEMU boot).
  * Passed to the linker by `cargo xtask build --device qemu-riscv64-virt`.
- */
+*/
 
 ENTRY(_start)
 
 MEMORY
 {
     /* base/size mirror profile memory.ram minus a small firmware headroom —
-       UNVERIFIED until measured */
+ UNVERIFIED until measured */
     RAM (rwx) : ORIGIN = 0x80200000, LENGTH = 0x7e00000
 }
 

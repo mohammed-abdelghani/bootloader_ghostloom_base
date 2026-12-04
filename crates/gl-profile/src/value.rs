@@ -1,5 +1,5 @@
 //! Profile document IR — the value tree shared by the YAML loader (std) and
-//! the .glp codec (no_std). The firmware never sees YAML: it decodes .glp
+//! the.glp codec (no_std). The firmware never sees YAML: it decodes.glp
 //! straight into this IR and then into [`Profile`](crate::Profile).
 
 use alloc::string::String;

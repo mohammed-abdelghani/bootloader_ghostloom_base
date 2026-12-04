@@ -1,18 +1,18 @@
-//! Boot-key window state machine (docs/18 §4): the *only* interaction the
+//! Boot-key window state machine (docs/02-components.md): the *only* interaction the
 //! stub has with the world before pass-through. Read-only key polling (T0)
-//! against a bounded deadline — every wait terminates (PT-6), and every
-//! outcome other than an explicit key press leads to pass-through (PT-5,
-//! INV-11).
+//! against a bounded deadline — every wait terminates, and every
+//! outcome other than an explicit key press leads to pass-through (
+//!).
 
 use crate::config::StubConfig;
 use gl_hal::Timer;
 use gl_hal::stub::StubKeyInput;
 
 /// Poll cadence inside the window. A 1 ms tick is far below any human key
-/// press and bounds the window loop to `timeout_ms` iterations (PT-6).
+/// press and bounds the window loop to `timeout_ms` iterations.
 const POLL_INTERVAL_US: u64 = 1000;
 
-/// Outcome of the boot-key window (docs/18 §3 flow).
+/// Outcome of the boot-key window (docs/02-components.md flow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowOutcome {
     /// Key pressed inside the window → enter GLB mode.
@@ -21,19 +21,18 @@ pub enum WindowOutcome {
     PassThrough,
 }
 
-/// Run the boot-key window (docs/18 §4 semantics):
+/// Run the boot-key window (docs/02-components.md semantics):
 ///
 /// - `timeout_ms > 0`: poll keys for the configured duration; a *press edge*
-///   of `cfg.key` opens GLB mode. With `detect_held` the key counts even if
-///   it was already held before the window started (device-specific, baked).
+///  of `cfg.key` opens GLB mode. With `detect_held` the key counts even if
+///  it was already held before the window started (device-specific, baked).
 /// - `timeout_ms == 0`: no window — one held-key check, then pass-through.
 ///
 /// The loop has no error path: polling is read-only (T0) and the deadline is
-/// derived from the timer, so it always ends in one of the two outcomes
-/// (PT-5/PT-6).
-// spec: 18-install §4 (window table) + §5 PT-5/PT-6
+/// derived from the timer, so it always ends in one of the two outcomes.
+// spec: docs/02-components.md (window table)
 pub fn run<K: StubKeyInput, T: Timer>(key: &mut K, timer: &T, cfg: &StubConfig) -> WindowOutcome {
-    // timeout 0 (docs/18 §4): "بلا رسالة، يفحص المفتاح المضغوط فقط".
+    // timeout 0 (docs/02-components.md): "بلا رسالة، يفحص المفتاح المضغوط فقط".
     let first = key.poll();
     if cfg.timeout_ms == 0 {
         return if first.contains(cfg.key) {
@@ -53,7 +52,7 @@ pub fn run<K: StubKeyInput, T: Timer>(key: &mut K, timer: &T, cfg: &StubConfig) 
     loop {
         timer.delay_us(POLL_INTERVAL_US as u32);
         let now = key.poll();
-        // GLB opens on a press of the configured key/combination (docs/18 §4).
+        // GLB opens on a press of the configured key/combination (docs/02-components.md).
         let held = now.contains(cfg.key);
         let was_held = prev.contains(cfg.key);
         if held && (cfg.detect_held || !was_held) {
@@ -139,7 +138,7 @@ mod tests {
 
     #[test]
     fn no_press_leads_to_pass_through_within_bounded_waits() {
-        // spec: 18-install §5 PT-5/PT-6 (no press → pass through; bounded wait)
+        // spec: docs/02-components.md / (no press → pass through; bounded wait)
         let cfg = StubConfig::default(); // 2000 ms
         let mut key = FakeKey::new(vec![NONE]);
         let timer = FakeTimer::new();
@@ -154,7 +153,7 @@ mod tests {
 
     #[test]
     fn press_during_window_opens_glb() {
-        // spec: 18-install §3 (key pressed → GLB main)
+        // spec: docs/02-components.md (key pressed → GLB main)
         let cfg = StubConfig::default();
         let mut key = FakeKey::new(vec![NONE, NONE, VOL_UP]);
         let timer = FakeTimer::new();
@@ -164,7 +163,7 @@ mod tests {
 
     #[test]
     fn key_held_before_window_is_ignored_unless_detect_held() {
-        // spec: 18-install §4 (detect_held row)
+        // spec: docs/02-components.md (detect_held row)
         let cfg = StubConfig::default(); // detect_held = false
         let mut key = FakeKey::new(vec![VOL_UP]);
         let timer = FakeTimer::new();
@@ -197,7 +196,7 @@ mod tests {
 
     #[test]
     fn timeout_zero_means_single_held_check() {
-        // spec: 18-install §4 (timeout_ms = 0: "يفحص المفتاح المضغوط فقط")
+        // spec: docs/02-components.md (timeout_ms = 0: "يفحص المفتاح المضغوط فقط")
         let cfg = StubConfig {
             timeout_ms: 0,
             ..StubConfig::default()
@@ -219,7 +218,7 @@ mod tests {
 
     #[test]
     fn combination_requires_the_full_mask() {
-        // spec: 18-install §4 (key can be a combination, e.g. vol_up+vol_down)
+        // spec: docs/02-components.md (key can be a combination, e.g. vol_up+vol_down)
         let both = Keys::VOL_UP.union(Keys::VOL_DOWN);
         let cfg = StubConfig {
             key: both,
@@ -239,7 +238,7 @@ mod tests {
 
     #[test]
     fn poll_cadence_is_one_millisecond() {
-        // The cadence is a documented constant of the bounded window (PT-6).
+        // The cadence is a documented constant of the bounded window.
         assert_eq!(POLL_INTERVAL_US, 1000);
     }
 }

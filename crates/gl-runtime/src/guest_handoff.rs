@@ -1,4 +1,4 @@
-//! S8 guest handoff on QEMU (docs/04 §4 + §6, `board-qemu` only).
+//! S8 guest handoff on QEMU (docs/01-architecture.md +, `board-qemu` only).
 //!
 //! Runs after a normal `SESSION_CLOSE`: re-runs S5 preflight + S7 DTB prep
 //! with the *session* inputs (host cmdline, derived session id, link-staged
@@ -27,7 +27,7 @@ fn emit(console: &mut dyn gl_hal::Console, args: core::fmt::Arguments<'_>) {
 /// Attempt the S8 handoff. On success this never returns (the kernel owns
 /// the machine); on any refusal it prints the reason and returns so the
 /// caller can park safely.
-// spec: 04-boot §4 (guest handoff) + §6 (S6.images_loaded → S7.handoff → S8)
+// spec: docs/01-architecture.md (guest handoff), (S6.images_loaded → S7.handoff → S8)
 pub fn guest_handoff(
     console: &mut dyn gl_hal::Console,
     open: &SessionOpen,
@@ -71,11 +71,11 @@ pub fn guest_handoff(
         })
         .unwrap_or(&[]);
 
-    // M1 Materialized (docs/05 §3): the session asked for selected backing
+    // M1 Materialized (docs/01-architecture.md): the session asked for selected backing
     // sections copied into guest-visible RAM. Each block round-trips the
     // ghost mailbox at EL2 (the engine state is shadow-resident), then the
     // window is announced reserved-memory/no-map via `ghost_region`.
-    // Fail-open (INV-11): no armed Ghost Layer → warn and boot normally.
+    // Fail-open: no armed Ghost Layer → warn and boot normally.
     // aarch64-only: the ghost mailbox lives in the GRM/stage-2 path.
     #[cfg(target_arch = "aarch64")]
     let ghost_region = if open.exposure == payload::EXP_M1 {

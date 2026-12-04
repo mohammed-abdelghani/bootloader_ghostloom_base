@@ -1,4 +1,4 @@
-//! Session lifecycle state machine (docs/05 §7).
+//! Session lifecycle state machine (docs/01-architecture.md).
 
 /// Session lifecycle states. Names match the spec table exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +65,7 @@ impl SessionState {
     }
 
     /// Allowed next state for `event`, or `None` when the transition is invalid.
-    // spec: 05-ghost §7 (session lifecycle table)
+    // spec: docs/01-architecture.md (session lifecycle table)
     pub const fn next_on(self, event: SessionEvent) -> Option<Self> {
         match (self, event) {
             (Self::Init, SessionEvent::Arm) => Some(Self::Armed),

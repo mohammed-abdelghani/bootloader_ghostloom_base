@@ -1,5 +1,5 @@
-//! Bump allocator (docs/03 §5): the first allocator, configured at runtime
-//! once the memory map is up. Allocations before `init()` fail (null) so
+//! Bump allocator (docs/01-architecture.md): the first allocator, configured at runtime
+//! once the memory map is up. Allocations before `init` fail (null) so
 //! crates that touch `alloc` too early fail loudly instead of corrupting.
 
 use core::alloc::{GlobalAlloc, Layout};
@@ -54,6 +54,6 @@ unsafe impl GlobalAlloc for GlobalBump {
     }
 
     unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
-        // bump: no per-allocation free (docs/03 §5)
+        // bump: no per-allocation free (docs/01-architecture.md)
     }
 }

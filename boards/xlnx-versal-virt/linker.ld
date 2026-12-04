@@ -1,5 +1,5 @@
 /*
- * xlnx-versal-virt linker script (docs/13 §6). ORIGIN mirrors the shared
+ * xlnx-versal-virt linker script (docs/04-development.md). ORIGIN mirrors the shared
  * guest-image window used across aarch64 boards — inside this machine's
  * RAM (0x0..0x80000000 at -m 2048M, MEASURED QEMU 10.0.13).
  *
@@ -7,7 +7,7 @@
  * xlnx-versal-virt -kernel path enters at EL3h with x0 = 0 — the BSP stub
  * drops to EL1h and hands the staged machine DTB (0x48000000) to `_entry`,
  * reproducing the qemu-virt-aarch64 ELF-path contract.
- */
+*/
 
 ENTRY(gl_boot_stub)
 
@@ -23,8 +23,8 @@ SECTIONS
     __payload_start = .;
 
     .text : {
-        /* BSP EL3→EL1 boot stub first: owns the .text start so both the
-           ELF e_entry and any load-base entry convention land here. */
+        /* BSP EL3→EL1 boot stub first: owns the.text start so both the
+ ELF e_entry and any load-base entry convention land here. */
         KEEP(*(.text.el3boot))
         KEEP(*(.text.boot))
         *(.text .text.*)

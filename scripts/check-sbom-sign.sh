@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-sbom-sign.sh — P5-06 pipeline proof: SBOM generates + parses,
+# check-sbom-sign.sh — pipeline proof: SBOM generates + parses,
 # test-key signature verifies. Runs in CI.
 set -eu
 cd "$(dirname "$0")/.."

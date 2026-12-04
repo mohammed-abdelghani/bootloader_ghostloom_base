@@ -1,4 +1,4 @@
-//! Host tests for read-only FAT over `BlockRead` (docs/03 §5).
+//! Host tests for read-only FAT over `BlockRead` (docs/01-architecture.md).
 
 use gl_fs::FatFs;
 use gl_hal::{BlkError, BlockRead};
@@ -118,7 +118,7 @@ fn fat32_mount_list_and_read() {
 }
 
 // ---------------------------------------------------------------------------
-// FAT12 / 4 KiB-sector image — mirrors xtask `ghost_backing()` exactly
+// FAT12 / 4 KiB-sector image — mirrors xtask `ghost_backing` exactly
 // (subdir + 3-cluster chain + second root file). Guards the fat12 packing
 // the generator writes against the decoder in lib.rs.
 // ---------------------------------------------------------------------------

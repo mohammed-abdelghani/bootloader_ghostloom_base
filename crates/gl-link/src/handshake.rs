@@ -1,9 +1,9 @@
-//! GL-Link handshake + `LINK_PARAM` negotiation (docs/10 §3.1/§5, ADR-0021).
+//! GL-Link handshake + `LINK_PARAM` negotiation (docs/07-gl-link-and-host-tools.md, docs/10-design-decisions.md).
 //!
 //! Host side sends `HELLO`, waits for `HELLO_ACK`, then proposes `LINK_PARAM`;
 //! device side answers `HELLO` with `HELLO_ACK` and `LINK_PARAM` with the
 //! negotiated values. Both sides are poll-driven over [`ByteLink`] (no_std):
-//! the caller supplies `now_ms` for retransmission (docs/10 §4, 200 ms).
+//! the caller supplies `now_ms` for retransmission (docs/07-gl-link-and-host-tools.md, 200 ms).
 
 use crate::frame::{Decoder, Frame, FrameError, MTU_DEFAULT, PROTOCOL_VERSION};
 use crate::msgs::{ErrorCode, MsgType};
@@ -11,9 +11,9 @@ use crate::payload::{self, ErrorMsg, Hello, HelloAck, LinkParam, PayloadError};
 use alloc::vec::Vec;
 use gl_hal::{ByteLink, LinkError};
 
-/// Retransmission period for unanswered control requests (docs/10 §4).
+/// Retransmission period for unanswered control requests (docs/07-gl-link-and-host-tools.md).
 pub const HANDSHAKE_TIMEOUT_MS: u64 = 200;
-/// Default sliding-window size before negotiation (docs/10 §4).
+/// Default sliding-window size before negotiation (docs/07-gl-link-and-host-tools.md).
 pub const LINK_WINDOW_DEFAULT: u16 = 4;
 
 /// Device-side link parameters before negotiation (baud kept from transport).
@@ -85,7 +85,7 @@ enum HostState {
     Done,
 }
 
-/// Host side of the handshake (docs/10 §3.1).
+/// Host side of the handshake (docs/07-gl-link-and-host-tools.md).
 pub struct HostHandshake {
     state: HostState,
     hello: Hello,
@@ -119,7 +119,7 @@ impl HostHandshake {
 
     /// Drive one poll step: flush pending bytes, pump the decoder, handle one
     /// batch of incoming frames, and retransmit the outstanding request when
-    /// the 200 ms window elapsed (docs/10 §4).
+    /// the 200 ms window elapsed (docs/07-gl-link-and-host-tools.md).
     pub fn poll(&mut self, link: &mut dyn ByteLink, now_ms: u64) -> R<()> {
         if now_ms.saturating_sub(self.last_tx_ms) > HANDSHAKE_TIMEOUT_MS {
             match self.state {
@@ -196,7 +196,7 @@ pub struct DeviceInfo {
     pub caps: u32,
 }
 
-/// Device side of the handshake (docs/10 §3.1).
+/// Device side of the handshake (docs/07-gl-link-and-host-tools.md).
 pub struct DeviceHandshake {
     info: DeviceInfo,
     link: LinkParam,
@@ -244,7 +244,7 @@ impl DeviceHandshake {
     /// decoder already consumed — [`Self::poll`] never sees those bytes, so
     /// the session layer forwards the decoded hello here. Resets the
     /// negotiation state, queues `HELLO_ACK`, and awaits `LINK_PARAM`.
-    /// Used for `gl console` reconnects before `SESSION_OPEN` (docs/10 §4).
+    /// Used for `gl console` reconnects before `SESSION_OPEN` (docs/07-gl-link-and-host-tools.md).
     pub fn accept_hello(&mut self, hello: &Hello) -> R<()> {
         let info = self.info;
         *self = Self::new(info, device_link());
@@ -456,7 +456,7 @@ mod tests {
         HostHandshake::new(hello, link_param, 0).expect("host new")
     }
 
-    // spec: 10-link §3.1 + §5 (HELLO→HELLO_ACK→LINK_PARAM negotiation)
+    // spec: docs/07-gl-link-and-host-tools.md (HELLO→HELLO_ACK→LINK_PARAM negotiation)
     #[test]
     fn handshake_completes_and_negotiates_min() {
         let mut host = host(LinkParam {

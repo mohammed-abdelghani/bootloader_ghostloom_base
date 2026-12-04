@@ -1,4 +1,4 @@
-//! Session: lifecycle state machine + manifest (docs/05 §7, docs/11 §5).
+//! Session: lifecycle state machine + manifest (docs/01-architecture.md, docs/07-gl-link-and-host-tools.md).
 
 use alloc::format;
 use alloc::string::String;
@@ -84,7 +84,7 @@ impl Session {
         Ok(())
     }
 
-    /// VERIFY -> TAMPERED and record the first differing block (docs/05 §9).
+    /// VERIFY -> TAMPERED and record the first differing block (docs/01-architecture.md).
     pub fn verify_tampered(
         &mut self,
         first_diff_block: u64,

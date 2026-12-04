@@ -1,4 +1,4 @@
-# Host-side simulator description for qemu-virt-aarch64 (ADR-0025).
+# Host-side simulator description for qemu-virt-aarch64 (docs/10-design-decisions.md).
 # Data-only: xtask qemu/conformance read this instead of hard-coding flags.
 kind: qemu
 qemu:

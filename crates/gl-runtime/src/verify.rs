@@ -1,10 +1,10 @@
-//! G0 Pre/Post Verify over profile-declared storage (docs/05 §9, docs/06
-//! §8, conformance C-03/C-07/C-08).
+//! G0 Pre/Post Verify over profile-declared storage (docs/01-architecture.md, docs/09-security-model.md
+//!, conformance C-03/C-07/C-08).
 //!
 //! Runs inside the GL-Link session: PRE at `SESSION_OPEN` for the partitions
 //! the session's `verify_scope` names, POST when the session ends —
 //! `STATE_CLEAN` or `STATE_TAMPERED` with the first differing LBA. Every
-//! access is `BlockRead`-only (INV-1): the verify path has no write
+//! access is `BlockRead`-only: the verify path has no write
 //! capability by type, so "no writes" is structural, not a promise.
 //!
 //! Only storage kinds with a firmware read driver participate —
@@ -13,7 +13,7 @@
 //! capability gap. Partition geometry is not in the
 //! profile schema yet, so the verified range is the device head bounded by
 //! [`VERIFY_MAX_BLOCKS`] — documented limitation until partition tables
-//! land (phase 3+).
+//! land (phase 3).
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -149,7 +149,7 @@ impl SessionVerify {
 
     /// Re-read every verified device and compare against the Pre plan.
     /// Emits `VERIFY.post CLEAN` or `VERIFY.post TAMPERED lba=N` plus the
-    /// CLEAN/TAMPERED session state (docs/05 §9 terminal states).
+    /// CLEAN/TAMPERED session state (docs/01-architecture.md terminal states).
     pub fn post_verify(
         &mut self,
         session: &mut DeviceSession<RamSink>,

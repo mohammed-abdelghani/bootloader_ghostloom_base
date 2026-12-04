@@ -1,23 +1,23 @@
 /*
- * arch/riscv64/boot.S — S1 entry for the QEMU `virt` machine (ADR-0022,
+ * arch/riscv64/boot.S — S1 entry for the QEMU `virt` machine (docs/10-design-decisions.md,
  * Device B). Park secondary harts, remember the DTB pointer, zero BSS, set
  * the stack, call the Rust entry with a0 = DTB.
  *
  * QEMU riscv64 -kernel handover (MEASURED on QEMU 10.0.13, 2026-12-03):
- *   - OpenSBI is the -bios default; it enters the payload at S-mode.
- *   - a0 = hartid (mhartid), a1 = FDT pointer.
+ * - OpenSBI is the -bios default; it enters the payload at S-mode.
+ * - a0 = hartid (mhartid), a1 = FDT pointer.
  *
- * Linker symbols (board linker script, docs/13 §6):
- *   __bss_start, __bss_end, __stack_top, __payload_start, __payload_end
+ * Linker symbols (board linker script, docs/04-development.md):
+ * __bss_start, __bss_end, __stack_top, __payload_start, __payload_end
  *
  * Entry state: interrupts per M-mode reset (mstatus.MIE clear), MMU off —
- * inherit, don't init (INV-2).
- */
+ * inherit, don't init.
+*/
 
     .section .text.boot
     .globl _start
 _start:
-    /* park non-BSP harts: only hartid 0 proceeds (AP-7, docs/03 §5) */
+    /* park non-BSP harts: only hartid 0 proceeds (AP-7, docs/01-architecture.md) */
     bnez    a0, 2f
     /* remember the FDT pointer (a1 on the QEMU virt -kernel path) */
     mv      s0, a1

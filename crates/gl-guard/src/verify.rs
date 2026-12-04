@@ -1,13 +1,13 @@
-//! Pre/Post Verify (docs/05 §9): per-block CRC32C of every protected range,
+//! Pre/Post Verify (docs/01-architecture.md): per-block CRC32C of every protected range,
 //! recorded before the session (Pre), re-computed after (Post); the first
-//! differing LBA is reported exactly (docs/06 §8). Per-block baselines cost
+//! differing LBA is reported exactly (docs/09-security-model.md). Per-block baselines cost
 //! 4 bytes per 512-byte block (0.8%) — exact reporting for free.
 
 use alloc::vec;
 use alloc::vec::Vec;
 use gl_hal::BlockRead;
 
-// CRC-32C (in-tree per docs/13 §4 — small, standard, fully specified).
+// CRC-32C (in-tree per docs/04-development.md — small, standard, fully specified).
 const POLY: u32 = 0x82F6_3B78;
 const CRC_INIT: u32 = 0xFFFF_FFFF;
 
@@ -63,7 +63,7 @@ pub struct VerifyPlan {
     pub block_crcs: Vec<u32>,
 }
 
-/// Post-Verify outcome (docs/06 §8).
+/// Post-Verify outcome (docs/09-security-model.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyOutcome {
     /// Every block matches its Pre-Verify CRC.
@@ -72,7 +72,7 @@ pub enum VerifyOutcome {
     Tampered { range: usize, first_bad_lba: u64 },
 }
 
-/// G0 verifier over a `BlockRead` backing (read-only by type, INV-1).
+/// G0 verifier over a `BlockRead` backing (read-only by type).
 pub struct Verifier;
 
 impl Verifier {
@@ -104,7 +104,7 @@ impl Verifier {
     }
 
     /// Post-Verify: re-compute and compare per block; the first differing LBA
-    /// is reported exactly (docs/06 §8).
+    /// is reported exactly (docs/09-security-model.md).
     pub fn post_verify<B: BlockRead>(
         backing: &mut B,
         plan: &VerifyPlan,

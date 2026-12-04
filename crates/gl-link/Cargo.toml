@@ -1,5 +1,5 @@
-# GL-Link framing + protocol (docs/10). Runs over any ByteLink transport.
-# Shared by firmware (no_std) and host tools (std feature) — docs/13 §4.
+# GL-Link framing + protocol (docs/07-gl-link-and-host-tools.md). Runs over any ByteLink transport.
+# Shared by firmware (no_std) and host tools (std feature) — docs/04-development.md.
 [package]
 name = "gl-link"
 version = "0.1.0"

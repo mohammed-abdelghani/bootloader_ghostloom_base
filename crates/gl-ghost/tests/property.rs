@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Property tests: `GhostLayer` vs a byte-matrix reference model (docs/14 §3).
-//! spec: 05-ghost §14 — roundtrip, RMW, discard/zero, on_full, flush no-op,
+//! Property tests: `GhostLayer` vs a byte-matrix reference model (docs/04-development.md).
+//! spec: docs/01-architecture.md — roundtrip, RMW, discard/zero, on_full, flush no-op,
 //! read-your-writes, discard idempotence, rollback exact restore. The backing
 //! fake must never change by even one byte.
 
@@ -22,7 +22,7 @@ fn ok<T>(r: Result<T, GhostError>) -> T {
     }
 }
 
-/// Deterministic xorshift64 PRNG (no external deps: docs/13 §7).
+/// Deterministic xorshift64 PRNG (no external deps: docs/04-development.md).
 struct Xorshift(u64);
 
 impl Xorshift {
@@ -75,7 +75,7 @@ impl BlockRead for RamBacking {
 }
 
 // ------------------------------------------------------- reference model
-// spec: docs/14 §3 — simple byte-matrix model executing the same operations.
+// spec: docs/04-development.md — simple byte-matrix model executing the same operations.
 
 #[derive(Clone, Debug)]
 enum MPage {
@@ -89,7 +89,7 @@ struct Model {
     budget: usize,
     backing: Vec<u8>,
     layers: Vec<BTreeMap<u64, MPage>>,
-    /// Dedup pool mirror (docs/05 §13): unique non-zero page contents ever
+    /// Dedup pool mirror (docs/01-architecture.md): unique non-zero page contents ever
     /// interned. Like `GhostLayer::pool` it never shrinks — rollback drops
     /// entries but the pool keeps its high-water mark.
     pool: BTreeSet<Vec<u8>>,
@@ -120,7 +120,7 @@ impl Model {
     }
 
     /// Mirror of `GhostLayer` budget semantics: the RAM budget bounds the
-    /// dedup pool's unique page bytes (docs/05 §13), not per-LBA entries.
+    /// dedup pool's unique page bytes (docs/01-architecture.md), not per-LBA entries.
     fn insert(&mut self, cur: u64, st: MPage) -> Result<(), ()> {
         if let MPage::Data(v) = &st
             && !self.pool.contains(v)
@@ -164,7 +164,7 @@ impl Model {
 
     fn discard(&mut self, lba: u64, n: u64) {
         for cur in lba..lba + n {
-            // through insert(): replacing Data with Discarded releases budget
+            // through insert: replacing Data with Discarded releases budget
             self.insert(cur, MPage::Discarded)
                 .unwrap_or_else(|_| panic!("discard never exceeds budget"));
         }
@@ -368,7 +368,7 @@ fn zero_write_costs_no_page() {
 
 #[test]
 fn dedup_shares_identical_pages() {
-    // spec: 05-ghost §13 (Page Elision: dedup by content hash) + §14
+    // spec: docs/01-architecture.md (Page Elision: dedup by content hash)
     // (measured memory saving). N identical non-zero pages occupy ONE
     // pool entry — pages_used stays 1 and reads still return the data.
     const BS: usize = 512;
@@ -410,7 +410,7 @@ fn dedup_shares_identical_pages() {
 
 #[test]
 fn dedup_pool_survives_rollback() {
-    // spec: 05-ghost §13 + §6: the pool is a session high-water mark —
+    // spec: docs/01-architecture.md +: the pool is a session high-water mark —
     // rollback frees entries, not the shared page bytes (bounded by
     // ram_budget, so this can never exceed the configured cap).
     const BS: usize = 512;
@@ -512,7 +512,7 @@ fn on_full_policies_block_or_report_unsupported() {
         cfg,
     ));
     // Distinct page contents per LBA — identical pages dedup to one pool
-    // entry (docs/05 §13) and would never exhaust the budget.
+    // entry (docs/01-architecture.md) and would never exhaust the budget.
     let mut page = vec![0u8; BS];
     page[0] = 1;
     ok(g.write(0, &page));
@@ -569,7 +569,7 @@ fn on_full_policies_block_or_report_unsupported() {
 
 #[test]
 fn flush_never_touches_backing() {
-    // spec: 05-ghost §5 + docs/14 §3 ("Flush لا يغيّر Backing الوهمي")
+    // spec: docs/01-architecture.md + docs/04-development.md ("Flush لا يغيّر Backing الوهمي")
     const BS: usize = 512;
     let mut rng = Xorshift::new(23);
     let backing: Vec<u8> = (0..8 * BS).map(|_| (rng.next_u64() & 0xFF) as u8).collect();
@@ -598,7 +598,7 @@ fn flush_never_touches_backing() {
 
 #[test]
 fn branch_is_independent_snapshot() {
-    // spec: 05-ghost §6 (branch from checkpoint)
+    // spec: docs/01-architecture.md (branch from checkpoint)
     const BS: usize = 512;
     let backing = vec![0u8; 8 * BS];
     let cfg = GhostConfig {
@@ -636,8 +636,8 @@ fn branch_is_independent_snapshot() {
 
 #[test]
 fn branches_can_be_compared() {
-    // spec: 05-ghost §6 (branch "للمقارنة أو تجربة بدائل") — the acceptance
-    // for P4-07 needs branch *comparison*, not just creation: diff the
+    // spec: docs/01-architecture.md (branch "للمقارنة أو تجربة بدائل") — the acceptance
+    // for needs branch *comparison*, not just creation: diff the
     // frozen entry maps of two branches taken at different checkpoints.
     const BS: usize = 512;
     let backing = vec![0u8; 8 * BS];

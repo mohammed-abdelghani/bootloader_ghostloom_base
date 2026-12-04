@@ -228,7 +228,7 @@ pub extern "C" fn conf_kmain(dtb_ptr: u64) -> ! {
             }
             initrd = prop_u64(props, "linux,initrd-start").zip(prop_u64(props, "linux,initrd-end"));
         });
-        // cmdline params: uart,0xBASE · g1=/path,/path
+        // cmdline params: uart,0xBASE · g1=/path, path
         for tok in bootargs.split(|c: char| c == ' ' || c == '\0') {
             if let Some(v) = tok.strip_prefix("uart,") {
                 if let Some(base) = hex_u64(v) {

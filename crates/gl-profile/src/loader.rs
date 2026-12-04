@@ -47,9 +47,9 @@ impl Profile {
             ],
             "",
         )?;
-        // ADR-0027 (O-25 closed for 1.x): the key stays schema-visible so
+        // docs/10-design-decisions.md ( closed for 1.x): the key stays schema-visible so
         // profiles can declare intent, but any non-empty value is refused —
-        // runtime never writes storage (INV-1).
+        // runtime never writes storage.
         if let Some(v) = get(m, "owned_regions") {
             let empty = match v {
                 Value::Seq(s) => s.is_empty(),
@@ -58,7 +58,7 @@ impl Profile {
             };
             if !empty {
                 return Err(ProfileError::Yaml(String::from(
-                    "owned_regions: not supported in 1.x (ADR-0027)",
+                    "owned_regions: not supported in 1.x (docs/10-design-decisions.md)",
                 )));
             }
         }
@@ -419,7 +419,7 @@ fn parse_link(m: &VMap, path: &str) -> R<LinkCfg> {
 }
 
 fn parse_capabilities(m: &VMap, path: &str) -> R<Capabilities> {
-    // The five original fields are required; the ADR-0023 service flags are
+    // The five original fields are required; the docs/10-design-decisions.md service flags are
     // optional (default false) so older profiles stay valid (schema stays
     // additive — profile_version is unchanged).
     Ok(Capabilities {

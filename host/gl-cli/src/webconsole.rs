@@ -1,5 +1,5 @@
 //! `gl webconsole` — browser console over a local HTTP bridge
-//! (docs/11 §2, P3-02).
+//! (docs/07-gl-link-and-host-tools.md).
 //!
 //! Scope note (honest subset): the spec's end state is a Chromium page
 //! driving WebUSB/WebSerial with `gl-link` compiled to WASM — that path
@@ -8,13 +8,13 @@
 //! works on every link `gl run` accepts (`tcp:`, `uart:`, `usb:`):
 //! `gl webconsole` boots the guest exactly like `gl run`, then serves
 //!
-//! - `GET  /`          — single-page console (EventSource + fetch)
-//! - `GET  /stream`    — SSE feed of guest UART bytes (base64 chunks)
-//! - `POST /input`     — raw bytes → guest UART RX
-//! - `GET  /api/state` — JSON link/byte counters
+//! - `GET /` — single-page console (EventSource + fetch)
+//! - `GET /stream` — SSE feed of guest UART bytes (base64 chunks)
+//! - `POST /input` — raw bytes → guest UART RX
+//! - `GET /api/state` — JSON link/byte counters
 //!
 //! on `--bind` (default 127.0.0.1) `--port` (default 8080). No new crate
-//! deps: HTTP/1.1 + SSE are ~150 lines of std::net (docs/13 §4 keeps
+//! deps: HTTP/1.1 + SSE are ~150 lines of std::net (docs/04-development.md keeps
 //! host tools on gl-link/gl-profile only).
 
 use std::io::{Read, Write};
@@ -222,7 +222,7 @@ fn route(
             }
             let (id, rx) = shared.subscribe();
             // Live-only console (same as `gl console`); session history
-            // lives in the .ghost package.
+            // lives in the.ghost package.
             while let Ok(chunk) = rx.recv() {
                 if stream
                     .write_all(sse_frame(&chunk).as_bytes())
@@ -286,7 +286,7 @@ fn handle_conn(
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
     let mut buf = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
-    // Read until headers (+body per Content-Length) are complete.
+    // Read until headers (body per Content-Length) are complete.
     let req = loop {
         if let Some(r) = parse_request(&buf) {
             break Some(r);
@@ -302,7 +302,7 @@ fn handle_conn(
         }
     };
     let Some(req) = req else { return };
-    // P4-18 Remote UI: a shared token gates every endpoint when set —
+    //  Remote UI: a shared token gates every endpoint when set —
     // required for non-loopback binds (enforced in cmd_webconsole).
     if let Some(t) = &token {
         let via_query = req
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
         assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-        // binary round-trip through the page's atob()
+        // binary round-trip through the page's atob
         let data: Vec<u8> = (0u8..=255).collect();
         let enc = base64_encode(&data);
         assert!(!enc.ends_with('=') || enc.len().is_multiple_of(4));

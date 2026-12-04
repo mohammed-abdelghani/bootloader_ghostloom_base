@@ -1,5 +1,5 @@
 //! Editable device tree: path lookups and the DTB edits GhostLoom performs
-//! before handoff (docs/04 §4) and for Guard G1 (docs/06 §4).
+//! before handoff (docs/01-architecture.md) and for Guard G1 (docs/09-security-model.md).
 
 use crate::error::FdtError;
 use crate::parse::{Node, RawDeviceTree, parse};
@@ -44,7 +44,7 @@ impl DeviceTree {
     }
 
     /// `status = "disabled"` on a node (Guard G1 storage disable).
-    // spec: 06-guard §4 G1 + 07-profile dtb_rules.disable_nodes
+    // spec: docs/09-security-model.md G1 + docs/06-device-profile-reference.md dtb_rules.disable_nodes
     pub fn disable_node(&mut self, path: &str) -> Result<(), FdtError> {
         self.set_prop(path, "status", Vec::from(&b"disabled\0"[..]))
     }
@@ -63,7 +63,7 @@ impl DeviceTree {
     }
 
     /// Set `/chosen/bootargs` (cmdline for the session, NUL-terminated).
-    // spec: 04-boot §4 (تعديلات DTB)
+    // spec: docs/01-architecture.md (تعديلات DTB)
     pub fn set_bootargs(&mut self, cmdline: &str) -> Result<(), FdtError> {
         let mut v = Vec::from(cmdline.as_bytes());
         v.push(0);
@@ -80,7 +80,7 @@ impl DeviceTree {
 
     /// Add a `/reserved-memory/<name>@<hex>` child with `reg` and optional
     /// `no-map` (Ghost region, Black Box).
-    // spec: 04-boot §4 (reserved-memory no-map) + 05-ghost §4
+    // spec: docs/01-architecture.md (reserved-memory no-map) + docs/01-architecture.md
     pub fn add_reserved_memory(
         &mut self,
         name: &str,
@@ -99,7 +99,7 @@ impl DeviceTree {
     }
 
     /// Add the `ghostloom,session` node carrying the session UUID.
-    // spec: 04-boot §4 (عقدة ghostloom,session)
+    // spec: docs/01-architecture.md (عقدة ghostloom,session)
     pub fn set_session(&mut self, session_id: &[u8; 16]) -> Result<(), FdtError> {
         self.ensure_node("/ghostloom,session")?;
         self.set_prop(

@@ -1,4 +1,4 @@
-# Device C — software-simulated USB-CDC-only device (ADR-0025).
+# Device C — software-simulated USB-CDC-only device (docs/10-design-decisions.md).
 # Proves capability fallback: NO UART console, NO MMIO at all — the only
 # host link is usb-cdc (GL-Link frames over a USB serial class), and every
 # concrete hardware fact is absent by design. Runs under `gl-simdev`;

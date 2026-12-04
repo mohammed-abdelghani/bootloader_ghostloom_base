@@ -1,6 +1,6 @@
-# build.prop — xlnx-versal-virt (F-090, docs/21): host-side device metadata
-# for the simulator and host tools (ADR-0020). This file is NOT firmware
-# configuration — the firmware authority is profile.yaml (docs/07, INV-6).
+# build.prop — xlnx-versal-virt (docs/03-building.md): host-side device metadata
+# for the simulator and host tools (docs/10-design-decisions.md). This file is NOT firmware
+# configuration — the firmware authority is profile.yaml (docs/06-device-profile-reference.md).
 # Display facts here describe the *simulated* panel only.
 ro.product.manufacturer=xlnx
 ro.product.device=versal-virt

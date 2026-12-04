@@ -1,9 +1,0 @@
-# Guard G1 rules applied to the Guest DTB (docs/06 section 4).
-disable_nodes:            # sets status = disabled
-  - "/soc/mmc@1c0f000"
-remove_aliases: [mmc0]
-add_reserved:             # reserved-memory entries (no-map)
-  - {name: ghost-region, size: from_profile, no_map: true}
-  - {name: ramoops, size: 0x100000, compatible: ramoops}   # optional, see docs/09 section 3
-chosen:
-  bootargs_append: "earlycon"

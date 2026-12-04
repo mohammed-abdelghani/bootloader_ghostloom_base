@@ -1,5 +1,5 @@
 //! `gl companion` — local companion view over a `.ghost` session dir
-//! (P5-14). Host-side only: reads `manifest.yaml` + `events.log` and
+//!. Host-side only: reads `manifest.yaml` + `events.log` and
 //! renders a live status board; `--watch` re-polls until interrupted.
 //!
 //! No device link required — this is the "local/CLI" companion tier.

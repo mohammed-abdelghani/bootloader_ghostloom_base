@@ -1,4 +1,4 @@
-//! `xtask conformance --device <name>` (ADR-0025, docs/14 §4): the generic
+//! `xtask conformance --device <name>` (docs/10-design-decisions.md, docs/04-development.md): the generic
 //! C-01…C-11 suite every device must pass — QEMU boards and `gl-simdev`
 //! software devices alike. `boards/<name>/tests/conformance.yaml` lists
 //! documented skips; capability gaps produce automatic SKIP reasons, never
@@ -83,7 +83,7 @@ struct Row {
 }
 
 /// Documented skips from `boards/<name>/tests/conformance.yaml`:
-/// `skips: [{id: C-05, reason: "..."}, ...]`.
+/// `skips: [{id: C-05, reason: "..."},...]`.
 fn load_skips(board: &str) -> Result<Vec<(String, String)>, String> {
     let path = format!("boards/{board}/tests/conformance.yaml");
     let p = Path::new(&path);
@@ -126,7 +126,7 @@ fn load_skips(board: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-/// Capability-driven automatic skip reasons (docs/14 §4: report
+/// Capability-driven automatic skip reasons (docs/04-development.md: report
 /// pass/fail/skipped-capability-missing — never guess).
 fn auto_skip(id: &str, profile: &gl_profile::Profile, spec: Option<&SimSpec>) -> Option<String> {
     let has_console = profile.console.primary.kind != "none";
@@ -404,7 +404,7 @@ fn c01_qemu(spec: &SimSpec, board: &str) -> Result<(), String> {
 }
 
 /// C-02: every image_addrs slot must sit inside a declared RAM region —
-/// the profile's own memory map consistency (docs/04 §4, PT-3).
+/// the profile's own memory map consistency (docs/01-architecture.md).
 fn c02(profile: &gl_profile::Profile) -> Result<(), String> {
     if profile.memory.ram.is_empty() {
         return Err("profile declares no RAM regions".to_string());
@@ -468,7 +468,7 @@ fn log_text(e: &crate::linkprobe::Event) -> Option<String> {
 }
 
 /// C-03: Pre-Verify reads the scoped partition and reports its checksum —
-/// partition read + checksum with a structurally read-only path (INV-1).
+/// partition read + checksum with a structurally read-only path.
 fn c03_partition_read(board: &str, spec: &SimSpec, port: u16) -> Result<(), String> {
     let (mut child, link) = qemu_endpoint(board, spec, port)?;
     let result = (|| {
@@ -726,7 +726,7 @@ fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> 
     std::fs::write(&initrd, &img).map_err(|e| format!("write {initrd}: {e}"))?;
 
     // Machine DTB: dumpdtb where supported; boards without FDT (raspi4b)
-    // embed theirs in the payload's .machine_dtb section — extract it.
+    // embed theirs in the payload's.machine_dtb section — extract it.
     let dtb = match crate::machine_dtb(spec, board) {
         Ok(p) => p,
         Err(_) => {

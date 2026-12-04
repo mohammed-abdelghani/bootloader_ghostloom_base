@@ -1,11 +1,11 @@
-//! Heartbeat dead-man switch nucleus (F-086, docs/05 §13): the host sends
+//! Heartbeat dead-man switch nucleus (docs/01-architecture.md): the host sends
 //! periodic heartbeats over GL-Link; if none arrive within `deadline_us`, the
 //! session must end automatically — a lost host must never leave an
 //! unsupervised experiment running.
 //!
-//! spec: 05-ghost §13 (Heartbeat Dead-man Switch) + F-086
+//! spec: docs/01-architecture.md (Heartbeat Dead-man Switch)
 
-/// Dead-man switch state: `beat()` refreshes, `expired()` decides.
+/// Dead-man switch state: `beat` refreshes, `expired` decides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heartbeat {
     deadline_us: u64,
@@ -27,7 +27,7 @@ impl Heartbeat {
     }
 
     /// True when no heartbeat arrived within the deadline. A deadline of 0
-    /// disables the switch (docs/05: optional feature, off by default).
+    /// disables the switch (docs/01-architecture.md: optional feature, off by default).
     pub fn expired(&self, now_us: u64) -> bool {
         if self.deadline_us == 0 {
             return false;

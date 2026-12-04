@@ -1,4 +1,4 @@
-//! Boot-path prep (docs/04 §6 S5–S7) — device-agnostic (ADR-0022).
+//! Boot-path prep (docs/01-architecture.md S5–S7) — device-agnostic (docs/10-design-decisions.md).
 //!
 //! Guest images sit in RAM at the profile `image_addrs` once the loader
 //! devices (QEMU `loader`, host upload, …) have run. This module runs
@@ -12,7 +12,7 @@
 //! `gl_loader::place_kernel`.
 //!
 //! Every address comes from the decoded Device Profile / `BspFacts` in
-//! [`crate::ctx`] — nothing here names a board (INV-6).
+//! [`crate::ctx`] — nothing here names a board.
 
 use alloc::string::String;
 use core::fmt::Write as _;
@@ -118,7 +118,7 @@ pub(crate) fn dtb_source() -> Option<(u64, &'static [u8])> {
 }
 
 /// EL the guest is entered at: `handoff.el_for_guest` when the profile sets
-/// it, else the firmware entry EL (docs/07 §4 — same rule as
+/// it, else the firmware entry EL (docs/06-device-profile-reference.md — same rule as
 /// `gl_core::prepare_boot_profile`).
 fn guest_el() -> El {
     let p = &crate::ctx().profile;
@@ -165,9 +165,9 @@ pub(crate) fn prep(
 }
 
 /// Run S5 preflight + S7 DTB prep when guest images are present; otherwise
-/// report and let the caller park (fail-open, INV-11). Returns the plan so
+/// report and let the caller park (fail-open). Returns the plan so
 /// the GL-Link session can stage uploaded images against it.
-// spec: 04-boot §6 (S5.preflight_ok → S7.dtb_ready) + 07-profile §4
+// spec: docs/01-architecture.md (S5.preflight_ok → S7.dtb_ready) + docs/06-device-profile-reference.md
 pub fn try_guest_boot(console: &mut dyn gl_hal::Console) -> Option<BootPlan> {
     let ctx = crate::ctx();
     let kaddr = ctx.profile.memory.image_addrs.kernel;

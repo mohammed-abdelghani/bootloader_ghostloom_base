@@ -1,12 +1,12 @@
-//! Control-message payload codecs (docs/10 §3): the byte layout of `HELLO`,
+//! Control-message payload codecs (docs/07-gl-link-and-host-tools.md): the byte layout of `HELLO`,
 //! `HELLO_ACK`, `PING`/`PONG`, `LINK_PARAM` and `ERROR`. Multi-byte fields are
-//! little-endian, matching the frame header (docs/10 §1). Session/file/trace
+//! little-endian, matching the frame header (docs/07-gl-link-and-host-tools.md). Session/file/trace
 //! payloads keep their own layouts and land with their phases.
 
 use crate::msgs::ErrorCode;
 use alloc::vec::Vec;
 
-/// Capability bits carried in `HELLO`/`HELLO_ACK` (docs/10 §3, ADR-0021).
+/// Capability bits carried in `HELLO`/`HELLO_ACK` (docs/07-gl-link-and-host-tools.md, docs/10-design-decisions.md).
 pub const CAP_CONSOLE: u32 = 1 << 0;
 pub const CAP_FILE: u32 = 1 << 1;
 pub const CAP_TRACE: u32 = 1 << 2;
@@ -88,7 +88,7 @@ pub struct Hello {
     pub nonce: [u8; 16],
 }
 
-// spec: 10-link §3 (HELLO payload: الإصدار الأقصى، قدرات المضيف، nonce)
+// spec: docs/07-gl-link-and-host-tools.md (HELLO payload: الإصدار الأقصى، قدرات المضيف، nonce)
 impl Hello {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(21);
@@ -128,7 +128,7 @@ pub struct HelloAck {
     pub mtu: u16,
 }
 
-// spec: 10-link §3 (HELLO_ACK payload: الإصدار المتفق عليه، معرّف الجهاز، hash الـ Profile، النضج، القدرات، MTU)
+// spec: docs/07-gl-link-and-host-tools.md (HELLO_ACK payload: الإصدار المتفق عليه، معرّف الجهاز، hash الـ Profile، النضج، القدرات، MTU)
 impl HelloAck {
     pub const LEN: usize = 56;
 
@@ -172,7 +172,7 @@ pub struct Counter {
     pub counter: u32,
 }
 
-// spec: 10-link §3 (PING/PONG payload: عدّاد)
+// spec: docs/07-gl-link-and-host-tools.md (PING/PONG payload: عدّاد)
 impl Counter {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(4);
@@ -198,7 +198,7 @@ pub struct LinkParam {
     pub window: u16,
 }
 
-// spec: 10-link §3 + §5 (LINK_PARAM: تفاوض baud/MTU/نافذة)
+// spec: docs/07-gl-link-and-host-tools.md (LINK_PARAM: تفاوض baud/MTU/نافذة)
 impl LinkParam {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(8);
@@ -237,14 +237,14 @@ impl LinkParam {
     }
 }
 
-/// `ERROR` payload: `code` (docs/10 §8) + UTF-8 detail text.
+/// `ERROR` payload: `code` (docs/07-gl-link-and-host-tools.md) + UTF-8 detail text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ErrorMsg {
     pub code: ErrorCode,
     pub text: Vec<u8>,
 }
 
-// spec: 10-link §3 + §8 (ERROR payload: كود + نص)
+// spec: docs/07-gl-link-and-host-tools.md (ERROR payload: كود + نص)
 impl ErrorMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + self.text.len());
@@ -271,7 +271,7 @@ impl ErrorMsg {
 }
 
 // ---------------------------------------------------------------- session/file
-// docs/10 §3.1.2 — SESSION_*/FILE_*/LOG_EVENT payload layouts (ADR-0021).
+// docs/07-gl-link-and-host-tools.md — SESSION_*/FILE_*/LOG_EVENT payload layouts (docs/10-design-decisions.md).
 
 fn push_u64(out: &mut Vec<u8>, v: u64) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -352,7 +352,7 @@ impl<'a> Cur<'a> {
     }
 }
 
-// ---- SESSION_OPEN codes (docs/10 §3.1.2)
+// ---- SESSION_OPEN codes (docs/07-gl-link-and-host-tools.md)
 pub const EXP_M0: u8 = 0;
 pub const EXP_M1: u8 = 1;
 pub const EXP_M2: u8 = 2;
@@ -366,7 +366,7 @@ pub const GUARD_G2: u8 = 2;
 pub const GUARD_G3: u8 = 3;
 
 /// `SESSION_OPEN` (host→device): session_id/exposure/on_full/guard_levels/
-/// verify_scope/cmdline. `session_id` is the host-assigned UUIDv4 (docs/05 §4)
+/// verify_scope/cmdline. `session_id` is the host-assigned UUIDv4 (docs/01-architecture.md)
 /// — the device echoes it into the `ghostloom,session` DTB node at handoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionOpen {
@@ -378,7 +378,7 @@ pub struct SessionOpen {
     pub cmdline: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (SESSION_OPEN payload, protocol v2)
+// spec: docs/07-gl-link-and-host-tools.md (SESSION_OPEN payload, protocol v2)
 impl SessionOpen {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(
@@ -427,7 +427,7 @@ impl SessionOpen {
     }
 }
 
-// ---- SESSION_STATE codes (docs/10 §3.1.2)
+// ---- SESSION_STATE codes (docs/07-gl-link-and-host-tools.md)
 pub const STATE_INIT: u8 = 0;
 pub const STATE_ARMED: u8 = 1;
 pub const STATE_RUNNING: u8 = 2;
@@ -456,7 +456,7 @@ pub struct SessionStateMsg {
     pub detail: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (SESSION_STATE payload)
+// spec: docs/07-gl-link-and-host-tools.md (SESSION_STATE payload)
 impl SessionStateMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(12 + self.detail.len());
@@ -483,7 +483,7 @@ impl SessionStateMsg {
     }
 }
 
-// ---- SESSION_CLOSE codes (docs/10 §3.1.2)
+// ---- SESSION_CLOSE codes (docs/07-gl-link-and-host-tools.md)
 pub const CLOSE_NORMAL: u8 = 0;
 pub const CLOSE_ABORT: u8 = 1;
 pub const CLOSE_ERROR: u8 = 2;
@@ -496,7 +496,7 @@ pub struct SessionClose {
     pub text: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (SESSION_CLOSE payload)
+// spec: docs/07-gl-link-and-host-tools.md (SESSION_CLOSE payload)
 impl SessionClose {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(3 + self.text.len());
@@ -514,7 +514,7 @@ impl SessionClose {
     }
 }
 
-// ---- FILE role codes (docs/10 §3.1.2)
+// ---- FILE role codes (docs/07-gl-link-and-host-tools.md)
 pub const ROLE_KERNEL: u8 = 0;
 pub const ROLE_DTB: u8 = 1;
 pub const ROLE_INITRD: u8 = 2;
@@ -531,7 +531,7 @@ pub struct FileBegin {
     pub sha256: [u8; 32],
 }
 
-// spec: 10-link §3.1.2 (FILE_BEGIN payload)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_BEGIN payload)
 impl FileBegin {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(45);
@@ -567,7 +567,7 @@ pub struct FileChunk {
     pub data: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (FILE_CHUNK payload)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_CHUNK payload)
 impl FileChunk {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(12 + self.data.len());
@@ -592,7 +592,7 @@ pub struct FileEnd {
     pub id: u32,
 }
 
-// spec: 10-link §3.1.2 (FILE_END payload)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_END payload)
 impl FileEnd {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(4);
@@ -615,7 +615,7 @@ pub struct FileAck {
     pub next_offset: u64,
 }
 
-// spec: 10-link §3.1.2 (FILE_ACK payload)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_ACK payload)
 impl FileAck {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(12);
@@ -641,7 +641,7 @@ pub struct FileNak {
     pub text: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (FILE_NAK payload)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_NAK payload)
 impl FileNak {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(7 + self.text.len());
@@ -661,7 +661,7 @@ impl FileNak {
     }
 }
 
-/// `FILE_CHUNK_Z` (host→device, P3-14): id, offset, raw_len u32, then an
+/// `FILE_CHUNK_Z` (host→device): id, offset, raw_len u32, then an
 /// LZ4 *block* (not frame) covering `raw_len` uncompressed bytes at `offset`.
 /// Mix freely with `FILE_CHUNK` — the device decompresses per message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -672,7 +672,7 @@ pub struct FileChunkZ {
     pub data: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (FILE_CHUNK_Z payload — P3-14 extension)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_CHUNK_Z payload — extension)
 impl FileChunkZ {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(16 + self.data.len());
@@ -698,7 +698,7 @@ impl FileChunkZ {
     }
 }
 
-/// `FILE_SKIP` (device→host, P3-14): the device already holds a completed
+/// `FILE_SKIP` (device→host): the device already holds a completed
 /// file with this id and the same sha256 announced in `FILE_BEGIN` — the
 /// host must not send chunks for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -706,7 +706,7 @@ pub struct FileSkip {
     pub id: u32,
 }
 
-// spec: 10-link §3.1.2 (FILE_SKIP payload — P3-14 extension)
+// spec: docs/07-gl-link-and-host-tools.md (FILE_SKIP payload — extension)
 impl FileSkip {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(4);
@@ -722,12 +722,12 @@ impl FileSkip {
     }
 }
 
-// ---- DEBUG_PACKET opcodes (docs/10 §3 channel 5, payload[0])
+// ---- DEBUG_PACKET opcodes (docs/07-gl-link-and-host-tools.md channel 5, payload[0])
 /// Payload[0] = 1: request the device panic path (conformance C-11 —
 /// Black Box record + safe halt). Payload is otherwise ignored.
 pub const DEBUG_OP_PANIC: u8 = 1;
 
-// ---- LOG_EVENT codes (docs/10 §3.1.2)
+// ---- LOG_EVENT codes (docs/07-gl-link-and-host-tools.md)
 pub const LOG_TRACE: u8 = 0;
 pub const LOG_DEBUG: u8 = 1;
 pub const LOG_INFO: u8 = 2;
@@ -743,7 +743,7 @@ pub struct LogEvent {
     pub text: Vec<u8>,
 }
 
-// spec: 10-link §3.1.2 (LOG_EVENT payload)
+// spec: docs/07-gl-link-and-host-tools.md (LOG_EVENT payload)
 impl LogEvent {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(12 + self.text.len());
@@ -775,7 +775,7 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    // spec: 10-link §3 (HELLO/HELLO_ACK/LINK_PARAM payload layouts)
+    // spec: docs/07-gl-link-and-host-tools.md (HELLO/HELLO_ACK/LINK_PARAM payload layouts)
     #[test]
     fn hello_roundtrip() {
         let h = Hello {
@@ -858,7 +858,7 @@ mod tests {
         assert_eq!(ErrorMsg::decode(&[]), Err(PayloadError::TooShort));
     }
 
-    // spec: 10-link §3.1.2 (SESSION_OPEN/STATE/CLOSE payload layouts)
+    // spec: docs/07-gl-link-and-host-tools.md (SESSION_OPEN/STATE/CLOSE payload layouts)
     #[test]
     fn session_open_roundtrip() {
         let m = SessionOpen {
@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(SessionClose::decode(&c.encode()), Ok(c));
     }
 
-    // spec: 10-link §3.1.2 (FILE_*/LOG_EVENT payload layouts)
+    // spec: docs/07-gl-link-and-host-tools.md (FILE_*/LOG_EVENT payload layouts)
     #[test]
     fn file_and_log_messages_roundtrip() {
         let begin = FileBegin {

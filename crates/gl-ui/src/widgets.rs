@@ -1,6 +1,6 @@
-//! Widgets (docs/19 §7): the terminal visual language (F-089, ADR-0019) —
+//! Widgets (docs/02-components.md): the terminal visual language (docs/10-design-decisions.md) —
 //! fieldset boxes, section rules, symbol badges, kv rows — drawn with theme
-//! tokens and always pairing color with a symbol + text (docs/19 §11.4:
+//! tokens and always pairing color with a symbol + text (docs/02-components.md:
 //! never color-only status). The classic rounded `card`/`tile`/progress
 //! widgets stay available for non-terminal screens.
 
@@ -145,7 +145,7 @@ pub fn badge_w(sym: Sym, label: &str) -> u32 {
 }
 
 /// Status badge pill `✓ GUARD OK` — symbol + text carry the meaning, the
-/// color only reinforces it (docs/19 §11.4). In RTL the symbol leads from
+/// color only reinforces it (docs/02-components.md). In RTL the symbol leads from
 /// the right edge and the text flows leftward.
 pub fn badge(
     s: &mut Surface,
@@ -187,7 +187,7 @@ pub fn badge(
 
 /// Terminal-style tiles: 1 px frame boxes (double accent frame when
 /// selected), label + dim subtitle — the home screen quick actions
-/// (docs/19 §5).
+/// (docs/02-components.md).
 pub fn tiles_grid(
     s: &mut Surface,
     area: Rect,
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn badge_size_includes_symbol_and_text() {
-        // spec: 19-ui §11.4 — badge = symbol + text, fixed 26 px pill
+        // spec: docs/02-components.md — badge = symbol + text, fixed 26 px pill
         let mut s = Surface::new(200, 40, 0);
         let theme = Theme::DARK;
         let r = badge(
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn badge_rtl_leads_symbol_from_right() {
-        // spec: 19-ui §6/§11 — RTL badge mirrors: symbol at the right edge
+        // spec: docs/02-components.md — RTL badge mirrors: symbol at the right edge
         let mut s = Surface::new(200, 40, 0);
         let theme = Theme::DARK;
         let r = badge(

@@ -1,4 +1,4 @@
-//! Session manifest (docs/11 §5): the `manifest.yaml` written for every `.ghost`
+//! Session manifest (docs/07-gl-link-and-host-tools.md): the `manifest.yaml` written for every `.ghost`
 //! session package. Rendering is YAML-subset text; parsing lives host-side.
 
 use alloc::collections::BTreeMap;
@@ -12,13 +12,13 @@ use crate::id::SessionId;
 /// sha256+size of one boot image (kernel/dtb/initrd).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageDigest {
-    /// Lowercase hex sha256 (`<hash>` in docs/examples/session-manifest.yaml).
+    /// Lowercase hex sha256 (`<hash>` in examples/session-manifest.yaml).
     pub sha256: String,
     /// Image size in bytes.
     pub size: u64,
 }
 
-/// One Pre/Post Verify partition entry (docs/05 §9).
+/// One Pre/Post Verify partition entry (docs/01-architecture.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreVerifyEntry {
     /// Partition name from the Device Profile.
@@ -29,7 +29,7 @@ pub struct PreVerifyEntry {
     pub sha256: Option<String>,
 }
 
-/// Post-verify verdict (docs/05 §9: CLEAN or TAMPERED).
+/// Post-verify verdict (docs/01-architecture.md: CLEAN or TAMPERED).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerifyResult {
     /// No protected block changed.
@@ -54,11 +54,11 @@ pub struct PostVerify {
     /// CLEAN or TAMPERED.
     pub result: VerifyResult,
     /// Human-readable detail lines (for TAMPERED the first entry is
-    /// `first_diff_block=<lba>` — docs/05 §9 requires the first differing block).
+    /// `first_diff_block=<lba>` — docs/01-architecture.md requires the first differing block).
     pub details: Vec<String>,
 }
 
-/// Guest/session outcome recorded in the manifest (docs/05 §7 EXITED/CRASHED/FULL/ABORT).
+/// Guest/session outcome recorded in the manifest (docs/01-architecture.md EXITED/CRASHED/FULL/ABORT).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionOutcome {
     /// Guest exited cleanly.
@@ -83,7 +83,7 @@ impl SessionOutcome {
     }
 }
 
-/// The complete session manifest (docs/11 §5, docs/examples/session-manifest.yaml).
+/// The complete session manifest (docs/07-gl-link-and-host-tools.md, examples/session-manifest.yaml).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionManifest {
     /// UUIDv4 session id.
@@ -110,7 +110,7 @@ pub struct SessionManifest {
     pub post_verify: Option<PostVerify>,
     /// Guest/session outcome; `None` until the session leaves RUNNING/arm.
     pub outcome: Option<SessionOutcome>,
-    /// Boot timeline in milliseconds keyed by event name (docs/04 §6).
+    /// Boot timeline in milliseconds keyed by event name (docs/01-architecture.md).
     pub timeline_ms: BTreeMap<String, u64>,
 }
 
@@ -134,11 +134,11 @@ impl SessionManifest {
         }
     }
 
-    /// Render as `manifest.yaml` YAML-subset text (docs/11 §5).
-    // spec: 11-host-tools §5 + docs/examples/session-manifest.yaml
+    /// Render as `manifest.yaml` YAML-subset text (docs/07-gl-link-and-host-tools.md).
+    // spec: docs/07-gl-link-and-host-tools.md + examples/session-manifest.yaml
     pub fn to_yaml(&self) -> String {
         let mut out = String::new();
-        out.push_str("# Written by gl-core for every session (docs/05 §7, docs/11 §5).\n");
+        out.push_str("# Written by gl-core for every session (docs/01-architecture.md, docs/07-gl-link-and-host-tools.md).\n");
         out.push_str(&format!("session_id: {}\n", self.session_id));
         out.push_str(&format!("created: {}\n", yaml_scalar(&self.created)));
         out.push_str(&format!("board: {}\n", yaml_scalar(&self.board)));

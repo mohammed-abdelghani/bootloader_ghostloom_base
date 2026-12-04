@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
-"""build_font_atlas.py — P0-18/O-17: build the UI glyph atlas (`*.glf`) for
-GLB's Arabic/Latin text rendering (docs/20 §3, docs/19 §7).
+"""build_font_atlas.py — build the UI glyph atlas (`*.glf`) for
+GLB's Arabic/Latin text rendering (docs/03-building.md, docs/02-components.md).
 
 Pipeline (build-time only; the firmware never parses fonts):
   1. Instantiate the vendored variable font at wght=400/wdth=100 (FreeType).
@@ -33,7 +33,7 @@ by `advance`. Arabic runs are mirrored at line level (entries placed right
 to left) - bitmaps themselves are never mirrored.
 
 Deterministic: fixed probe order, dedupe by content, pinned tool versions
-(scripts/requirements-assets.txt). Budget: <= 256 KiB (docs/20 §4 rule 5).
+(scripts/requirements-assets.txt). Budget: <= 256 KiB (docs/03-building.md rule 5).
 """
 
 import struct
@@ -53,7 +53,7 @@ ARABIC_LETTERS = (
 )
 LATIN = (
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-    " .,:;!?()[]/\\-_=+*'\"<>@#$%&|~^«»"
+    ".,:;!?[]/\\-_=+*'\"<>@#$%&|~^«»"
 )
 
 

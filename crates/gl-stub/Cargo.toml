@@ -1,16 +1,16 @@
-# GLB stub (docs/18 §2–5, P0-17): the smallest code that runs on every boot —
+# GLB stub (docs/02-components.md): the smallest code that runs on every boot —
 # key window + transparent pass-through. Depends only on gl-hal light traits
-# (no alloc, no drivers, no UI — docs/13 §11, PT-1). `unsafe` is allowed here
-# only for the trampoline (INV-7); the lib modules stay safe.
+# (no alloc, no drivers, no UI — docs/04-development.md). `unsafe` is allowed here
+# only for the trampoline; the lib modules stay safe.
 [package]
 name = "gl-stub"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "GhostLoom boot stub: key window and transparent pass-through (PT-1..PT-8)."
+description = "GhostLoom boot stub: key window and transparent pass-through (..)."
 
-# INV-7: the stub is on the allowed list for unsafe/asm (trampoline, cache
+# : the stub is on the allowed list for unsafe/asm (trampoline, cache
 # primitives). Lib modules are safe; every unsafe block carries a SAFETY comment.
 [lints.rust]
 unsafe_code = "allow"
@@ -25,7 +25,7 @@ board_qemu = { path = "../../boards/qemu-virt-aarch64", package = "qemu-virt-aar
 
 [features]
 default = []
-# Payload wiring for the QEMU CI reference board (docs/13 §6).
+# Payload wiring for the QEMU CI reference board (docs/04-development.md).
 board-qemu = ["dep:board_qemu"]
 # Gate for the aarch64 firmware bins: `required-features` keeps them out of
 # host builds (`cargo check/clippy --all-targets`, `cargo test`); xtask
@@ -42,7 +42,7 @@ test = false
 bench = false
 required-features = ["firmware"]
 
-# QEMU test guest (PT-8): a tiny PIC aarch64 "kernel" that dumps its entry
+# QEMU test guest: a tiny PIC aarch64 "kernel" that dumps its entry
 # state. Also aarch64-only firmware-shaped binary.
 [[bin]]
 name = "qemu-dump"
@@ -51,7 +51,7 @@ test = false
 bench = false
 required-features = ["firmware"]
 
-# GRM/G3 stage-2 probe guest (docs/06 §4): exercises the EL2 monitor —
+# GRM/G3 stage-2 probe guest (docs/09-security-model.md): exercises the EL2 monitor —
 # PSCI HVC passthrough + denied store into the protected vblk0 MMIO window.
 [[bin]]
 name = "grm-probe"
@@ -60,7 +60,7 @@ test = false
 bench = false
 required-features = ["firmware"]
 
-# Ghost-blk probe guest (docs/05 M2): exercises the GRM-resident Ghost
+# Ghost-blk probe guest (docs/01-architecture.md): exercises the GRM-resident Ghost
 # Layer over the HVC mailbox — write/read fallthrough, shadow override,
 # status, flush.
 [[bin]]
@@ -81,9 +81,9 @@ bench = false
 required-features = ["firmware"]
 
 # Host tool used by `cargo xtask build-stub`: assembles glb-stub.bin from the
-# linked stub + embedded kernel blob with the documented layout (docs/18 §2).
+# linked stub + embedded kernel blob with the documented layout (docs/02-components.md).
 # Keeping the layout in this crate gives one source of truth with the runtime
-# reader, without adding an xtask -> gl-stub dependency edge (docs/13 §4).
+# reader, without adding an xtask -> gl-stub dependency edge (docs/04-development.md).
 # The assembler code is gated by `not(target_arch = "aarch64")` (host only).
 [[bin]]
 name = "assemble-stub"

@@ -1,6 +1,6 @@
-//! Bounded wait (F-087, docs/18 §5 PT-6): every wait loop in the payload is
+//! Bounded wait (docs/02-components.md): every wait loop in the payload is
 //! time-limited and fails loudly on timeout — there is no unbounded spin
-//! anywhere. Built over the HAL Timer (docs/08 §2), so it works on the device
+//! anywhere. Built over the HAL Timer (docs/02-components.md), so it works on the device
 //! (generic counter) and in host tests (auto-advancing fake timer).
 
 use gl_hal::Timer;
@@ -14,7 +14,7 @@ pub enum WaitResult<T> {
     Timeout,
 }
 
-/// Spin until `pred()` returns `Some(value)` or `timeout_us` passes.
+/// Spin until `pred` returns `Some(value)` or `timeout_us` passes.
 /// The timer provides monotonic µs (device: CNTVCT; host: injected fake).
 pub fn wait_until<T, F>(timer: &dyn Timer, timeout_us: u64, mut pred: F) -> WaitResult<T>
 where
@@ -33,7 +33,7 @@ where
     }
 }
 
-/// Auto-advancing fake clock for tests: every `now_us()` call moves the clock
+/// Auto-advancing fake clock for tests: every `now_us` call moves the clock
 /// forward by `step` µs, so bounded waits terminate deterministically.
 #[derive(Debug)]
 pub struct FakeTimer {

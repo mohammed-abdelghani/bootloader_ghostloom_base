@@ -1,6 +1,6 @@
 //! CRC-32C (Castagnoli, reflected) for GL-Link frame integrity.
 //! Duplicated from gl-ghost by design: logic crates may not depend on each
-//! other (docs/13 §4) and the algorithm is small and fully specified.
+//! other (docs/04-development.md) and the algorithm is small and fully specified.
 
 /// Reversed CRC-32C polynomial.
 const POLY: u32 = 0x82F6_3B78;

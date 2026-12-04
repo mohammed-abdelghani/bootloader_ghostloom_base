@@ -1,5 +1,5 @@
 //! Minimal LZ4 *block* codec (no frame format) for GL-Link file chunks
-//! (P3-14, docs/10 §3.1.2 extension). `compress_block` emits a spec-valid
+//! (docs/07-gl-link-and-host-tools.md extension). `compress_block` emits a spec-valid
 //! LZ4 block; `decompress_block` is a strict decoder — it rejects malformed
 //! input rather than guessing.
 //!

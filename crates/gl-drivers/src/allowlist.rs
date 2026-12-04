@@ -1,4 +1,4 @@
-//! The hardware-touch allowlist (docs/06 §3): ranges of T1/T2 peripherals the
+//! The hardware-touch allowlist (docs/09-security-model.md): ranges of T1/T2 peripherals the
 //! profile permits GhostLoom to own. Out-of-range access is a safe panic.
 //! Storage is inline (Copy) so drivers can exist before the heap is up (S2).
 
@@ -54,7 +54,7 @@ impl Allowlist {
     }
 
     /// Check one access; `Err` means the access must not happen (the mmio
-    /// helpers panic on Err — fail safe, INV-5).
+    /// helpers panic on Err — fail safe).
     pub fn check(&self, addr: u64, width: usize) -> Result<(), MmioViolation> {
         if self.slots.iter().flatten().any(|r| r.contains(addr, width)) {
             Ok(())
@@ -69,7 +69,7 @@ impl Allowlist {
     }
 }
 
-/// An allowlist violation — always fatal (docs/06 §3 rule 2).
+/// An allowlist violation — always fatal (docs/09-security-model.md rule 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MmioViolation {
     pub addr: u64,

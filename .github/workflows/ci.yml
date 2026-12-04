@@ -1,7 +1,7 @@
-# CI per docs/docs/13-repo-layout.md §9 and docs/docs/14-testing-strategy.md §5.
-# Phase-0 scope: lint + unit + the P0-11 check-* scripts + profile-lint,
-# the P0-18 assets pipeline + ui-sim, and the three QEMU suites
-# (`qemu`, `qemu --stub`, `qemu --mmu-bench`).
+# CI pipeline — see docs/04-development.md for the gate layout.
+# Scope: lint + unit + the check-* scripts + profile-lint,
+# the assets pipeline + ui-sim, the QEMU suites
+# (`qemu`, `qemu --stub`, `qemu --mmu-bench`), and the accept gate.
 name: ci
 
 on:
@@ -30,12 +30,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: custom checks (docs/14 §5)
+      - name: custom checks (docs/04-development.md)
         run: |
           bash scripts/check-write-paths.sh
           bash scripts/check-deps.sh
           bash scripts/check-spec-refs.sh
           bash scripts/check-assets.sh
+          bash scripts/check-docs.sh
       - name: profile-lint boards
         run: |
           set -euo pipefail
@@ -58,7 +59,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   assets:
-    name: assets + ui-sim (P0-16/P0-18)
+    name: assets + ui-sim
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +79,7 @@ jobs:
       - run: cargo xtask ui-sim
 
   qemu:
-    name: qemu (P0-08/09/13/17)
+    name: qemu
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -92,12 +93,12 @@ jobs:
       - name: install QEMU
         run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
       - run: cargo xtask qemu --board qemu-virt-aarch64
-      # Device B (ADR-0022): RISC-V virt + ns16550 — different arch, UART,
+      # Device B (docs/10-design-decisions.md): RISC-V virt + ns16550 — different arch, UART,
       # memory map; same firmware core, profile-driven.
       - run: cargo xtask qemu --board qemu-riscv64-virt
       - run: cargo xtask qemu --board qemu-virt-aarch64 --stub
       - run: cargo xtask qemu --board qemu-virt-aarch64 --mmu-bench
-      # G3/GRM stage-2 (docs/06 §4): EL2h entry → stage-2 tables → EL1h drop.
+      # G3/GRM stage-2 (docs/09-security-model.md): EL2h entry → stage-2 tables → EL1h drop.
       - run: cargo xtask qemu --board qemu-virt-aarch64 --el2
       # GRM guest e2e: the EL2 monitor must deny the protected vblk0 MMIO
       # window (GRM.blk + skip-store) and pass PSCI through — the probe
@@ -117,7 +118,7 @@ jobs:
           grep -q "GRM3-END" /tmp/grm-out.txt
           pkill -f "qemu-system-aarch64.*4777" || true
 
-      # Ghost-blk e2e (docs/05 M2, docs/06 §4): the guest drives the real
+      # Ghost-blk e2e (docs/01-architecture.md M2, docs/09-security-model.md): the guest drives the real
       # gl-ghost COW engine through the EL2 HVC mailbox — WRITE/READ
       # read-your-writes, backing fallthrough on unwritten LBA, shadow
       # override after write, pages_used grows. The QEMU `loader` supplies
@@ -134,13 +135,13 @@ jobs:
             --cmdline "console=ttyAMA0" \
             --link tcp:127.0.0.1:4778 --timeout 60 | tee /tmp/ghost-out.txt
           grep -q "GHOST-END" /tmp/ghost-out.txt
-          # Checkpoint/rollback/branch (docs/05 §6): CK id, RB status 0,
+          # Checkpoint/rollback/branch (docs/01-architecture.md): CK id, RB status 0,
           # BR id — exact-restore verified by the probe's read-backs.
           grep -q "RB=0x0000000000000000" /tmp/ghost-out.txt
           grep -q "BR=0x0000000000000001" /tmp/ghost-out.txt
           pkill -f "qemu-system-aarch64.*4778" || true
 
-      # M1 Materialized (docs/05 §3): a second --el2 instance; the session
+      # M1 Materialized (docs/01-architecture.md): a second --el2 instance; the session
       # opens with --exposure m1 so the device copies the backing range
       # into the reserved-memory window during S7 — the probe verifies the
       # materialized patterns and prints M1=materialized ok.
@@ -158,7 +159,7 @@ jobs:
           grep -q "M1=materialized ok" /tmp/m1-out.txt
           pkill -f "qemu-system-aarch64.*4779" || true
 
-      # ghost-kernel e2e (docs/05 M2): a real guest kernel mounts a read-only
+      # ghost-kernel e2e (docs/01-architecture.md M2): a real guest kernel mounts a read-only
       # FAT filesystem on top of the ghost-blk HVC block device — list_dir,
       # lookup, read_file content verify, then a COW write/read-back through
       # the EL2 shadow (GK.file ok / GK.cow ok / GK-END on the guest UART).
@@ -176,7 +177,7 @@ jobs:
           grep -q "GK.mount ok" /tmp/gk-out.txt
           grep -q "GK.file ok" /tmp/gk-out.txt
           grep -q "GK.cow ok" /tmp/gk-out.txt
-          # Ring transport (docs/05 §3) + bigger FS + promote (docs/05 §9):
+          # Ring transport (docs/01-architecture.md) + bigger FS + promote (docs/01-architecture.md):
           # subdir/multi-cluster reads, one-pump 3-block read, and the
           # checkpoint→promote→rollback→backing-fallthrough proof.
           grep -q "GK.subdir ok" /tmp/gk-out.txt
@@ -186,7 +187,7 @@ jobs:
           grep -q "GK-END" /tmp/gk-out.txt
           pkill -f "qemu-system-aarch64.*4780" || true
 
-  # Device conformance matrix (ADR-0025, docs/14 §4): the same C-01…C-11
+  # Device conformance matrix (docs/10-design-decisions.md, docs/04-development.md): the same C-01…C-11
   # suite against every device — QEMU boards and gl-simdev software devices.
   conformance:
     name: conformance (all devices)
@@ -208,9 +209,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-system-misc qemu-system-riscv
       - run: cargo xtask conformance --device ${{ matrix.device }}
 
-  # Closure gate (docs/TASKS.yaml): workspace tests green at the recorded
+  # Closure gate (scripts/closure/TASKS.yaml): workspace tests green at the recorded
   # floor, conformance clean for every device, TASKS.yaml consistent with
-  # docs/STATUS.md, and no blocked_hw without an allowed reason class.
+  # scripts/closure/STATUS.md, and no blocked_hw without an allowed reason class.
   accept:
     name: accept (closure gate)
     runs-on: ubuntu-latest

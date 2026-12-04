@@ -5,9 +5,9 @@
 //! dumpdtb=` → "This machine doesn't have an FDT"). On real hardware the
 //! VideoCore bootloader supplies the DTB; here the BSP provides the minimal
 //! machine description the firmware actually consumes — the `/memory` node
-//! `gl-runtime::arch::ram_regions` parses for heap sizing (docs/04 §3).
+//! `gl-runtime::arch::ram_regions` parses for heap sizing (docs/01-architecture.md).
 //!
-//! Values are MEASURED from `info mtree` on QEMU 10.0.13 (INV-9):
+//! Values are MEASURED from `info mtree` on QEMU 10.0.13:
 //! RAM is one contiguous region 0x00000000..0x7fffffff (2048 MiG).
 
 use std::env;

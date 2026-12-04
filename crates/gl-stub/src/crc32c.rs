@@ -1,6 +1,6 @@
 //! CRC-32C (Castagnoli) for the stub config block.
 //!
-//! The stub depends only on `gl-hal` (docs/13 §11), so it carries its own
+//! The stub depends only on `gl-hal` (docs/04-development.md), so it carries its own
 //! minimal table-driven CRC-32C instead of pulling `gl-link`/`gl-ghost`
 //! framing code into the smallest image that runs on every boot (R-21).
 //! Interop with the other crates is pinned by the standard test vector
@@ -31,13 +31,13 @@ mod tests {
 
     #[test]
     fn standard_test_vector() {
-        // spec: 10-link §3 (same CRC-32C as the wire format)
+        // spec: docs/07-gl-link-and-host-tools.md (same CRC-32C as the wire format)
         assert_eq!(crc32c(b"123456789"), 0xE306_9283);
     }
 
     #[test]
     fn empty_and_regression_vectors() {
-        // spec: 10-link §3 (same CRC-32C as the wire format)
+        // spec: docs/07-gl-link-and-host-tools.md (same CRC-32C as the wire format)
         assert_eq!(crc32c(b""), 0x0000_0000);
         // Regression pin for this implementation (the standard vector above is
         // the interop anchor with gl-link/gl-ghost CRC-32C).

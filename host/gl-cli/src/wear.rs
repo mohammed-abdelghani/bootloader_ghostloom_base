@@ -1,9 +1,9 @@
-//! `gl wear` — flash wear estimator (P4-09, F-048, docs/05 §13, O-06).
+//! `gl wear` — flash wear estimator docs/01-architecture.md).
 //!
 //! Pure host-side math: given daily write volume, partition geometry and a
 //! write-amplification factor, estimate drive lifetime in days. The WA
 //! factor and P/E rating are *parameters* — real values stay UNVERIFIED
-//! until device datasheets land (O-06); the estimator never invents them.
+//! until device datasheets land; the estimator never invents them.
 
 /// Inputs for one wear scenario.
 #[derive(Debug, Clone)]
@@ -61,7 +61,7 @@ pub fn estimate(input: &WearInput) -> WearEstimate {
     }
 }
 
-/// Built-in scenarios (docs/05 §13 names them): light / typical / heavy.
+/// Built-in scenarios (docs/01-architecture.md names them): light / typical / heavy.
 pub const SCENARIOS: &[(&str, u64)] = &[
     ("light (logs only)", 64 << 20),        // 64 MiB/day
     ("typical (OS updates)", 2 << 30),      // 2 GiB/day

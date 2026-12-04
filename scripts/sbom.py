@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sbom.py — minimal CycloneDX-1.5 SBOM from `cargo metadata` (P5-06).
+"""sbom.py — minimal CycloneDX-1.5 SBOM from `cargo metadata`.
 
 Emits JSON on stdout: one component per workspace crate + every resolved
 dependency, with name/version/purl/licenses where cargo reports them.

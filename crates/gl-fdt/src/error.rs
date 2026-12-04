@@ -1,4 +1,4 @@
-//! Typed errors for DTB parsing/serialization (agent-docs/docs/AGENTS.md §4).
+//! Typed errors for DTB parsing/serialization (CONTRIBUTING.md).
 
 use core::fmt;
 

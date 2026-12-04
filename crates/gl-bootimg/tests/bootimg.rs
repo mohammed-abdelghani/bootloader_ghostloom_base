@@ -1,6 +1,6 @@
 //! gl-bootimg tests: parse/build roundtrip for v0–v4 + vendor_boot, patch
-//! determinism (docs/18 §12), mkbootimg-style id.
-//! spec: 12-features (P0-15) — round-trip on synthetic images per header version
+//! determinism (docs/02-components.md), mkbootimg-style id.
+//! spec: docs/02-components.md — round-trip on synthetic images per header version
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -188,7 +188,7 @@ fn patch_is_deterministic_and_preserves_the_rest() {
     let b2 = ok(build(&patched2), "build");
     assert_eq!(
         b1, b2,
-        "same inputs must produce identical bytes (docs/18 §12)"
+        "same inputs must produce identical bytes (docs/02-components.md)"
     );
 
     // composition order: stub | main | assets | original kernel

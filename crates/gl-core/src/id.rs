@@ -1,4 +1,4 @@
-//! Session id: UUIDv4 (agent-docs/docs/AGENTS.md §4: session ids are UUIDv4).
+//! Session id: UUIDv4 (CONTRIBUTING.md: session ids are UUIDv4).
 
 use crate::error::CoreError;
 
@@ -10,7 +10,7 @@ impl SessionId {
     /// Build a UUIDv4 from 16 bytes of entropy (version/variant bits are set here).
     ///
     /// The entropy source is platform-provided (timer/host/GRM); gl-core does not
-    /// invent one (INV-9/INV-6).
+    /// invent one.
     pub fn from_entropy(mut bytes: [u8; 16]) -> Self {
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;

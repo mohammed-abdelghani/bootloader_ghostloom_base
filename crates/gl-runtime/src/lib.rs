@@ -1,13 +1,13 @@
-//! GhostLoom firmware runtime (docs/03 §5, ADR-0022).
+//! GhostLoom firmware runtime (docs/01-architecture.md, docs/10-design-decisions.md).
 //!
 //! Device-agnostic core: the boot flow, session machinery and console are
 //! driven entirely by the Device Profile (`.glp`, embedded by the board
-//! package) plus `BspFacts` — no board constants in this crate (INV-6).
+//! package) plus `BspFacts` — no board constants in this crate.
 //! Arch- and machine-specific services (aarch64 stage-2/GRM/Ghost-blk,
 //! guest handoff) are `cfg`-gated and read the same context, so a device
 //! without those capabilities simply never runs them.
 //!
-//! Entry contract (docs/04 §2): interrupts masked, other cores parked, DTB
+//! Entry contract (docs/01-architecture.md): interrupts masked, other cores parked, DTB
 //! pointer in the arch register (`entry.dtb_in_x0`), MMU/cache state not
 //! assumed.
 
@@ -41,7 +41,7 @@ use bump::GlobalBump;
 use core::cell::UnsafeCell;
 use gl_hal::Console as _;
 
-/// The global heap (docs/03 §5). `init_heap` runs in S2 once the memory map
+/// The global heap (docs/01-architecture.md). `init_heap` runs in S2 once the memory map
 /// is known; allocations before it return null and callers surface the error.
 ///
 /// The bump becomes the global allocator only in firmware builds (the
@@ -49,7 +49,7 @@ use gl_hal::Console as _;
 /// previous `not(test)` gate still made it the allocator inside *integration
 /// tests* (the lib compiles there without `cfg(test)`), so any test binary
 /// linking gl-runtime aborted on the first allocation from the uninit bump.
-/// Found by the first gl-runtime integration test (P0-13, mmu_tables).
+/// Found by the first gl-runtime integration test ( mmu_tables).
 #[cfg_attr(all(not(test), feature = "firmware"), global_allocator)]
 static HEAP: GlobalBump = GlobalBump::uninit();
 
@@ -62,9 +62,9 @@ pub fn init_heap(base: u64, size: u64) {
 /// between `__payload_end` and `__stack_top`, so a floor at `payload_end`
 /// would put the heap ON the live stack: a large allocation wrote straight
 /// through the stack and jumped into a garbage MMIO address — measured by
-/// the first MMU bench run, P0-13). Pure so the payload and the bench bin
+/// the first MMU bench run). Pure so the payload and the bench bin
 /// size their heap identically, and host tests can pin the math.
-// spec: 04-boot §3 (memory discovery → heap placement)
+// spec: docs/01-architecture.md (memory discovery → heap placement)
 pub fn heap_window(regions: &[(u64, u64)], heap_floor: u64) -> Option<(u64, u64)> {
     let &(base, size) = regions.iter().find(|&&(b, s)| b != 0 || s != 0)?;
     let heap_base = heap_floor.max(base);
@@ -97,7 +97,7 @@ pub fn init_bootstrap_heap() {
     HEAP.init(base, BOOTSTRAP_HEAP_SIZE as u64);
 }
 
-/// In-image Black Box region (docs/09 §2): survives warm reset only where
+/// In-image Black Box region (docs/02-components.md): survives warm reset only where
 /// `dram_retention` holds; otherwise it is the session log until handoff.
 static mut BB_REGION: [u8; 8192] = [0; 8192];
 
@@ -125,11 +125,11 @@ pub fn blackbox() -> Option<&'static mut gl_diag::BlackBox> {
     unsafe { (*BB.0.get()).as_mut() }
 }
 
-/// Boot banner required by bring-up degree R0 (docs/08 §6).
+/// Boot banner required by bring-up degree R0 (docs/02-components.md).
 pub const BANNER: &str = "GhostLoom payload up — inherit, don't init\r\n";
 
 /// The decoded Device Profile + BSP facts for this firmware build — the
-/// single source of device description the whole runtime reads (ADR-0022).
+/// single source of device description the whole runtime reads (docs/10-design-decisions.md).
 /// Installed once by [`gl_runtime_kmain`] after the bootstrap heap is up
 /// (profile decode allocates) and before any device service runs.
 pub struct DeviceCtx {
@@ -156,7 +156,7 @@ pub fn ctx() -> &'static DeviceCtx {
 /// `None` before the context is installed (panic path, host tests).
 pub fn try_ctx() -> Option<&'static DeviceCtx> {
     // SAFETY: CTX is written exactly once in gl_runtime_kmain before any
-    // ctx() caller exists; single core, pre-handoff (AP-7) — no concurrent
+    // ctx caller exists; single core, pre-handoff (AP-7) — no concurrent
     // access is possible.
     unsafe { (*core::ptr::addr_of_mut!(CTX)).as_ref() }
 }
@@ -194,7 +194,7 @@ unsafe fn desc_parts(desc: gl_hal::DeviceDesc) -> (&'static [u8], gl_hal::BspFac
 
 /// S2 device init shared by every firmware entry (payload, benches):
 /// bootstrap heap → `.glp` decode → publish [`DeviceCtx`]. A decode failure
-/// means a corrupted build artifact (the .glp is CRC-checked) — fail safe.
+/// means a corrupted build artifact (the.glp is CRC-checked) — fail safe.
 ///
 /// # Panics
 /// On profile decode failure (no console exists yet — it is built FROM the
@@ -214,7 +214,7 @@ pub unsafe fn init_device(desc: gl_hal::DeviceDesc) {
         Err(_e) => panic!("gl-runtime: device profile decode failed"),
     };
     // SAFETY: single core, pre-handoff; CTX is written once, here, before
-    // any code path can call ctx().
+    // any code path can call ctx.
     unsafe {
         *core::ptr::addr_of_mut!(CTX) = Some(DeviceCtx {
             profile,
@@ -239,7 +239,7 @@ pub unsafe fn init_device(desc: gl_hal::DeviceDesc) {
 ///
 /// Called exactly once from the board's asm entry before any Rust code
 /// runs; `dev` must be the board package's `DEVICE_DESC` const built from
-/// the embedded `.glp` blob and its matching `BspFacts` (ADR-0022).
+/// the embedded `.glp` blob and its matching `BspFacts` (docs/10-design-decisions.md).
 pub unsafe fn gl_runtime_kmain(dtb_ptr: u64, dev: gl_hal::DeviceDesc) -> ! {
     unsafe {
         init_device(dev);
@@ -284,7 +284,7 @@ pub unsafe fn gl_runtime_kmain(dtb_ptr: u64, dev: gl_hal::DeviceDesc) -> ! {
                     if let Some((heap_base, heap_size)) = heap_window(&regions, syms.stack_top) {
                         init_heap(heap_base, heap_size);
                     }
-                    // G3/GRM (docs/06 §4): EL2h entry → stage-2 identity map
+                    // G3/GRM (docs/09-security-model.md): EL2h entry → stage-2 identity map
                     // + drop to EL1h. aarch64 + `guard` feature only; reads
                     // the ghost/GRM windows from the device context. No-op at
                     // EL1; runs before any session state so the whole boot +
@@ -324,12 +324,12 @@ pub unsafe fn gl_runtime_kmain(dtb_ptr: u64, dev: gl_hal::DeviceDesc) -> ! {
         // Then the GL-Link device session (S3 on the wire): handshake,
         // SESSION_OPEN, FILE_* staging into the same image slots, console —
         // it runs even without loader images because the host uploads them.
-        // Both steps are fully profile-driven (ADR-0022).
+        // Both steps are fully profile-driven (docs/10-design-decisions.md).
         let plan = boot::try_guest_boot(&mut console);
         link::run_link_session(&mut console, plan.as_ref());
 
         // The main session loop (S3–S7) arrives with gl-core; for now the
-        // payload parks safely after the link session (docs/08 §6).
+        // payload parks safely after the link session (docs/02-components.md).
         handoff::safe_halt()
     }
 }

@@ -30,7 +30,7 @@ fn manifest() -> SessionManifest {
     m
 }
 
-// spec: 05-ghost §7 + 11-host-tools §5 (session manifest fields)
+// spec: docs/01-architecture.md + docs/07-gl-link-and-host-tools.md (session manifest fields)
 #[test]
 fn session_id_is_uuidv4_and_roundtrips() {
     let id = SessionId::from_entropy([0x00; 16]);
@@ -40,7 +40,7 @@ fn session_id_is_uuidv4_and_roundtrips() {
     assert!(SessionId::parse("not-a-uuid").is_err());
 }
 
-// spec: 05-ghost §7 (INIT->ARMED->RUNNING->EXITED->VERIFY->CLEAN)
+// spec: docs/01-architecture.md (INIT->ARMED->RUNNING->EXITED->VERIFY->CLEAN)
 #[test]
 fn clean_session_lifecycle_and_manifest() {
     let mut s = Session::new(manifest());
@@ -74,7 +74,7 @@ fn clean_session_lifecycle_and_manifest() {
     assert!(yaml.contains("timeline_ms: {S7.handoff: 910}"));
 }
 
-// spec: 05-ghost §7 (invalid transitions are rejected)
+// spec: docs/01-architecture.md (invalid transitions are rejected)
 #[test]
 fn invalid_transition_is_typed_error() {
     let mut s = Session::new(manifest());
@@ -90,7 +90,7 @@ fn invalid_transition_is_typed_error() {
     );
 }
 
-// spec: 05-ghost §7 + §9 (CRASHED -> VERIFY -> TAMPERED with first diff block)
+// spec: docs/01-architecture.md (CRASHED -> VERIFY -> TAMPERED with first diff block)
 #[test]
 fn tampered_session_records_first_diff_block() {
     let mut s = Session::new(manifest());
@@ -107,7 +107,7 @@ fn tampered_session_records_first_diff_block() {
     assert_eq!(s.manifest().outcome, Some(SessionOutcome::Crashed));
 }
 
-// spec: 05-ghost §7 (FULL resolves through on_full before VERIFY)
+// spec: docs/01-architecture.md (FULL resolves through on_full before VERIFY)
 #[test]
 fn full_session_can_still_verify() {
     let mut s = Session::new(manifest());
@@ -121,7 +121,7 @@ fn full_session_can_still_verify() {
     assert_eq!(s.manifest().outcome, Some(SessionOutcome::Full));
 }
 
-// spec: 05-ghost §7 (INIT -> ABORT terminal)
+// spec: docs/01-architecture.md (INIT -> ABORT terminal)
 #[test]
 fn abort_is_terminal() {
     let mut s = Session::new(manifest());

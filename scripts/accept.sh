@@ -3,11 +3,11 @@
 #
 # يتحقق من:
 #   1. cargo test --workspace أخضر وعدد الاختبارات >= min_workspace_tests
-#      في docs/TASKS.yaml
+#      في scripts/closure/TASKS.yaml
 #   2. cargo xtask conformance لكل جهاز (boards/*/profile.yaml) — بلا FAIL،
 #      وكل SKIP سببه من قائمة الأسباب المسموحة (أدناه) أو موثَّق في
 #      boards/<device>/tests/conformance.yaml
-#   3. docs/TASKS.yaml متطابق مع docs/STATUS.md (نفس الـ91 مهمة ونفس الحالة)
+#   3. scripts/closure/TASKS.yaml متطابق مع scripts/closure/STATUS.md (نفس الـ91 مهمة ونفس الحالة)
 #   4. لا مهمة blocked_hw بدون reason_class من القائمة المسموحة
 #
 # يطبع ملخصًا ويخرج 0 عند النجاح، 1 عند أي فشل.
@@ -18,8 +18,8 @@ FAIL=0
 note() { printf '%s\n' "$*"; }
 bad()  { printf 'FAIL: %s\n' "$*"; FAIL=1; }
 
-TASKS_YAML=docs/TASKS.yaml
-STATUS_MD=docs/STATUS.md
+TASKS_YAML=scripts/closure/TASKS.yaml
+STATUS_MD=scripts/closure/STATUS.md
 
 # ── 1) cargo test --workspace ────────────────────────────────────────────────
 note "== accept: cargo test --workspace =="
@@ -163,6 +163,12 @@ print(f"TASKS.yaml ↔ STATUS.md consistent: {len(expected)} tasks, "
       f"{sum(1 for s in expected.values() if s=='blocked_hw')} blocked_hw")
 PYEOF
 [ $? -ne 0 ] && FAIL=1
+
+# ── 5) docs lint ────────────────────────────────────────────────────────────
+note "== accept: check-docs =="
+if ! bash scripts/check-docs.sh; then
+    bad "check-docs.sh failed"
+fi
 
 # ── summary ─────────────────────────────────────────────────────────────────
 echo "────────────────────────────────────────────"

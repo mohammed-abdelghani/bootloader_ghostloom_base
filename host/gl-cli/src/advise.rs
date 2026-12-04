@@ -1,15 +1,15 @@
-//! Kernel Config Advisor (docs/09 §7, F-026, P3-04): warn when the guest
+//! Kernel Config Advisor (docs/02-components.md): warn when the guest
 //! kernel lacks what the GhostLoom boot contract needs — earlycon,
 //! initramfs, and a ramoops/pstore capture path.
 //!
 //! Two evidence sources, per the spec:
 //! - **IKCONFIG**: if the Image embeds its config (`IKCFG_ST`…`IKCFG_ED`),
-//!   the spec wants option-level checks (console driver, initramfs,
-//!   PSTORE_RAM). Host deps carry no inflate, so the compressed payload
-//!   is detected and reported as UNVERIFIED rather than silently skipped.
+//! the spec wants option-level checks (console driver, initramfs,
+//! PSTORE_RAM). Host deps carry no inflate, so the compressed payload
+//! is detected and reported as UNVERIFIED rather than silently skipped.
 //! - **Rules on cmdline + DTB** (always run): `earlycon=`/`console=` in
-//!   bootargs, `linux,initrd-*` in /chosen, a ramoops node or
-//!   `reserved-memory` region in the DTB.
+//! bootargs, `linux,initrd-*` in /chosen, a ramoops node or
+//! `reserved-memory` region in the DTB.
 
 /// One advisor finding: WARN = contract gap, INFO = noted, OK = covered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,8 +108,8 @@ fn has_node(props: &[(String, String, Vec<u8>)], needle: &str) -> bool {
 }
 
 /// Kernel Image carries an embedded config? `IKCFG_ST`…`IKCFG_ED` markers
-/// bracket a (usually gzipped) .config — detection only; host deps have
-/// no inflate, so option-level checks stay UNVERIFIED (docs/09 §7).
+/// bracket a (usually gzipped).config — detection only; host deps have
+/// no inflate, so option-level checks stay UNVERIFIED (docs/02-components.md).
 pub fn has_ikconfig(kernel: &[u8]) -> bool {
     kernel.windows(8).any(|w| w == b"IKCFG_ST") && kernel.windows(8).any(|w| w == b"IKCFG_ED")
 }
@@ -188,7 +188,7 @@ pub fn advise(
         });
     }
 
-    // ramoops/pstore capture path (P3-09 needs it; UNVERIFIED on hw).
+    // ramoops/pstore capture path ( needs it; UNVERIFIED on hw).
     if has_node(&props, "ramoops") {
         out.push(Finding {
             level: "OK",
@@ -200,7 +200,7 @@ pub fn advise(
             level: "WARN",
             check: "pstore",
             detail: "no ramoops node — guest crash logs have no capture path \
-                     (P3-09 UNVERIFIED on hardware anyway)"
+                     ( UNVERIFIED on hardware anyway)"
                 .into(),
         });
     }

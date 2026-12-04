@@ -1,4 +1,4 @@
-//! Failure Pattern matching (F-023, docs/09 §5): rules with `contains` and
+//! Failure Pattern matching (docs/02-components.md): rules with `contains` and
 //! `absent` conditions — the on-device engine is contains/absent only to stay
 //! small; regex matching stays a host-only extension (not built here yet).
 
@@ -32,7 +32,7 @@ impl Severity {
     }
 }
 
-/// One failure-pattern rule (fields per docs/09 §5 table).
+/// One failure-pattern rule (fields per docs/02-components.md table).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FailurePattern {
     pub id: String,
@@ -50,7 +50,7 @@ pub struct FailurePattern {
 /// Match all patterns against the log lines: a pattern fires when every
 /// `contains` string appears, no `absent` string appears, and (when set) the
 /// required stage marker `st=<stage>` is present.
-// spec: 09-diag §5 (match conditions)
+// spec: docs/02-components.md (match conditions)
 pub fn match_patterns<'a>(
     patterns: &'a [FailurePattern],
     lines: &[String],
@@ -78,7 +78,7 @@ pub fn match_patterns<'a>(
     out
 }
 
-/// Load patterns from YAML text (host tools; docs/examples/failure-pattern.yaml
+/// Load patterns from YAML text (host tools; examples/failure-pattern.yaml
 /// shape). Requires the `std` feature (uses the shared YAML-subset parser).
 #[cfg(feature = "std")]
 pub fn load_yaml(src: &str) -> Result<Vec<FailurePattern>, String> {

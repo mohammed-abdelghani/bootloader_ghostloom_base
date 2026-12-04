@@ -1,5 +1,5 @@
 //! ARM generic timer (system counter) — T0 read-only access, no MMIO, no
-//! configuration (INV-2: the counter runs from the previous stage).
+//! configuration (the counter runs from the previous stage).
 //! The register read is aarch64-only; host builds get a monotonic-fake timer
 //! so tests compile (timing values on host are not meaningful).
 
@@ -41,7 +41,7 @@ impl Default for GenericTimer {
 
 #[cfg(target_arch = "aarch64")]
 impl Timer for GenericTimer {
-    // spec: 08-hal §2 (Timer::now_us)
+    // spec: docs/02-components.md (Timer::now_us)
     fn now_us(&self) -> u64 {
         let t = self.ticks();
         ((t as u128 * 1_000_000) / self.freq_hz.max(1) as u128) as u64

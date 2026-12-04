@@ -1,8 +1,8 @@
-//! Channels (docs/10 §2 — numeric ids fixed by the spec) and message types
-//! (docs/10 §3 — numeric ids are the provisional P0-05 assignment, to be
-//! recorded in docs/10 §3 before the first wire release, INV-10).
+//! Channels (docs/07-gl-link-and-host-tools.md — numeric ids fixed by the spec) and message types
+//! (docs/07-gl-link-and-host-tools.md — numeric ids are the provisional assignment, to be
+//! recorded in docs/07-gl-link-and-host-tools.md before the first wire release).
 
-/// GL-Link channels (docs/10 §2).
+/// GL-Link channels (docs/07-gl-link-and-host-tools.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     Control = 0,
@@ -31,7 +31,7 @@ impl Channel {
     }
 }
 
-/// Message direction (docs/10 §3): م→ج = HostToDevice, ج→م = DeviceToHost.
+/// Message direction (docs/07-gl-link-and-host-tools.md): م→ج = HostToDevice, ج→م = DeviceToHost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     HostToDevice,
@@ -39,7 +39,7 @@ pub enum Direction {
     Both,
 }
 
-/// Message types (docs/10 §3). Numeric ids below are provisional (see crate
+/// Message types (docs/07-gl-link-and-host-tools.md). Numeric ids below are provisional (see crate
 /// docs); channel/direction pairs follow the spec table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -60,9 +60,9 @@ pub enum MsgType {
     FileEnd = 0x32,
     FileAck = 0x33,
     FileNak = 0x34,
-    /// P3-14: LZ4-block-compressed chunk (payload: id+offset+raw_len+data).
+    /// : LZ4-block-compressed chunk (payload: id+offset+raw_len+data).
     FileChunkZ = 0x35,
-    /// P3-14: device already staged this exact file (id+sha256) — skip.
+    /// : device already staged this exact file (id+sha256) — skip.
     FileSkip = 0x36,
     TraceRecord = 0x40,
     DebugPacket = 0x50,
@@ -99,7 +99,7 @@ impl MsgType {
         }
     }
 
-    /// The channel this message travels on per docs/10 §3.
+    /// The channel this message travels on per docs/07-gl-link-and-host-tools.md.
     pub const fn channel(self) -> Channel {
         match self {
             Self::ConsoleData => Channel::Console,
@@ -117,7 +117,7 @@ impl MsgType {
         }
     }
 
-    /// Direction per docs/10 §3 (م = host, ج = device).
+    /// Direction per docs/07-gl-link-and-host-tools.md (م = host, ج = device).
     pub const fn direction(self) -> Direction {
         match self {
             Self::Hello
@@ -139,8 +139,8 @@ impl MsgType {
     }
 }
 
-/// Error codes carried in `ERROR` payloads (docs/10 §8). Numeric ids are the
-/// provisional P0-05 assignment.
+/// Error codes carried in `ERROR` payloads (docs/07-gl-link-and-host-tools.md). Numeric ids are the
+/// provisional assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     Eproto,

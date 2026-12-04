@@ -1,7 +1,7 @@
-//! Board package glue types (docs/08 §4). The `Board` trait itself lives in
+//! Board package glue types (docs/02-components.md). The `Board` trait itself lives in
 //! board packages (they take `&gl_profile::Profile`), so `gl-hal` stays
-//! dependency-free (docs/03 §4). Board packages depend on `gl-hal` and
-//! `gl-drivers` only (docs/13 §4) and must not touch T3 hardware (INV-2/INV-3).
+//! dependency-free (docs/01-architecture.md). Board packages depend on `gl-hal` and
+//! `gl-drivers` only (docs/04-development.md) and must not touch T3 hardware.
 
 use crate::hal::{
     BlockRead, ByteLink, Console, Framebuffer, KeyInput, MemoryMap, Reset, Sensor, Timer,
@@ -17,7 +17,7 @@ pub struct StorageId(pub alloc::string::String);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardError {
     /// Profile requires capabilities the board cannot provide — ABORT, never
-    /// silently downgrade (docs/04 §7).
+    /// silently downgrade (docs/01-architecture.md).
     ProfileMismatch,
     /// A required service could not be built.
     ServiceUnavailable(&'static str),
@@ -37,8 +37,8 @@ impl core::fmt::Display for BoardError {
 
 /// Services a board exposes to the runtime. `None` options mean the device
 /// does not provide that capability in this boot (e.g. headless boards).
-// spec: 08-hal §4 + §8 (framebuffer/keys added by v0.4) + F-079 (touch base,
-// ADR-0017: additive TouchInput slot — device drivers stay phase 4)
+// spec: docs/02-components.md (framebuffer/keys added by v0.4), (touch base,
+// docs/10-design-decisions.md: additive TouchInput slot — device drivers stay phase 4)
 pub struct BoardServices {
     pub console: alloc::boxed::Box<dyn Console>,
     pub timer: alloc::boxed::Box<dyn Timer>,

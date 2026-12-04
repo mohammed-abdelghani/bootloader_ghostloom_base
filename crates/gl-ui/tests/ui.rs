@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::too_many_arguments)]
 
 //! gl-ui core tests: renderer, text, RTL layout, focus+touch integration.
-//! spec: 19-ui §7 (library layers) + F-079 (touch base) + UI-4 (no color-only)
+//! spec: docs/02-components.md (library layers), (touch base), (no color-only)
 
 use gl_ui::input::{FocusList, InputEvent};
 use gl_ui::screen::{HOME_TILES, draw_home, home_hit_test, home_layout};
@@ -11,7 +11,7 @@ use gl_ui::{draw_text, measure_text};
 
 #[test]
 fn text_measurement_and_missing_glyph_boxes() {
-    // With the builtin atlas (O-17): measure comes from the font's advances
+    // With the builtin atlas: measure comes from the font's advances
     // and Arabic renders as real shaped glyphs; without it: the debug font
     // with box fallback. Both cases must be self-consistent.
     let atlas = measure_text("GLB", 1) != measure_text("GGG", 1);

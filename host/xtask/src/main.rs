@@ -1,19 +1,19 @@
-//! GhostLoom build orchestrator (`cargo xtask`, docs/13 §6).
+//! GhostLoom build orchestrator (`cargo xtask`, docs/04-development.md).
 //!
 //! - `xtask build --board <name>`: builds the payload with the board's linker
-//!   script (`boards/<name>/linker.ld`) for `aarch64-unknown-none`.
+//! script (`boards/<name>/linker.ld`) for `aarch64-unknown-none`.
 //! - `xtask qemu --board <name> --kernel F --dtb D --initrd I`: builds then
-//!   runs QEMU and watches the console for the R0 banner (docs/08 §6).
-//! - `xtask qemu --board <name> --stub`: the PT-8 pass-through suite
-//!   (docs/18 §5): boots the dump guest directly and via the stub, compares
-//!   the entry state, then exercises the key branch (P0-17).
-//! - `xtask qemu --board <name> --mmu-bench`: the ADR-0016 acceptance
-//!   measurement (P0-13): 32 MiB Post Verify + first-frame render with the
-//!   MMU off vs on, plus the PT-2/PT-8 state-restore check (docs/14 §6).
+//! runs QEMU and watches the console for the R0 banner (docs/02-components.md).
+//! - `xtask qemu --board <name> --stub`: the pass-through suite
+//! (docs/02-components.md): boots the dump guest directly and via the stub, compares
+//! the entry state, then exercises the key branch.
+//! - `xtask qemu --board <name> --mmu-bench`: the docs/10-design-decisions.md acceptance
+//! measurement: 32 MiB Post Verify + first-frame render with the
+//! MMU off vs on, plus the / state-restore check (docs/04-development.md).
 //! - `xtask build-stub --board <name>`: builds the PIC stub + dump guest and
-//!   assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
-//!   in gl-stub: one source of truth, docs/13 §11).
-//! - `xtask ui-sim` / `assets` land with P0-16/P0-18.
+//! assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
+//! in gl-stub: one source of truth, docs/04-development.md).
+//! - `xtask ui-sim` / `assets` land with.
 
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -23,26 +23,20 @@ mod linkprobe;
 mod sim;
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("build", "build the payload image for a board (P0-08/09)"),
+    ("build", "build the payload image for a board"),
     (
         "qemu",
-        "run the QEMU integration suite; --stub adds the PT-8 pass-through suite (P0-17); --mmu-bench adds the ADR-0016 MMU measurement (P0-13)",
+        "run the QEMU integration suite; --stub adds the pass-through suite; --mmu-bench adds the MMU measurement",
     ),
-    (
-        "ui-sim",
-        "run the host UI simulator and take screenshots (P0-16)",
-    ),
+    ("ui-sim", "run the host UI simulator and take screenshots"),
     (
         "build-stub",
-        "build the PIC GLB stub and assemble glb-stub.bin (P0-17)",
+        "build the PIC GLB stub and assemble glb-stub.bin",
     ),
-    (
-        "assets",
-        "rebuild binary assets within size budgets (P0-18)",
-    ),
+    ("assets", "rebuild binary assets within size budgets"),
     (
         "conformance",
-        "run the C-01…C-11 device conformance suite (--device <name> or all boards) (ADR-0025)",
+        "run the C-01…C-11 device conformance suite (--device <name> or all boards)",
     ),
 ];
 
@@ -52,8 +46,8 @@ const GLB_MODE_MARKER: &str = "GLB-MODE-ENTERED";
 /// Markers the stub suite waits for (either ends the capture).
 const STUB_END_MARKERS: &[&str] = &[DUMP_END, GLB_MODE_MARKER];
 
-/// Bench payload markers (P0-13, ADR-0016): the bench prints END last; OK
-/// means every correctness assertion passed (Clean verifies, PT-2/PT-8
+/// Bench payload markers (docs/10-design-decisions.md): the bench prints END last; OK
+/// means every correctness assertion passed (Clean verifies,
 /// state restored). The measured `bench:` lines are reported, not judged —
 /// the ≥ 20% decision rule lives in the ADR.
 const BENCH_END: &str = "MMU-BENCH-END";
@@ -62,13 +56,13 @@ const BENCH_FAIL: &str = "MMU-BENCH-FAIL";
 const PT8_MATCH_YES: &str = "PT8-MATCH yes";
 
 /// The dump guest's Image-header `text_offset` (qemu_dump.S): 0 → the kernel
-/// target is the plain 2 MiB-aligned base (PT-4, docs/04 §4.1).
+/// target is the plain 2 MiB-aligned base (docs/01-architecture.md).
 const DUMP_TEXT_OFFSET: u64 = 0;
-/// 2 MiB placement alignment (docs/04 §4.1).
+/// 2 MiB placement alignment (docs/01-architecture.md).
 const PLACEMENT_ALIGN: u64 = 2 << 20;
 
 /// The soft-float firmware target: no NEON/FP codegen anywhere in the
-/// firmware (CPACR.FPEN=0 at handoff — PT-2/INV-2). See rust-toolchain.toml.
+/// firmware (CPACR.FPEN=0 at handoff). See rust-toolchain.toml.
 const AARCH64_TARGET: &str = "aarch64-unknown-none-softfloat";
 
 fn main() -> ExitCode {
@@ -129,7 +123,7 @@ fn device_target(board: &str) -> Result<&'static str, String> {
 }
 
 /// Compile `profile.yaml` → `profile.glp` next to it (the firmware embeds
-/// the .glp — ADR-0022). Always regenerated: the file is a build artifact
+/// the.glp — docs/10-design-decisions.md). Always regenerated: the file is a build artifact
 /// committed for host-side `cargo check`, kept honest by this step.
 fn gen_profile_glp(board: &str) -> Result<(), String> {
     let dir = format!("boards/{board}");
@@ -156,7 +150,7 @@ fn run_cargo_build(
 ) -> Result<(), String> {
     // Cargo's fingerprint does not include the linker script passed via
     // RUSTFLAGS: editing boards/<board>/*.ld alone leaves a stale binary
-    // (found on the first P0-17 QEMU runs). Bump the bin source mtime so a
+    // (found on the first QEMU runs). Bump the bin source mtime so a
     // script change always relinks. Sources live under crates/ or guest/.
     let src = ["crates", "guest"]
         .iter()
@@ -265,7 +259,7 @@ fn cmd_build(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // ADR-0022: each board package carries its own firmware bins — building
+    // docs/10-design-decisions.md: each board package carries its own firmware bins — building
     // a device never touches crates/.
     match build_board_bin(&board, "payload", "payload", target) {
         Ok(()) => {
@@ -316,8 +310,8 @@ fn build_board_bin(board: &str, bin: &str, features: &str, target: &str) -> Resu
     }
 }
 
-/// Kernel placement target from the board profile (PT-4): 2 MiB-aligned base
-/// + the dump guest's `text_offset` (docs/04 §4.1). Profile-driven (INV-6).
+/// Kernel placement target from the board profile: 2 MiB-aligned base
+/// + the dump guest's `text_offset` (docs/01-architecture.md). Profile-driven.
 fn kernel_target(board: &str) -> Result<u64, String> {
     let path = format!("boards/{board}/profile.yaml");
     let profile =
@@ -335,7 +329,7 @@ fn entry_load_addr(board: &str) -> Result<u64, String> {
     Ok(profile.entry.load_addr)
 }
 
-/// Guest image placement from the board profile (docs/04 §4): QEMU `loader`
+/// Guest image placement from the board profile (docs/01-architecture.md): QEMU `loader`
 /// devices must write exactly where the firmware boot prep expects them.
 fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
     let path = format!("boards/{board}/profile.yaml");
@@ -344,14 +338,14 @@ fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
     Ok(profile.memory.image_addrs)
 }
 
-/// Deterministic ghost-blk backing image (docs/05 M2): 2 MiB = 512 pages of
-/// Ghost-blk backing image (docs/05 M2): 2 MiB = 512 × 4 KiB blocks. LBA0–255
+/// Deterministic ghost-blk backing image (docs/01-architecture.md): 2 MiB = 512 pages of
+/// Ghost-blk backing image (docs/01-architecture.md): 2 MiB = 512 × 4 KiB blocks. LBA0–255
 /// keep the `u32 = lba` pattern (ghost-probe fallthrough + M1 materialized
 /// window verify against it); LBA256+ holds a real FAT12 filesystem
 /// (sector = block = 4 KiB) carrying HELLO.TXT — the ghost-kernel guest
 /// mounts it through gl-fs at start_lba 256.
 /// Regenerated on every `--el2` boot — cheap and keeps the artifact
-/// reproducible (INV-13).
+/// reproducible.
 fn ghost_backing() -> Result<String, String> {
     const PAGES: usize = 512; // 2 MiB / 4 KiB — mirrors GHOST_BACKING_SIZE
     const BS: usize = 4096;
@@ -371,11 +365,11 @@ fn ghost_backing() -> Result<String, String> {
     // start_lba = FS_BASE.
     //
     // Layout (cluster = one 4 KiB block, spc = 1):
-    //   +0 boot · +1 FAT · +2 rootdir
-    //   cluster2 @+3  HELLO.TXT      (58 B, single cluster)
-    //   cluster3 @+4  SUBDIR         (dir cluster)
-    //   cluster4-6 @+5..+7  SUBDIR/INNER.TXT  (12 KiB — 3-cluster chain)
-    //   cluster7 @+8  NOTES.TXT      (root, small)
+    //  +0 boot · +1 FAT · +2 rootdir
+    //  cluster2 @+3 HELLO.TXT (58 B, single cluster)
+    //  cluster3 @+4 SUBDIR (dir cluster)
+    //  cluster4-6 @+5..+7 SUBDIR/INNER.TXT (12 KiB — 3-cluster chain)
+    //  cluster7 @+8 NOTES.TXT (root, small)
     const FS_BASE: usize = 256;
     const HELLO: &[u8] = b"GHOSTLoom M2: ghost-blk over the HVC mailbox. FAT on COW.\n";
     const NOTES: &[u8] = b"notes: ring + promote + subdir fs live\n";
@@ -446,7 +440,7 @@ fn ghost_backing() -> Result<String, String> {
         b[BS - 1] = 0xAA;
     }
     // FS_BASE+1 — FAT12 table: media/EOF markers + cluster chains.
-    //   2→EOC (HELLO) · 3→EOC (SUBDIR) · 4→5→6→EOC (INNER.TXT) · 7→EOC (NOTES)
+    //  2→EOC (HELLO) · 3→EOC (SUBDIR) · 4→5→6→EOC (INNER.TXT) · 7→EOC (NOTES)
     {
         let f = blk(&mut img, FS_BASE + 1);
         for x in f.iter_mut() {
@@ -588,8 +582,8 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
     }
 
     // Assemble via the host bin: the layout has one source of truth in
-    // gl-stub (docs/13 §11), so xtask adds no dependency on it (docs/13 §4).
-    // The default window message (ar, docs/18 §4) is baked after the kernel.
+    // gl-stub (docs/04-development.md), so xtask adds no dependency on it (docs/04-development.md).
+    // The default window message (ar, docs/02-components.md) is baked after the kernel.
     println!("xtask build-stub: assembling glb-stub.bin…");
     let status = Command::new("cargo")
         .args([
@@ -626,7 +620,7 @@ fn cmd_build_stub(args: &[String]) -> ExitCode {
     }
 }
 
-/// QEMU base machine for the CI suite (docs/14 §6). `-smp 1` keeps the
+/// QEMU base machine for the CI suite (docs/04-development.md). `-smp 1` keeps the
 /// secondary-core behavior deterministic between the direct and stub boots.
 fn qemu_base_args(machine: &str) -> Vec<String> {
     [
@@ -647,7 +641,7 @@ fn qemu_base_args(machine: &str) -> Vec<String> {
 /// closes, or the deadline passes. `key_after_ms` simulates a boot-key press
 /// (one byte on the serial console after that delay). The reader runs on a
 /// thread: a plain blocking `read` would keep the deadline from ever firing
-/// when the guest prints nothing (found on the first P0-17 QEMU run).
+/// when the guest prints nothing (found on the first QEMU run).
 fn run_qemu_capture(
     kernel: &str,
     key_after_ms: Option<u64>,
@@ -738,7 +732,7 @@ fn capture_qemu(
     Ok(out)
 }
 
-/// The PT-2 observable state lines from a dump run (docs/18 §5).
+/// The observable state lines from a dump run (docs/02-components.md).
 fn state_lines(output: &str) -> Vec<String> {
     output
         .lines()
@@ -755,10 +749,10 @@ fn state_lines(output: &str) -> Vec<String> {
         .collect()
 }
 
-/// The PT-8 pass-through suite (docs/18 §5, docs/14 §7):
+/// The pass-through suite (docs/02-components.md, docs/04-development.md):
 /// 1. boot the dump guest directly;
 /// 2. boot it embedded in the stub (no key) → pass-through;
-/// 3. the two entry-state dumps must match (PT-2);
+/// 3. the two entry-state dumps must match;
 /// 4. boot the stub with a key press → GLB mode marker.
 fn cmd_qemu_stub(args: &[String]) -> ExitCode {
     if let Err(e) = board_arg(args) {
@@ -799,10 +793,10 @@ fn cmd_qemu_stub(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if a != b {
-        eprintln!("xtask qemu --stub: FAILED — pass-through state differs (PT-2/PT-8)");
+        eprintln!("xtask qemu --stub: FAILED — pass-through state differs");
         return ExitCode::FAILURE;
     }
-    println!("xtask qemu --stub: PT-2/PT-8 state match — PASS");
+    println!("xtask qemu --stub: / state match — PASS");
 
     println!("xtask qemu --stub: [3/3] key press inside the window → GLB mode…");
     let keyed = match run_qemu_capture(image, Some(500), 30, STUB_END_MARKERS) {
@@ -817,15 +811,15 @@ fn cmd_qemu_stub(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     println!("xtask qemu --stub: key branch — PASS");
-    println!("xtask qemu --stub: ALL PASS (docs/18 §5 PT-2/PT-5/PT-8)");
+    println!("xtask qemu --stub: ALL PASS (docs/02-components.md //)");
     ExitCode::SUCCESS
 }
 
-/// `cargo xtask qemu --mmu-bench` (P0-13, ADR-0016 acceptance measurement):
+/// `cargo xtask qemu --mmu-bench` (docs/10-design-decisions.md acceptance measurement):
 /// builds the bench bin and runs the measurement plan on QEMU. The suite
 /// asserts the correctness markers only (`MMU-BENCH-OK`, `PT8-MATCH yes`,
 /// no `MMU-BENCH-FAIL`); every measured line is printed for the ADR — the
-/// ≥ 20% decision rule is judged there, not here (docs/14 §6).
+/// ≥ 20% decision rule is judged there, not here (docs/04-development.md).
 fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
     let board = match board_arg(args) {
         Ok(b) => b,
@@ -834,7 +828,7 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // ADR-0022: the bench bin lives in the board package (boards/ only —
+    // docs/10-design-decisions.md: the bench bin lives in the board package (boards/ only —
     // crates/ never names a device). `payload` enables gl-runtime+firmware,
     // `bench` pulls the gl-guard Verifier.
     if let Err(e) = build_board_bin(&board, "mmu-bench", "payload,bench", AARCH64_TARGET) {
@@ -844,10 +838,10 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
     let bench = format!("target/{AARCH64_TARGET}/release/mmu-bench");
     // QEMU generates its DTB only on the linux-boot (raw Image) path; the
     // ELF `-kernel` path boots headless (x0 = 0, no DTB in RAM — measured
-    // with the P0-13 bench, documented in profile.yaml entry notes). Dump
+    // with the bench, documented in profile.yaml entry notes). Dump
     // the machine's own DTB once and place it at the board's measured DTB
     // address via the loader device so the bench parses a real QEMU DTB
-    // instead of guessing placement (INV-9).
+    // instead of guessing placement.
     let dtb_file = format!("target/qemu/{board}.dtb");
     if !std::path::Path::new(&dtb_file).exists() {
         std::fs::create_dir_all("target/qemu").ok();
@@ -874,7 +868,7 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
         }
     }
     println!(
-        "xtask qemu --mmu-bench: running the ADR-0016 measurement (32 MiB verify + first-frame render, MMU off vs on)…"
+        "xtask qemu --mmu-bench: running the docs/10-design-decisions.md measurement (32 MiB verify + first-frame render, MMU off vs on)…"
     );
     let mut qemu = Command::new("qemu-system-aarch64");
     qemu.args(qemu_base_args("virt"))
@@ -891,7 +885,7 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // Report the whole capture — these lines are the ADR-0016 inputs.
+    // Report the whole capture — these lines are the docs/10-design-decisions.md inputs.
     for l in out.lines() {
         let l = l.trim_end_matches('\r');
         if !l.is_empty() {
@@ -903,22 +897,24 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !out.contains(PT8_MATCH_YES) {
-        eprintln!("xtask qemu --mmu-bench: FAILED — entry state not restored (PT-2/PT-8 mismatch)");
+        eprintln!("xtask qemu --mmu-bench: FAILED — entry state not restored");
         return ExitCode::FAILURE;
     }
     if !out.contains(BENCH_OK) {
         eprintln!("xtask qemu --mmu-bench: FAILED — no {BENCH_OK} marker");
         return ExitCode::FAILURE;
     }
-    println!("xtask qemu --mmu-bench: PASS — measurement complete (numbers above go to ADR-0016)");
+    println!(
+        "xtask qemu --mmu-bench: PASS — measurement complete (numbers above go to docs/10-design-decisions.md)"
+    );
     ExitCode::SUCCESS
 }
 
-/// `cargo xtask assets` (P0-18, docs/20 §3–4): renders the baked window
+/// `cargo xtask assets` (docs/03-building.md): renders the baked window
 /// message for every language from the glyph-table source, enforces the size
 /// budget, and proves determinism (rebuild → byte-identical).
 fn cmd_assets() -> ExitCode {
-    println!("xtask assets: rendering window messages (P0-18)…");
+    println!("xtask assets: rendering window messages …");
     let mut results = Vec::new();
     for lang in ["ar", "en"] {
         let out = format!("target/assets/msg-{lang}.bin");
@@ -964,7 +960,7 @@ fn cmd_assets() -> ExitCode {
         };
         results.push((lang.to_string(), out, bytes));
     }
-    // determinism: rebuild into a second path and byte-compare (docs/20 §4.2)
+    // determinism: rebuild into a second path and byte-compare (docs/03-building.md)
     let mut deterministic = true;
     for (lang, path, bytes) in &results {
         let dup = format!("target/assets/msg-{lang}.dup");
@@ -1006,11 +1002,11 @@ fn cmd_assets() -> ExitCode {
         let _ = path;
     }
     if !deterministic {
-        eprintln!("xtask assets: FAILED — outputs not reproducible (docs/20 §4.2)");
+        eprintln!("xtask assets: FAILED — outputs not reproducible (docs/03-building.md)");
         return ExitCode::FAILURE;
     }
 
-    // UI font atlas (O-17): scripts/build_font_atlas.py (HarfBuzz + FreeType,
+    // UI font atlas: scripts/build_font_atlas.py (HarfBuzz + FreeType,
     // pinned in scripts/requirements-assets.txt) → target/assets/ui-font.glf.
     // The same script runs from gl-ui's build.rs at compile time; here it is
     // rebuilt once more for the artifact check + determinism.
@@ -1123,7 +1119,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     if cmd_build(args) != ExitCode::SUCCESS {
         return ExitCode::FAILURE;
     }
-    // Device/simulator description (ADR-0025): emulator binary, machine
+    // Device/simulator description (docs/10-design-decisions.md): emulator binary, machine
     // args, payload format and staged addresses are data, not code.
     let spec = match sim::load(&board) {
         Ok(Some(s)) if s.kind == "qemu" => s,
@@ -1157,7 +1153,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     // `--link <port|pty>`: serial on TCP (`--link 4444` → attach with
     // `--link tcp:127.0.0.1:4444`) or a PTY (`--link pty` → QEMU prints the
     // slave path on stderr; attach with `--link usb:/dev/pts/N` — the USB
-    // gadget simulation, docs/10 §9). QEMU stays up for `--link-secs`.
+    // gadget simulation, docs/07-gl-link-and-host-tools.md). QEMU stays up for `--link-secs`.
     let link_arg = arg_value(args, "--link");
     let link_port = link_arg.and_then(|s| s.parse::<u16>().ok());
     let link_pty = link_arg == Some("pty");
@@ -1169,7 +1165,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     // prints BOOT-PLAN; the capture below waits for that marker instead of
     // the bare R0 banner.
     // `--el2`: enter the payload at EL2h (`-machine virt,virtualization=on`)
-    // so the G3/GRM stage-2 path (docs/06 §4) runs — the payload installs
+    // so the G3/GRM stage-2 path (docs/09-security-model.md) runs — the payload installs
     // stage-2 translation and drops to EL1h itself. aarch64-only feature.
     let el2 = args.iter().any(|a| a == "--el2");
     if el2 && board != "qemu-virt-aarch64" {
@@ -1215,8 +1211,8 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         }
         (None, true) => {
             // USB-gadget simulation: the serial UART lands on a PTY the host
-            // opens as `usb:/dev/pts/N` (docs/10 §9). stderr stays inherited
-            // so QEMU's "char device redirected to ..." line is visible.
+            // opens as `usb:/dev/pts/N` (docs/07-gl-link-and-host-tools.md). stderr stays inherited
+            // so QEMU's "char device redirected to..." line is visible.
             qemu.args(base_args(true)).arg("-serial").arg("pty");
         }
         (None, false) => {
@@ -1243,7 +1239,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
             Stdio::null()
         });
     if guest_images {
-        // Guest image addresses come from the board profile (docs/04 §4) —
+        // Guest image addresses come from the board profile (docs/01-architecture.md) —
         // loading the kernel at the old 0x48000000 collided with QEMU's
         // generated DTB (MEASURED_DTB_ADDR), which is why image_addrs.kernel
         // moved to 0x4a000000. Each image is optional: a missing --dtb leaves
@@ -1286,7 +1282,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
         }
     }
     if el2 {
-        // Ghost-blk backing store (docs/05 M2): a deterministic 2 MiB image —
+        // Ghost-blk backing store (docs/01-architecture.md): a deterministic 2 MiB image —
         // page i filled with u32 i — loaded at the sim spec's
         // ghost_backing_addr. The stage-2 map hides it from the guest; the
         // GRM Ghost Layer serves reads from it until a write shadows it.
@@ -1344,7 +1340,7 @@ fn cmd_qemu(args: &[String]) -> ExitCode {
     if let Some(out) = stdout {
         // Threaded reader: a blocking read here would keep the 15 s deadline
         // from ever firing when the guest is silent (found on the first
-        // P0-17 QEMU run).
+        //  QEMU run).
         let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
         let sink = std::sync::Arc::clone(&captured);
         let reader = std::thread::spawn(move || {
@@ -1424,10 +1420,10 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-/// `xtask ui-sim [args…]` (F-075/F-083): runs the gl-ui simulator binary
+/// `xtask ui-sim [args…]`: runs the gl-ui simulator binary
 /// (`gl-ui/src/bin/ui-sim.rs`, feature `sim`) and forwards all arguments.
 fn cmd_ui_sim(args: &[String]) -> ExitCode {
-    // F-090 (docs/21, ADR-0020): dimensions and device identity come from
+    //  (docs/03-building.md, docs/10-design-decisions.md): dimensions and device identity come from
     // the board's build.prop; explicit --width/--height still override.
     let board = match board_arg_or_default(args, "qemu-virt-aarch64") {
         Ok(b) => b,

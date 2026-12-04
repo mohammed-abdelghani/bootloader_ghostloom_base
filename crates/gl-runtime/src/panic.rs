@@ -1,4 +1,4 @@
-//! Panic handler (INV-5): record the panic in the Black Box (docs/09 §2 —
+//! Panic handler: record the panic in the Black Box (docs/02-components.md —
 //! survives warm reset where dram_retention holds), then halt safely.
 //! The panic path never allocates — the heap itself may be what failed.
 
@@ -33,18 +33,18 @@ pub fn report_and_halt(info: &core::panic::PanicInfo<'_>) -> ! {
     }
     let text = core::str::from_utf8(&w.buf[..w.used]).unwrap_or("PANIC: <unprintable>");
 
-    // Console echo (docs/03 §5: the internal log goes to the console AND the
+    // Console echo (docs/01-architecture.md: the internal log goes to the console AND the
     // Black Box): best-effort and allocation-free — the Null console absorbs
     // it when the early console is not registered yet. Without this, a panic
     // before the console exists is completely silent on the wire (measured:
-    // the P0-13 bench's DTB parse panic printed nothing until this echo).
+    // the bench's DTB parse panic printed nothing until this echo).
     {
         let mut console = crate::arch::early_console();
         console.write(text.as_bytes());
         console.write(b"\r\n");
     }
 
-    // Black Box record — the durable reason a warm reset happened (docs/09 §2).
+    // Black Box record — the durable reason a warm reset happened (docs/02-components.md).
     // Console rendering of the Black Box happens on the next boot (S2), which
     // keeps this path allocation-free.
     if let Some(bb) = blackbox() {

@@ -1,4 +1,4 @@
-//! Host tests for Guard G1 `dtb_rules` application (docs/06 §4).
+//! Host tests for Guard G1 `dtb_rules` application (docs/09-security-model.md).
 
 use gl_fdt::parse::RawDeviceTree;
 use gl_fdt::{DeviceTree, Node};

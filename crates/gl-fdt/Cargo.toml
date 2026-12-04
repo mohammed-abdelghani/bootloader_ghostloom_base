@@ -1,4 +1,4 @@
-# Flattened Device Tree reader/editor (docs/04 §4 DTB edits, docs/06 §4 G1 rules).
+# Flattened Device Tree reader/editor (docs/01-architecture.md DTB edits, docs/09-security-model.md G1 rules).
 # no_std + alloc; host-testable against synthetic blobs (AP-5).
 [package]
 name = "gl-fdt"

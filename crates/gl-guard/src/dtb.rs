@@ -1,12 +1,12 @@
-//! Guard G1 DTB rules (docs/06 §4): apply the profile's `guard.dtb_rules` to
+//! Guard G1 DTB rules (docs/09-security-model.md): apply the profile's `guard.dtb_rules` to
 //! the guest DTB before handoff — disable storage nodes and drop their aliases.
 //!
 //! `add_reserved` entries in the profile carry names only; concrete base/size
 //! come from the handoff/ghost-region path (gl-loader `HandoffParams`), never
-//! invented here (INV-9). This nucleus therefore rejects them loudly instead
+//! invented here. This nucleus therefore rejects them loudly instead
 //! of guessing.
 //!
-//! spec: 06-guard §4 + 07-profile §4 (guard.dtb_rules)
+//! spec: docs/09-security-model.md + docs/06-device-profile-reference.md (guard.dtb_rules)
 
 use gl_fdt::{DeviceTree, FdtError};
 use gl_profile::DtbRules;

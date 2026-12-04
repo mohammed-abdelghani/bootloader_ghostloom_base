@@ -1,4 +1,4 @@
-# Host-side simulator description for xlnx-versal-virt (ADR-0025).
+# Host-side simulator description for xlnx-versal-virt (docs/10-design-decisions.md).
 # Data-only: xtask qemu/conformance read this instead of hard-coding flags.
 kind: qemu
 qemu:
@@ -20,7 +20,7 @@ qemu:
   extra_args:
     # vblk0 (profile storage): virtio-blk over a sparse raw image —
     # MEASURED on QEMU 10.0.13: virtio-blk-device lands at virtio-mmio
-    # 0xa0000e00 (slot 7 of 8, /soc/virtio_mmio@a0000e00 in the DTB).
+    # 0xa0000e00 (slot 7 of 8, soc/virtio_mmio@a0000e00 in the DTB).
     # QEMU's virtio-mmio transports default to the LEGACY v1 register ABI;
     # the firmware driver speaks modern v2 → force-legacy=off.
     - "-global"

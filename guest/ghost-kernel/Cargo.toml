@@ -1,4 +1,4 @@
-# ghost-kernel — bring-up guest kernel for the QEMU base (docs/05 M2).
+# ghost-kernel — bring-up guest kernel for the QEMU base (docs/01-architecture.md).
 #
 # A no_std + alloc guest that plays the "real OS" role the spec's ghost-blk
 # kernel module plays on phones: it owns a block-device driver over the
@@ -7,16 +7,16 @@
 # by `xtask qemu --el2` (target/ghost-backing.bin) — the same image the
 # ghost-probe verifies block-level.
 #
-# INV-7: unsafe/asm allowed (entry trampoline + MMIO console), same class
+# : unsafe/asm allowed (entry trampoline + MMIO console), same class
 # as gl-stub. Alloc is allowed here — this is a kernel image, not the GLB
-# stub (PT-1 forbids alloc only in gl-stub).
+# stub ( forbids alloc only in gl-stub).
 [package]
 name = "ghost-kernel"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "GhostLoom guest kernel bring-up: ghost-blk driver + FAT over the GRM Ghost Layer (docs/05 M2)."
+description = "GhostLoom guest kernel bring-up: ghost-blk driver + FAT over the GRM Ghost Layer (docs/01-architecture.md)."
 
 [lints.rust]
 unsafe_code = "allow"

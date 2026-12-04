@@ -1,7 +1,7 @@
 # HARDWARE.md — ghost-port-proof (QEMU `raspi4b` / Raspberry Pi 4B)
 
-Porting-proof device (ADR-0022/0025). Every address below is **MEASURED** on
-QEMU 10.0.13 via `info mtree` + the QEMU monitor (INV-9) — not copied from a
+Porting-proof device (docs/10-design-decisions.md). Every address below is **MEASURED** on
+QEMU 10.0.13 via `info mtree` + the QEMU monitor — not copied from a
 datasheet. `profile.yaml` is the data-only contract; this file is the
 provenance log.
 

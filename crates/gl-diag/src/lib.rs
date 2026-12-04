@@ -1,18 +1,18 @@
-//! Developer logger nucleus (F-084 — docs/09 + docs/05 §12).
+//! Developer logger nucleus (docs/02-components.md + docs/01-architecture.md).
 //!
 //! Everything a developer needs to see *why* an experiment failed:
 //! - [`blackbox::BlackBox`]: the crash-surviving ring log in reserved memory
-//!   (docs/09 §2 exact record layout: ts_us + stage + level + len + text +
-//!   CRC), attach/recover on the next boot, fail-safe wipe on corruption.
-//! - [`logger::Logger`]: leveled events as `key=value` lines (docs/05 §12)
-//!   fanned out to sinks (console, Black Box).
-//! - [`timeline::Timeline`]: boot stage events (docs/04 §6) with durations
-//!   and baseline regression comparison.
-//! - [`crash::CrashCard`]: the one-page failure summary (docs/09 §4).
+//! (docs/02-components.md exact record layout: ts_us + stage + level + len + text +
+//! CRC), attach/recover on the next boot, fail-safe wipe on corruption.
+//! - [`logger::Logger`]: leveled events as `key=value` lines (docs/01-architecture.md)
+//! fanned out to sinks (console, Black Box).
+//! - [`timeline::Timeline`]: boot stage events (docs/01-architecture.md) with durations
+//! and baseline regression comparison.
+//! - [`crash::CrashCard`]: the one-page failure summary (docs/02-components.md).
 //! - [`patterns`]: failure-pattern matching (contains/absent — the on-device
-//!   engine per docs/09 §5; regex stays host-only later).
+//! engine per docs/02-components.md; regex stays host-only later).
 //!
-//! spec: 09-diag §2 §4 §5 §8 + 05-ghost §12 + 04-boot §6
+//! spec: docs/02-components.md + docs/01-architecture.md
 
 #![cfg_attr(not(feature = "std"), no_std)]
 extern crate alloc;
@@ -32,7 +32,7 @@ pub use logger::{ConsoleSink, LogSink, Logger};
 pub use patterns::{FailurePattern, Severity, match_patterns};
 pub use timeline::{Regression, Timeline, TimelineEntry};
 
-/// Boot stages carried in every log record (docs/04 §1/§9, one byte on wire).
+/// Boot stages carried in every log record (docs/01-architecture.md, one byte on wire).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     Unknown,
@@ -98,7 +98,7 @@ impl Stage {
     }
 }
 
-/// Log verbosity levels (docs/03 §5: internal log with levels).
+/// Log verbosity levels (docs/01-architecture.md: internal log with levels).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LogLevel {
     Debug = 0,
@@ -131,7 +131,7 @@ impl LogLevel {
     }
 }
 
-/// Format one event as a `key=value` line (docs/05 §12 style):
+/// Format one event as a `key=value` line (docs/01-architecture.md style):
 /// `t=<us> lvl=<level> st=<stage> ev=<event> k=v …`
 pub fn format_event(
     ts_us: u64,

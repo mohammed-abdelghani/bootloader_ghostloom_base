@@ -1,11 +1,11 @@
-//! gl-fs — read-only FAT filesystem over [`BlockRead`] (docs/03 §5).
+//! gl-fs — read-only FAT filesystem over [`BlockRead`] (docs/01-architecture.md).
 //!
 //! Scope (Phase-0 base batch): FAT12/16/32 BPB parsing, FAT chain walking,
 //! 8.3 short-name directory lookup, and cluster-streamed file reads. Long
 //! File Name entries are skipped (short names only); ext4 is a later batch
-//! (docs/16 O-13). All logic is host-testable (AP-5).
+//! (docs/08-hardware-bring-up.md). All logic is host-testable (AP-5).
 //!
-//! spec: 03-architecture §5 (gl-fs) + 08-hal §2 (BlockRead)
+//! spec: docs/01-architecture.md (gl-fs) + docs/02-components.md (BlockRead)
 
 #![no_std]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use gl_hal::{BlkError, BlockRead};
 
-/// Filesystem errors (typed enum per crate, AGENTS.md §4).
+/// Filesystem errors (typed enum per crate, AGENTS.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FsError {
     Io(BlkError),
@@ -522,7 +522,7 @@ impl<'a, B: BlockRead + ?Sized> FatFs<'a, B> {
         Ok(Self::parse_entries(self.kind, &bytes))
     }
 
-    /// Read `buf.len()` bytes (up to EOF) from `path` starting at `offset`.
+    /// Read `buf.len` bytes (up to EOF) from `path` starting at `offset`.
     /// Returns the number of bytes read (0 at/past EOF).
     pub fn read_file(&mut self, path: &str, offset: u64, buf: &mut [u8]) -> R<usize> {
         let e = self.lookup(path)?;

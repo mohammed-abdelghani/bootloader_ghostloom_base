@@ -1,10 +1,10 @@
-//! Pass-through placement (docs/18 §5 PT-2…PT-4): validate where the embedded
+//! Pass-through placement (docs/02-components.md …): validate where the embedded
 //! original kernel will be copied before any byte moves. The decision is pure
 //! and host-tested; the firmware copies/jumps only for a validated plan.
 
 use crate::layout::PLACEMENT_ALIGN;
 
-/// A validated copy plan (PT-4: 2 MiB-aligned base + `text_offset`, disjoint
+/// A validated copy plan (2 MiB-aligned base + `text_offset`, disjoint
 /// from the running stub image).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PassThroughPlan {
@@ -19,7 +19,7 @@ pub struct PassThroughPlan {
 pub enum PlacementError {
     /// Target/size not baked (structural slots are zero).
     NotBaked,
-    /// `target` is not `2 MiB-aligned base + text_offset` (PT-4).
+    /// `target` is not `2 MiB-aligned base + text_offset`.
     Unaligned,
     /// Copy range overlaps the running stub image.
     OverlapsImage,
@@ -27,14 +27,14 @@ pub enum PlacementError {
     Overflow,
 }
 
-/// Validate the baked placement (docs/04 §4.1 rule, docs/18 §5 PT-4).
+/// Validate the baked placement (docs/01-architecture.md rule, docs/02-components.md).
 ///
 /// - `text_offset` / `image_size` come from the stub's own Image header
-///   (bytes 0x08/0x10 — the same header the stock bootloader accepted).
+///  (bytes 0x08/0x10 — the same header the stock bootloader accepted).
 /// - `image_base` is the runtime address of the stub image start and
-///   `image_size` its total loaded length; the copy must not touch it
-///   (the stub is still executing from there).
-// spec: 18-install §5 PT-4 + 04-boot §4.1
+///  `image_size` its total loaded length; the copy must not touch it
+///  (the stub is still executing from there).
+// spec: docs/02-components.md + docs/01-architecture.md
 pub fn plan(
     text_offset: u64,
     image_base: u64,
@@ -45,7 +45,7 @@ pub fn plan(
     if target == 0 || size == 0 {
         return Err(PlacementError::NotBaked);
     }
-    // PT-4: the kernel image start must sit at (2 MiB-aligned base) + text_offset.
+    // : the kernel image start must sit at (2 MiB-aligned base) + text_offset.
     let aligned = target
         .checked_sub(text_offset)
         .is_some_and(|b| b % PLACEMENT_ALIGN == 0);
@@ -73,7 +73,7 @@ mod tests {
     use super::{PassThroughPlan, PlacementError};
     use crate::layout::PLACEMENT_ALIGN as A2M;
 
-    // qemu-virt values used by the P0-17 test: stub loaded at 0x40080000
+    // qemu-virt values used by the test: stub loaded at 0x40080000
     // (RAM base + text_offset), kernel target from the board profile
     // image_addrs.kernel = 0x48000000 (both UNVERIFIED until the QEMU run).
     const IMG_BASE: u64 = 0x4008_0000;
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn rejects_unbaked_or_unaligned_slots() {
-        // spec: 18-install §5 PT-4 (placement rule)
+        // spec: docs/02-components.md (placement rule)
         assert_eq!(
             super::plan(0, IMG_BASE, IMG_SIZE, 0, 0x1000),
             Err(PlacementError::NotBaked)
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn rejects_overlap_with_the_running_image() {
         // The stub executes from its own image — copying over it would corrupt
-        // the pass-through itself (INV-5). IMG_BASE = 0x40000000 + 0x80000,
+        // the pass-through itself. IMG_BASE = 0x40000000 + 0x80000,
         // so target == image base is aligned *with* text_offset 0x80000.
         assert_eq!(
             super::plan(0x8_0000, IMG_BASE, IMG_SIZE, IMG_BASE, 0x1000),

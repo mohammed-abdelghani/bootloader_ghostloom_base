@@ -1,12 +1,12 @@
-//! `gl new-board <vendor>-<board>` (F-039, docs/08 §5 step 1): scaffold a
-//! board package from the documented tree (docs/13 §3) with an UNVERIFIED
+//! `gl new-board <vendor>-<board>` (docs/02-components.md step 1): scaffold a
+//! board package from the documented tree (docs/04-development.md) with an UNVERIFIED
 //! profile draft — the developer reviews and classifies before any build.
 
 use std::path::Path;
 
 const PROFILE_TEMPLATE: &str = r#"# Draft Device Profile — every hardware fact is UNVERIFIED until confirmed
 # from a trusted source (datasheet, DTB measurement, or live probe). See
-# docs/07 (sections and lint rules) and docs/examples/ for full templates.
+# docs/06-device-profile-reference.md (sections and lint rules) and examples/ for full templates.
 profile_version: 1
 device: {name: VENDOR-BOARD, vendor: VENDOR, soc: SOC, arch: aarch64}   # UNVERIFIED
 maturity: experimental
@@ -14,7 +14,7 @@ entry:
   load_addr: 0x80000000       # UNVERIFIED: previous stage load address
   el: EL2                     # UNVERIFIED
   dtb_in_x0: true             # UNVERIFIED
-  mmu_on_entry: unknown       # explicit word — never bare on/off (07 §3)
+  mmu_on_entry: unknown       # explicit word — never bare on/off (docs/06-device-profile-reference.md)
 memory:
   ram: [{base: 0x80000000, size: 1GiB}]                                # UNVERIFIED
   image_addrs: {kernel: 0x80200000, dtb: 0x8f000000, initrd: 0x88000000} # UNVERIFIED
@@ -44,8 +44,8 @@ capabilities: {dram_retention: false, el2_available: false, wp_temporary: false,
 "#;
 
 pub const HARDWARE_TEMPLATE: &str = r#"# HARDWARE.md — <vendor>-<board>
-# Physical facts a developer needs (docs/13 §3). Mark anything unconfirmed
-# as UNVERIFIED and cite the source when it is confirmed (INV-9).
+# Physical facts a developer needs (docs/04-development.md). Mark anything unconfirmed
+# as UNVERIFIED and cite the source when it is confirmed ().
 - UART/debug port: UNVERIFIED (connector, voltage, baud)
 - Boot keys: UNVERIFIED (which buttons, active level)
 - Fastboot availability: UNVERIFIED (mode T entry)
@@ -53,16 +53,16 @@ pub const HARDWARE_TEMPLATE: &str = r#"# HARDWARE.md — <vendor>-<board>
 - Safety notes: eFuse/OTP/RPMB locations, calibration partitions
 "#;
 
-pub const CONFORMANCE_TEMPLATE: &str = r#"# tests/conformance.yaml — what is skipped for this board and why (docs/14 §4)
+pub const CONFORMANCE_TEMPLATE: &str = r#"# tests/conformance.yaml — what is skipped for this board and why (docs/04-development.md)
 skips: []
 # - id: C-10
 #   reason: "dram_retention not claimed for this device"
 "#;
 
 const BUILD_PROP_TEMPLATE: &str = r#"# build.prop — host-side device metadata for tools + the ui-sim simulator
-# (F-090, docs/21, ADR-0020). NOT firmware configuration — profile.yaml stays
-# the firmware authority (docs/07 §9). Every hardware value is UNVERIFIED
-# until confirmed from a trusted source (INV-9).
+# (, docs/03-building.md, docs/10-design-decisions.md). NOT firmware configuration — profile.yaml stays
+# the firmware authority (docs/06-device-profile-reference.md). Every hardware value is UNVERIFIED
+# until confirmed from a trusted source ().
 ro.product.manufacturer=VENDOR
 ro.product.device=CODENAME
 ro.product.model=VENDOR-BOARD        # UNVERIFIED
@@ -127,18 +127,18 @@ pub fn create(name: &str) -> Result<Vec<String>, String> {
     Ok(created)
 }
 
-/// The suggested customization-repo name for this device (F-091, docs/21 §4):
+/// The suggested customization-repo name for this device (docs/03-building.md):
 /// `bootloader_ghostloom_<manufacturer>_<codename>`, e.g.
 /// `samsung-a52` → `bootloader_ghostloom_samsung_a52`.
 pub fn suggested_repo_name(name: &str) -> String {
     format!("bootloader_ghostloom_{}", name.replace('-', "_"))
 }
 
-/// The documented customization steps (docs/08 §5) shown after scaffolding,
+/// The documented customization steps (docs/02-components.md) shown after scaffolding,
 /// rendered as a numbered list by the caller.
 pub const NEXT_STEPS: &[&str] = &[
     "راجع profile.yaml وصنّف risk_map وhw_touch_allowlist — كل UNVERIFIED يحتاج مصدرًا.",
-    "راجع build.prop (أبعاد العرض وهوية الجهاز لأدوات المضيف) وعلّم كل قيمة عتاد UNVERIFIED (docs/21).",
+    "راجع build.prop (أبعاد العرض وهوية الجهاز لأدوات المضيف) وعلّم كل قيمة عتاد UNVERIFIED (docs/03-building.md).",
     "gl profile-lint boards/<name>/profile.yaml حتى يصفر بلا أخطاء.",
     "اختر drivers العامة واكتب src/lib.rs لما ينقص (Board Package).",
     "gl dry-run لرؤية الحماية المفعّلة قبل أي إقلاع.",

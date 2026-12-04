@@ -1,5 +1,5 @@
 # Board package for ghost-port-proof — HAL-facing BSP facts plus the
-# firmware payload bin (ADR-0022: adding a device never touches crates/).
+# firmware payload bin (docs/10-design-decisions.md: adding a device never touches crates/).
 [package]
 name = "ghost-port-proof-board"
 version = "0.1.0"

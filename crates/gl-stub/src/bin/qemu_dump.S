@@ -1,21 +1,21 @@
 /*
- * qemu_dump.S — PT-8 test guest (docs/18 §5, P0-17).
+ * qemu_dump.S — test guest (docs/02-components.md).
  *
  * A tiny position-independent aarch64 "kernel" that prints the boot-protocol
  * state it was entered with, then parks. `cargo xtask qemu --stub` boots it
  * twice — directly and passed through by the stub — and requires the two
- * dumps to match (PT-2/PT-8: same x0–x3, EL, MMU/cache bits, DAIF).
+ * dumps to match ( same x0–x3, EL, MMU/cache bits, DAIF).
  *
- * Assumptions (docs/20 §2): entered per the arm64 boot protocol; -smp 1 in
+ * Assumptions (docs/03-building.md): entered per the arm64 boot protocol; -smp 1 in
  * the harness, so no secondary-core parking here. Nothing is enabled or
- * reconfigured — the dump only READS state (INV-2/T0).
+ * reconfigured — the dump only READS state ( T0).
  *
  * PIC: every symbol access is `adr` (PC-relative) because the guest runs
  * from the RAM base when booted directly and from the profile kernel
  * address (0x48000000) after the stub copies it. The PL011 base is a
- * physical MMIO address (profile console.primary, UNVERIFIED until P0-09),
+ * physical MMIO address (profile console.primary, UNVERIFIED until),
  * built with movz — no relocation, no literal pool.
- */
+*/
 
     .section .image.header, "ax"
     .global _dump_entry
@@ -46,7 +46,7 @@ dump_code:
     adr     x0, str_banner
     bl      uart_puts_z
 
-    /* x0–x3 as received from the previous stage (PT-2 observable state) */
+    /* x0–x3 as received from the previous stage ( observable state) */
     adr     x0, str_x0
     bl      uart_puts_z
     mov     x20, x19
@@ -86,7 +86,7 @@ dump_code:
     adr     x0, str_crlf
     bl      uart_puts_z
 
-    /* sctlr: read the register of the EL we are at (MMU/cache bits, PT-2) */
+    /* sctlr: read the register of the EL we are at (MMU/cache bits) */
     adr     x0, str_sctlr
     bl      uart_puts_z
     mrs     x23, CurrentEL
@@ -105,7 +105,7 @@ dump_code:
     adr     x0, str_crlf
     bl      uart_puts_z
 
-    /* daif: interrupt mask state at entry (PT-2) */
+    /* daif: interrupt mask state at entry */
     adr     x0, str_daif
     bl      uart_puts_z
     mrs     x20, daif
@@ -125,8 +125,8 @@ dump_code:
  * calls uart_putc (which clobbers x13–x15). x19–x23 preserved.
  * LR (x30) is saved/restored: uart_putc is entered via bl, which clobbers
  * x30 — without the save, this ret would return into the middle of the
- * loop (found on the first QEMU run, P0-17).
- */
+ * loop (found on the first QEMU run).
+*/
 print_hex64:
     str     x30, [sp, #-16]!
     mov     w13, #'0'
@@ -147,9 +147,9 @@ print_hex64:
 
 /*
  * uart_putc — w13 = byte → PL011 DR. Base from the board profile
- * console.primary (UNVERIFIED until P0-09). Polls FR.TXFF (bit 5) only —
- * no UART configuration (INV-2: inherit, don't init).
- */
+ * console.primary (UNVERIFIED until). Polls FR.TXFF (bit 5) only —
+ * no UART configuration ( inherit, don't init).
+*/
 uart_putc:
     movz    x14, #0x900, lsl #16    /* 0x09000000 */
 1:  ldr     w15, [x14, #0x18]       /* FR */
@@ -160,7 +160,7 @@ uart_putc:
 /* uart_puts_z — x0 = NUL-terminated string address (adr by the caller).
  * LR saved/restored like print_hex64: the bl uart_putc inside the loop
  * clobbers x30, and without the save this ret would resume AFTER the last
- * call and print memory until a NUL (found on the first QEMU run, P0-17). */
+ * call and print memory until a NUL (found on the first QEMU run). */
 uart_puts_z:
     str     x30, [sp, #-16]!
     mov     x16, x0
@@ -185,5 +185,5 @@ str_end:    .asciz "GLB-DUMP-END\r\n"
 hex_table:  .ascii "0123456789abcdef"
 
 /* The stack is reserved purely by the linker script (boards/qemu-virt-
-   aarch64/dump.ld, content-backed __dump_stack_top) — no input section here,
-   so nothing is orphaned and the label has exactly one definition. */
+ aarch64/dump.ld, content-backed __dump_stack_top) — no input section here,
+ so nothing is orphaned and the label has exactly one definition. */

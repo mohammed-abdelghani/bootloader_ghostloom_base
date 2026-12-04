@@ -1,30 +1,30 @@
-//! Core HAL traits — exact signatures from docs/docs/08 §2 and §8.
+//! Core HAL traits — exact signatures from docs/02-components.md.
 //!
 //! ABI contract: changing any signature below requires an ADR and an ABI
-//! version bump (docs/docs/08 §2, docs/docs/13 §8).
+//! version bump (docs/02-components.md, docs/04-development.md).
 
 use crate::error::{BlkError, FbError, LinkError, SensorError};
 
-// spec: 08-hal §2 (Console: non-blocking read returns what is available)
+// spec: docs/02-components.md (Console: non-blocking read returns what is available)
 pub trait Console {
     fn write(&mut self, bytes: &[u8]);
     fn read(&mut self, buf: &mut [u8]) -> usize;
 }
 
-// spec: 08-hal §2 (Timer)
+// spec: docs/02-components.md (Timer)
 pub trait Timer {
     fn now_us(&self) -> u64;
     fn delay_us(&self, us: u32);
 }
 
-// spec: 05-ghost §10 (BlockRead; buffer must be a multiple of block_size)
+// spec: docs/01-architecture.md (BlockRead; buffer must be a multiple of block_size)
 pub trait BlockRead {
     fn block_size(&self) -> u32;
     fn num_blocks(&self) -> u64;
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError>;
 }
 
-// spec: 05-ghost §10 + INV-1 (write path exists only behind the `write`
+// spec: docs/01-architecture.md (write path exists only behind the `write`
 // feature; only gl-promote may depend on it, only drivers/boards may impl it).
 #[cfg(feature = "write")]
 pub trait BlockWrite: BlockRead {
@@ -33,7 +33,7 @@ pub trait BlockWrite: BlockRead {
 }
 
 /// One memory region as reported by the previous stage / DTB.
-/// spec: 04-boot §3 (memory discovery from DTB; profile adds forbidden ranges)
+/// spec: docs/01-architecture.md (memory discovery from DTB; profile adds forbidden ranges)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemRegion {
     pub base: u64,
@@ -51,14 +51,14 @@ pub enum MemRegionKind {
     Forbidden,
 }
 
-// spec: 08-hal §2 (MemoryMap)
+// spec: docs/02-components.md (MemoryMap)
 pub trait MemoryMap {
     fn regions(&self) -> &[MemRegion];
     fn reserve(&mut self, base: u64, size: u64, why: &'static str);
 }
 
 /// Sensor reading unit is encoded by [`SensorKind`] (°C×1000 or mV).
-// spec: 08-hal §2 + 06-guard §5 (monitoring only; never T3 control)
+// spec: docs/02-components.md + docs/09-security-model.md (monitoring only; never T3 control)
 pub trait Sensor {
     fn read_milli(&mut self) -> Result<i32, SensorError>;
     fn kind(&self) -> SensorKind;
@@ -70,15 +70,15 @@ pub enum SensorKind {
     Voltage,
 }
 
-/// Fail-safe termination primitives (INV-5). Never a "fall back" path.
-// spec: 08-hal §2 + agent-docs/docs/AGENTS.md INV-5
+/// Fail-safe termination primitives. Never a "fall back" path.
+// spec: docs/02-components.md + CONTRIBUTING.md
 pub trait Reset {
     fn warm_reset(&self) -> !;
     fn halt(&self) -> !;
 }
 
 /// Byte-stream transport carrying GL-Link frames (UART/USB CDC/TCP).
-// spec: 08-hal §2 (ByteLink) + 10-link §1 (framing runs over any byte stream)
+// spec: docs/02-components.md (ByteLink) + docs/07-gl-link-and-host-tools.md (framing runs over any byte stream)
 pub trait ByteLink {
     /// Send bytes; returns how many were accepted (may be partial).
     fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError>;
@@ -88,7 +88,7 @@ pub trait ByteLink {
 }
 
 /// Pixel formats accepted from the profile `display.framebuffer.format`.
-// spec: 07-profile §9 (display) — values mirrored from schemas/profile.schema.json
+// spec: docs/06-device-profile-reference.md (display) — values mirrored from schemas/profile.schema.json
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PixelFormat {
     Xrgb8888,
@@ -97,8 +97,8 @@ pub enum PixelFormat {
     Rgb565,
 }
 
-/// Inherited framebuffer description (INV-2: inherited, never reconfigured).
-// spec: 08-hal §8 (FbInfo)
+/// Inherited framebuffer description (inherited, never reconfigured).
+// spec: docs/02-components.md (FbInfo)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FbInfo {
     pub base: u64,
@@ -117,8 +117,8 @@ pub struct Rect {
     pub height: u32,
 }
 
-// spec: 08-hal §8 (Framebuffer: buffer is inherited display memory; flush is a
-// no-op for direct panels and a T2 register write only where allowlisted — 06 §12)
+// spec: docs/02-components.md (Framebuffer: buffer is inherited display memory; flush is a
+// no-op for direct panels and a T2 register write only where allowlisted — docs/09-security-model.md)
 pub trait Framebuffer {
     fn info(&self) -> FbInfo;
     fn buffer(&mut self) -> &mut [u8];
@@ -126,7 +126,7 @@ pub trait Framebuffer {
 }
 
 /// Boot-key / UI keys. Read-only input (T0/T1) — never written.
-// spec: 08-hal §8 (Keys bitfield) + 06-guard §12
+// spec: docs/02-components.md (Keys bitfield) + docs/09-security-model.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys(u8);
 
@@ -169,14 +169,14 @@ impl core::ops::BitOrAssign for Keys {
     }
 }
 
-// spec: 08-hal §8 (KeyInput: poll-based, read-only)
+// spec: docs/02-components.md (KeyInput: poll-based, read-only)
 pub trait KeyInput {
     fn poll(&mut self) -> Keys;
 }
 
 /// Watchdog keep-alive (T0): the core pets it while a session is healthy;
-/// expiry must reset the device, never corrupt state (INV-5).
-// spec: 08-hal §2 + ADR-0023 (capability-gated; absent → core skips petting)
+/// expiry must reset the device, never corrupt state.
+// spec: docs/02-components.md + docs/10-design-decisions.md (capability-gated; absent → core skips petting)
 pub trait Watchdog {
     /// Arm the watchdog with the given timeout.
     fn enable(&mut self, timeout_ms: u32);
@@ -185,8 +185,8 @@ pub trait Watchdog {
 }
 
 /// Cryptographic/random entropy source (T0 read-only). Used for session
-/// nonces and any future key material — never for secrets at rest (INV-3).
-// spec: 08-hal §2 + ADR-0023
+/// nonces and any future key material — never for secrets at rest.
+// spec: docs/02-components.md + docs/10-design-decisions.md
 pub trait Rng {
     /// Fill `buf` with entropy; implementations must not return predictable
     /// data when `DeviceCaps::RNG` is declared.
@@ -194,17 +194,17 @@ pub trait Rng {
 }
 
 /// Clock-frequency query (T0 read-only). Clock *control* is out of scope —
-/// reconfiguring PLLs/clocks is forbidden (INV-2).
-// spec: 08-hal §2 + ADR-0023
+/// reconfiguring PLLs/clocks is forbidden.
+// spec: docs/02-components.md + docs/10-design-decisions.md
 pub trait Clock {
     /// Nominal CPU/bus frequency in Hz, or 0 when unknown.
     fn cpu_hz(&self) -> u64;
 }
 
 /// Interrupt controller mask/ack surface (T0). The base boot flow runs with
-/// interrupts masked (docs/04 §2); this trait exists for drivers that need
+/// interrupts masked (docs/01-architecture.md); this trait exists for drivers that need
 /// a managed IRQ line later — no in-tree consumer yet.
-// spec: 08-hal §2 + ADR-0023
+// spec: docs/02-components.md + docs/10-design-decisions.md
 pub trait IrqController {
     /// Unmask IRQ `n`.
     fn enable(&mut self, n: u32);

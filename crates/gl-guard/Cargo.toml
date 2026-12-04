@@ -1,5 +1,5 @@
-# Guard levels (docs/06): G0 nucleus — Pre/Post Verify over protected
-# partition ranges. Read-only over BlockRead (INV-1); G1..G3 land later.
+# Guard levels (docs/09-security-model.md): G0 nucleus — Pre/Post Verify over protected
+# partition ranges. Read-only over BlockRead; G1..G3 land later.
 [package]
 name = "gl-guard"
 version = "0.1.0"

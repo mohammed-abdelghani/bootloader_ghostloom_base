@@ -1,6 +1,6 @@
 //! SHA-256 (FIPS 180-4) — pure `core`, no_std. Used for image digests in
-//! session manifests (docs/11 §5) and `FILE_BEGIN.sha256` on GL-Link
-//! (docs/10 §3.1.2). One-shot `sha256()` plus streaming `Sha256` for callers
+//! session manifests (docs/07-gl-link-and-host-tools.md) and `FILE_BEGIN.sha256` on GL-Link
+//! (docs/07-gl-link-and-host-tools.md). One-shot `sha256` plus streaming `Sha256` for callers
 //! that already hold the bytes.
 
 const K: [u32; 64] = [
@@ -213,7 +213,7 @@ mod tests {
             h.update(&data);
             let got = h.finalize();
             // compare against a fresh one-shot (same impl, but catches
-            // finalize() state corruption across block boundaries)
+            // finalize state corruption across block boundaries)
             assert_eq!(got, sha256(&data), "len {n}");
         }
     }

@@ -1,6 +1,6 @@
 # GhostLoom cargo configuration.
 # Per-board firmware link settings (linker script, fixed load address) are added
-# with the first firmware build in P0-08 — keep this file global-only.
+# with the first firmware build — keep this file global-only.
 
 [alias]
 xtask = "run --package xtask --"

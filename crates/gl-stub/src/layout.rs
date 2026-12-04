@@ -1,26 +1,26 @@
-//! Stub image layout (docs/18 §2): one source of truth shared by the runtime
+//! Stub image layout (docs/02-components.md): one source of truth shared by the runtime
 //! reader (`bin/glb-stub.rs`, via linker symbols) and the host assembler
 //! (`bin/assemble-stub.rs`, used by `cargo xtask build-stub`).
 //!
 //! ```text
-//! 0x0000  64 B  Linux arm64 Image header (magic "ARM\x64" @ 0x38) so the
-//!               stock bootloader accepts the injected image as a kernel.
-//! 0x0040   8 B  kernel target address (patched by the assembler; structural,
-//!               CRC-free — pass-through must survive config corruption)
-//! 0x0048   8 B  kernel blob size (patched by the assembler; structural)
-//! 0x0050  ...   stub code/rodata/data/bss + stack (file-backed)
-//! BLOB   64 B   StubConfig block (CRC32C — corrupt config falls back to
-//!               defaults and still passes through, PT-5)
-//! BLOB+64  ...  embedded original kernel (arm64 Image, PIC)
+//! 0x0000 64 B Linux arm64 Image header (magic "ARM\x64" @ 0x38) so the
+//! stock bootloader accepts the injected image as a kernel.
+//! 0x0040 8 B kernel target address (patched by the assembler; structural,
+//! CRC-free — pass-through must survive config corruption)
+//! 0x0048 8 B kernel blob size (patched by the assembler; structural)
+//! 0x0050... stub code/rodata/data/bss + stack (file-backed)
+//! BLOB 64 B StubConfig block (CRC32C — corrupt config falls back to
+//! defaults and still passes through)
+//! BLOB+64... embedded original kernel (arm64 Image, PIC)
 //! ```
 //! `BLOB` = `align_up(stub file size, 8)`, which the runtime computes from the
 //! linker symbol `__stub_blob_start` (boards/<board>/stub.ld).
 //!
 //! The alloc-using assembler is gated to host targets (`not(target_arch =
 //! "aarch64")`); the firmware build compiles only the constants and never
-//! links an allocator (PT-1: no allocator in the stub).
+//! links an allocator (no allocator in the stub).
 
-/// ARM64 Image header magic `"ARM\x64"` little-endian (docs/04 §4.1).
+/// ARM64 Image header magic `"ARM\x64"` little-endian (docs/01-architecture.md).
 pub const IMAGE_MAGIC: u32 = 0x644D_5241;
 
 /// Offset of the kernel placement target inside the stub image.
@@ -30,19 +30,19 @@ pub const KERNEL_SIZE_OFFSET: u64 = 0x48;
 /// Header `image_size` field offset (patched to the total file size).
 pub const IMAGE_SIZE_FIELD: u64 = 0x10;
 
-/// Stub config block size (docs/18 §4, baked at inject time).
+/// Stub config block size (docs/02-components.md, baked at inject time).
 pub const CONFIG_SIZE: u64 = 64;
 /// Config block magic.
 pub const CONFIG_MAGIC: &[u8; 8] = b"GLSTCFG1";
 
-/// 2 MiB kernel placement alignment (PT-4, docs/04 §4.1).
+/// 2 MiB kernel placement alignment (docs/01-architecture.md).
 pub const PLACEMENT_ALIGN: u64 = 2 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutError {
     /// Stub raw is too small to carry header + target/size slots.
     StubTooSmall,
-    /// Stub raw lacks the ARM64 Image magic at 0x38 (docs/18 §2).
+    /// Stub raw lacks the ARM64 Image magic at 0x38 (docs/02-components.md).
     BadMagic,
     /// Empty kernel blob.
     EmptyKernel,
@@ -52,7 +52,7 @@ pub enum LayoutError {
     Overflow,
 }
 
-/// The baked boot-key window configuration (docs/18 §4).
+/// The baked boot-key window configuration (docs/02-components.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssembleOptions {
     /// Window duration in milliseconds (0 = held-key check only).
@@ -68,7 +68,7 @@ pub struct AssembleOptions {
 impl Default for AssembleOptions {
     fn default() -> Self {
         Self {
-            timeout_ms: 2000, // docs/18 §4 default
+            timeout_ms: 2000, // docs/02-components.md default
             show_message: true,
             language: 0, // ar
             detect_held: false,
@@ -76,9 +76,9 @@ impl Default for AssembleOptions {
     }
 }
 
-/// Assemble `glb-stub.bin` (docs/18 §2): `[header][target/size][stub][config][kernel]`.
-/// Deterministic: same inputs produce byte-identical output (INV-13, docs/18 §12).
-/// Host-side only: the firmware never links an allocator (PT-1).
+/// Assemble `glb-stub.bin` (docs/02-components.md): `[header][target/size][stub][config][kernel]`.
+/// Deterministic: same inputs produce byte-identical output (docs/02-components.md).
+/// Host-side only: the firmware never links an allocator.
 #[cfg(not(any(target_arch = "aarch64", target_arch = "riscv64")))]
 pub fn build_stub_image(
     stub_raw: &[u8],
@@ -97,7 +97,7 @@ pub fn build_stub_image(
         return Err(LayoutError::EmptyKernel);
     }
     // BLOB = align_up(stub file size, 8) — must match the runtime's
-    // __stub_blob_start delta exactly (PT-3: the kernel bytes we copy must be
+    // __stub_blob_start delta exactly (the kernel bytes we copy must be
     // the bytes the bootloader actually loaded).
     let blob = (stub_raw.len() as u64).next_multiple_of(8);
     let msg_len = msg.map_or(0, |m| m.len() as u64);
@@ -111,15 +111,15 @@ pub fn build_stub_image(
     out[..stub_raw.len()].copy_from_slice(stub_raw);
 
     // Structural placement fields (CRC-free: pass-through must survive a
-    // corrupt config block, PT-5 + INV-5).
+    // corrupt config block).
     write_u64(&mut out, TARGET_OFFSET, target);
     write_u64(&mut out, KERNEL_SIZE_OFFSET, kernel_blob.len() as u64);
 
-    // Header image_size = total file size (arm64 boot protocol, docs/04 §4.1).
+    // Header image_size = total file size (arm64 boot protocol, docs/01-architecture.md).
     write_u64(&mut out, IMAGE_SIZE_FIELD, total);
 
     out.resize(blob as usize, 0);
-    // config carries the message placement when a bitmap is baked (P0-18):
+    // config carries the message placement when a bitmap is baked:
     // the bitmap lives AFTER the kernel blob so the kernel offset stays
     // structural (target@0x40/size@0x48) regardless of the message.
     let mut cfg = *config;
@@ -159,11 +159,11 @@ mod tests {
 
     #[test]
     fn assembles_deterministically_with_documented_offsets() {
-        // spec: 18-install §2 (injected image layout) + §12 (deterministic)
+        // spec: docs/02-components.md (injected image layout), (deterministic)
         let cfg = StubConfig::default();
         let a = build_stub_image(&fake_stub_raw(), &[1, 2, 3, 4], &cfg, 0x4800_0000, None);
         let b = build_stub_image(&fake_stub_raw(), &[1, 2, 3, 4], &cfg, 0x4800_0000, None);
-        assert_eq!(a, b, "same inputs must produce identical bytes (INV-13)");
+        assert_eq!(a, b, "same inputs must produce identical bytes ");
 
         let img = match a {
             Ok(v) => v,
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_magic_and_empty_kernel() {
-        // spec: 18-install §2 (stub starts with a valid Linux Image header)
+        // spec: docs/02-components.md (stub starts with a valid Linux Image header)
         let mut bad = fake_stub_raw();
         bad[0x38] = 0;
         assert_eq!(
@@ -215,8 +215,8 @@ mod tests {
 
     #[test]
     fn message_bitmap_lands_after_the_kernel_and_config_carries_it() {
-        // spec: 18-install §2 (bitmap after the kernel blob; kernel offset
-        // stays structural) + §4 (config msg fields)
+        // spec: docs/02-components.md (bitmap after the kernel blob; kernel offset
+        // stays structural) + (config msg fields)
         let img = match build_stub_image(
             &fake_stub_raw(),
             &[7, 7, 7, 7],
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn blob_alignment_matches_runtime_rule() {
         // stub raw ending unaligned: the config must start at align_up(len, 8)
-        // so the runtime's __stub_blob_start (ALIGN(., 8)) finds it (PT-3).
+        // so the runtime's __stub_blob_start (ALIGN(., 8)) finds it.
         let mut raw = fake_stub_raw();
         raw.push(0xAA); // len = 0x51 → blob must start at 0x58
         let img = match build_stub_image(&raw, &[9], &StubConfig::default(), 0x4800_0000, None) {
