@@ -50,6 +50,20 @@ Builds the position-independent `glb-stub.bin` (boot-key window +
 transparent pass-through image) plus the PT-8 test guest and assembles
 the combined image under `target/stub/`.
 
+## One-command demo
+
+```
+make demo                 # or: cargo xtask demo
+make demo-docker          # the same inside Docker (docker/demo.Dockerfile)
+```
+
+`xtask demo` builds the ghost-kernel guest, boots `qemu-virt-aarch64`
+at EL2 with the Ghost Layer resident, uploads the guest over GL-Link,
+and verifies the write -> checkpoint -> rollback -> restore cycle
+(`GK.demo.*` markers). `--cast <file>` records the guest console as an
+asciinema cast; `--link <port>` overrides the default GL-Link port
+(4781). A recording of a real run lives at `docs/demo.cast`.
+
 ## Running on QEMU
 
 ```
@@ -201,6 +215,19 @@ cargo xtask build-stub --board qemu-virt-aarch64
 
 يبني `glb-stub.bin` مستقل الموضع (نافذة مفتاح الإقلاع + صورة التمرير
 الشفاف) مع ضيف اختبار PT-8 ويجمّع الصورة المدمجة تحت `target/stub/`.
+
+### العرض التجريبي بأمر واحد
+
+```
+make demo                 # أو: cargo xtask demo
+make demo-docker          # نفسه داخل Docker (docker/demo.Dockerfile)
+```
+
+يبني `xtask demo` ضيف ghost-kernel، ويقلع `qemu-virt-aarch64` في EL2
+مع طبقة Ghost المقيمة، ويرفع الضيف عبر GL-Link، ويتحقق من دورة
+الكتابة -> نقطة الحفظ -> التراجع -> الاستعادة (علامات `GK.demo.*`).
+يسجّل `--cast <file>` كونسول الضيف كملف asciinema؛ ويتجاوز `--link
+<port>` المنفذ الافتراضي (4781). تسجيل تشغيلة حقيقية في `docs/demo.cast`.
 
 ### التشغيل على QEMU
 

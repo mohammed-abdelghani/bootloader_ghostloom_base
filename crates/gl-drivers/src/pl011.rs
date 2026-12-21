@@ -48,6 +48,8 @@ impl Console for Pl011Uart {
     fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             // wait while the transmit FIFO is full (bounded by hardware drain)
+            // SAFETY: DR/FR are PL011 registers inside the device's
+            // allowlist; read_u32/write_u32 enforce the touch policy.
             unsafe {
                 while read_u32(self.fr(), &self.allow) & FR_TXFF != 0 {
                     core::hint::spin_loop();
@@ -61,10 +63,12 @@ impl Console for Pl011Uart {
     fn read(&mut self, buf: &mut [u8]) -> usize {
         let mut n = 0;
         while n < buf.len() {
+            // SAFETY: FR is a PL011 register inside the device's allowlist.
             let empty = unsafe { read_u32(self.fr(), &self.allow) } & FR_RXFE != 0;
             if empty {
                 break;
             }
+            // SAFETY: DR is a PL011 register inside the device's allowlist.
             let c = unsafe { read_u32(self.dr(), &self.allow) };
             buf[n] = (c & 0xFF) as u8;
             n += 1;
@@ -80,10 +84,12 @@ impl ByteLink for Pl011Uart {
     fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;
         for &b in bytes {
+            // SAFETY: FR is a PL011 register inside the device's allowlist.
             let full = unsafe { read_u32(self.fr(), &self.allow) } & FR_TXFF != 0;
             if full {
                 break;
             }
+            // SAFETY: DR is a PL011 register inside the device's allowlist.
             unsafe { write_u32(self.dr(), b as u32, &self.allow) };
             n += 1;
         }
@@ -95,10 +101,12 @@ impl ByteLink for Pl011Uart {
     fn recv(&mut self, buf: &mut [u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;
         while n < buf.len() {
+            // SAFETY: FR is a PL011 register inside the device's allowlist.
             let empty = unsafe { read_u32(self.fr(), &self.allow) } & FR_RXFE != 0;
             if empty {
                 break;
             }
+            // SAFETY: DR is a PL011 register inside the device's allowlist.
             let c = unsafe { read_u32(self.dr(), &self.allow) };
             buf[n] = (c & 0xFF) as u8;
             n += 1;

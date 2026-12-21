@@ -218,7 +218,7 @@ impl GhostBlk {
         // SAFETY: slot area is reserved guest-visible RAM; the monitor is
         // not running (it only runs inside hvc), so no concurrent writer.
         unsafe {
-            ((s + 0x00) as *mut u32).write_volatile(func);
+            (s as *mut u32).write_volatile(func);
             ((s + 0x04) as *mut u32).write_volatile(0);
             ((s + 0x08) as *mut u64).write_volatile(lba);
             ((s + 0x10) as *mut u64).write_volatile(aux);
@@ -254,7 +254,7 @@ impl BlockRead for GhostBlk {
         NBLOCKS
     }
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError> {
-        if buf.len() % BLOCK != 0 || buf.is_empty() {
+        if !buf.len().is_multiple_of(BLOCK) || buf.is_empty() {
             return Err(BlkError::BadBuffer);
         }
         let n = buf.len() / BLOCK;
@@ -454,8 +454,8 @@ pub extern "C" fn kmain() {
         Err(_) => line("GK.bigfile FAIL"),
     }
 
-    // fs is done — release the &mut blk borrow before raw driver calls.
-    drop(fs);
+    // fs's &mut blk borrow ends at its last use above (NLL) — raw driver
+    // calls below are free to take blk again.
 
     // COW write proof: pattern to a free-cluster LBA (500 — inside the FS
     // data area but unallocated), read back through the driver. The write
@@ -493,7 +493,7 @@ pub extern "C" fn kmain() {
                 let got = u64::from_le_bytes(
                     rbuf[j as usize * BLOCK..j as usize * BLOCK + 8]
                         .try_into()
-                        .unwrap(),
+                        .unwrap_or([0; 8]),
                 );
                 if got != want | (want << 32) {
                     good = false;
@@ -507,6 +507,43 @@ pub extern "C" fn kmain() {
         }
         Err(_) => line("GK.ring FAIL"),
     }
+
+    // --- Rollback demo (xtask demo): write → rollback → data returns --------
+    // checkpoint → COW-write lba 420 → read-back shows the new bytes →
+    // rollback → read-back shows the original backing bytes again. The
+    // backing content at 420 is the u32=lba pattern (unallocated FS data).
+    let dck = blk.checkpoint("demo-pre-write");
+    print_str("GK.demo.ck=");
+    print_hex(dck);
+    line("");
+    let mut before = alloc::vec![0u8; BLOCK];
+    let _ = blk.read_blocks(420, &mut before);
+    let mut demo_page = alloc::vec![0u8; BLOCK];
+    for (i, b) in demo_page.iter_mut().enumerate() {
+        *b = (0x5A ^ (i % 0x40)) as u8;
+    }
+    let dw = blk.write_block(420, &demo_page);
+    print_str("GK.demo.write st=");
+    print_hex(dw);
+    line("");
+    let mut mid = alloc::vec![0u8; BLOCK];
+    let _ = blk.read_blocks(420, &mut mid);
+    line(if mid == demo_page && mid != before {
+        "GK.demo.changed ok"
+    } else {
+        "GK.demo.changed MISMATCH"
+    });
+    let drb = blk.rollback(dck);
+    print_str("GK.demo.rollback st=");
+    print_hex(drb);
+    line("");
+    let mut after = alloc::vec![0u8; BLOCK];
+    let _ = blk.read_blocks(420, &mut after);
+    line(if after == before {
+        "GK.demo.restored ok"
+    } else {
+        "GK.demo.restored MISMATCH"
+    });
 
     // --- Promote proof (docs/01-architecture.md) -------------------------------------
     // checkpoint → COW-write lba 401 → promote(current view) writes the

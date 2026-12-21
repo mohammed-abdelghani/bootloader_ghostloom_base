@@ -109,18 +109,26 @@ impl SdhciBlk {
 
     #[inline]
     fn rd8(&self, off: u64) -> u8 {
+        // SAFETY: `base + off` is an SDHCI register inside the device's
+        // allowlist; read_u8 enforces the touch policy.
         unsafe { read_u8(self.base + off, &self.allow) }
     }
     #[inline]
     fn wr8(&self, off: u64, v: u8) {
+        // SAFETY: `base + off` is an SDHCI register inside the device's
+        // allowlist; write_u8 enforces the touch policy.
         unsafe { write_u8(self.base + off, v, &self.allow) }
     }
     #[inline]
     fn rd32(&self, off: u64) -> u32 {
+        // SAFETY: `base + off` is an SDHCI register inside the device's
+        // allowlist; read_u32 enforces the touch policy.
         unsafe { read_u32(self.base + off, &self.allow) }
     }
     #[inline]
     fn wr32(&self, off: u64, v: u32) {
+        // SAFETY: `base + off` is an SDHCI register inside the device's
+        // allowlist; write_u32 enforces the touch policy.
         unsafe { write_u32(self.base + off, v, &self.allow) }
     }
 

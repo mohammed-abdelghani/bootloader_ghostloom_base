@@ -35,6 +35,9 @@ impl GlobalBump {
     }
 }
 
+// SAFETY: alloc/dealloc uphold the GlobalAlloc contract — aligned,
+// non-overlapping ranges inside the init()ed region; dealloc is a no-op
+// bump (documented in docs/01-architecture.md).
 unsafe impl GlobalAlloc for GlobalBump {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let mut cur = self.next.load(Ordering::Acquire);

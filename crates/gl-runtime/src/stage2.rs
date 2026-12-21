@@ -38,6 +38,8 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     // console leaves the base at 0 and monitor prints stay disabled.
     let primary = &crate::ctx().profile.console.primary;
     #[cfg(target_arch = "aarch64")]
+    // SAFETY: single core at EL2 install time, before any guest runs;
+    // `gl_el2_uart_base` is written once here and only read by the monitor.
     unsafe {
         crate::grm::gl_el2_uart_base = if primary.kind == "pl011" {
             primary.base
@@ -189,7 +191,14 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
         // DEBUG: dump table bases + first descriptors for walk verification.
         use core::fmt::Write as _;
         let mut line = alloc::vec::Vec::new();
-        let rd = |off: usize| u64::from_le_bytes(buf[off..off + 8].try_into().unwrap());
+        let rd = |off: usize| {
+            u64::from_le_bytes(
+                buf.get(off..off + 8)
+                    .unwrap_or(&[0; 8])
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            )
+        };
         let _ = core::write!(
             crate::panic::FmtWriter(&mut line),
             "G3.dbg l1={:#x} l2_1={:#x} nregions={} l1e1={:#x} l2e={:#x}\r\n",
@@ -236,6 +245,8 @@ pub fn install_if_el2(console: &mut dyn gl_hal::Console, regions: &[(u64, u64)])
     if S2_SELFTEST {
         // Guest write into the RO window → stage-2 permission fault →
         // EL2 vector dumps G3FLT and parks (proof the guard holds).
+        // SAFETY: deliberate write into the stage-2 read-only window —
+        // S2_SELFTEST exists to prove the permission fault fires.
         unsafe { core::ptr::write_volatile(0x4f00_0000 as *mut u8, 0x41) };
     }
     true

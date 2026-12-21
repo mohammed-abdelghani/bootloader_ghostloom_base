@@ -187,6 +187,11 @@ jobs:
           grep -q "GK-END" /tmp/gk-out.txt
           pkill -f "qemu-system-aarch64.*4780" || true
 
+      # One-command demo (Makefile `demo` target, docs/demo.cast): ghost-kernel
+      # writes lba 500, checkpoints, rolls back, and reads the original data
+      # back — the reviewer-facing write -> rollback -> restore proof.
+      - run: cargo xtask demo --board qemu-virt-aarch64
+
   # Device conformance matrix (docs/10-design-decisions.md, docs/04-development.md): the same C-01…C-11
   # suite against every device — QEMU boards and gl-simdev software devices.
   conformance:

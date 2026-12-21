@@ -103,6 +103,8 @@ static mut BB_REGION: [u8; 8192] = [0; 8192];
 
 /// Sync wrapper: the Black Box is touched only pre-handoff on a single core.
 struct BbCell(UnsafeCell<Option<gl_diag::BlackBox>>);
+// SAFETY: BB is touched only single-core pre-handoff (AP-7) and inside the
+// panic handler, which cannot race normal execution.
 unsafe impl Sync for BbCell {}
 static BB: BbCell = BbCell(UnsafeCell::new(None));
 
@@ -113,6 +115,8 @@ pub fn init_blackbox(session_id: [u8; 16]) {
     // RAM and BB is only touched here and in the panic handler.
     let region = unsafe { &mut *core::ptr::addr_of_mut!(BB_REGION) };
     if let Ok(bb) = gl_diag::BlackBox::attach_or_init(region, session_id) {
+        // SAFETY: single core, pre-handoff; BB is written once here before
+        // any reader (panic handler) can run.
         unsafe {
             (*BB.0.get()) = Some(bb);
         }
@@ -241,6 +245,9 @@ pub unsafe fn init_device(desc: gl_hal::DeviceDesc) {
 /// runs; `dev` must be the board package's `DEVICE_DESC` const built from
 /// the embedded `.glp` blob and its matching `BspFacts` (docs/10-design-decisions.md).
 pub unsafe fn gl_runtime_kmain(dtb_ptr: u64, dev: gl_hal::DeviceDesc) -> ! {
+    // SAFETY: forwarded from the caller's contract — single asm-called
+    // entry, `dev` is the board's DEVICE_DESC, and every fallible step
+    // below either succeeds or parks via safe_halt/panic.
     unsafe {
         init_device(dev);
 

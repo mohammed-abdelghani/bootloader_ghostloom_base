@@ -13,6 +13,9 @@
 //! - `xtask build-stub --board <name>`: builds the PIC stub + dump guest and
 //!   assembles `glb-stub.bin` via the `assemble-stub` host bin (layout lives
 //!   in gl-stub: one source of truth, docs/04-development.md).
+//! - `xtask demo`: the one-command showcase — boots qemu-virt-aarch64 at
+//!   EL2, uploads ghost-kernel over GL-Link, and verifies the
+//!   write → rollback → restore cycle (`--cast` records an asciinema cast).
 //! - `xtask ui-sim` / `assets` land with.
 
 use std::process::{Command, ExitCode, Stdio};
@@ -37,6 +40,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "conformance",
         "run the C-01…C-11 device conformance suite (--device <name> or all boards)",
+    ),
+    (
+        "demo",
+        "run the one-command demo: guest writes, rollback, data returns (--cast <file> records it)",
     ),
 ];
 
@@ -89,6 +96,7 @@ fn main() -> ExitCode {
         Some("build-stub") => cmd_build_stub(&args[1..]),
         Some("assets") => cmd_assets(),
         Some("conformance") => conformance::run(&args[1..]),
+        Some("demo") => cmd_demo(&args[1..]),
         Some(other) => {
             eprintln!("xtask: unknown command '{other}' — try `cargo xtask help`.");
             ExitCode::FAILURE
@@ -908,6 +916,205 @@ fn cmd_qemu_mmu_bench(args: &[String]) -> ExitCode {
         "xtask qemu --mmu-bench: PASS — measurement complete (numbers above go to docs/10-design-decisions.md)"
     );
     ExitCode::SUCCESS
+}
+
+/// `cargo xtask demo` — the one-command proof behind the README demo:
+/// builds the ghost-kernel guest, boots qemu-virt-aarch64 at EL2 with the
+/// Ghost Layer resident (`xtask qemu --el2`), uploads the guest over
+/// GL-Link (`gl run`), and watches it checkpoint → write → rollback →
+/// read the original bytes back (`GK.demo.*` markers). `--cast <file>`
+/// records the guest console as an asciinema `.cast` for the README.
+fn cmd_demo(args: &[String]) -> ExitCode {
+    let board = match board_arg_or_default(args, "qemu-virt-aarch64") {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("xtask demo: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if board != "qemu-virt-aarch64" {
+        eprintln!("xtask demo: only qemu-virt-aarch64 has the --el2 Ghost Layer path");
+        return ExitCode::FAILURE;
+    }
+    let port = arg_value(args, "--link")
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(4781);
+    let link_secs = arg_value(args, "--link-secs")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(300);
+    let cast = arg_value(args, "--cast").map(String::from);
+
+    println!("xtask demo: [1/4] building the ghost-kernel guest…");
+    let stub_args = ["--board".to_string(), board.clone()];
+    if cmd_build_stub(&stub_args) != ExitCode::SUCCESS {
+        eprintln!("xtask demo: FAILED — build-stub");
+        return ExitCode::FAILURE;
+    }
+
+    println!("xtask demo: [2/4] booting {board} at EL2 (GL-Link on tcp://127.0.0.1:{port})…");
+    let qemu = Command::new("cargo")
+        .args([
+            "xtask",
+            "qemu",
+            "--board",
+            &board,
+            "--el2",
+            "--link",
+            &port.to_string(),
+            "--link-secs",
+            &link_secs.to_string(),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn();
+    let mut qemu = match qemu {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("xtask demo: spawn `cargo xtask qemu`: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // Wait for the GL-Link serial socket: QEMU opens it only after the
+    // payload is built and spawned, so a successful connect means the
+    // device is ready for `gl run`.
+    let addr = format!("127.0.0.1:{port}");
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        if std::net::TcpStream::connect(&addr).is_ok() {
+            break;
+        }
+        if qemu.try_wait().map(|s| s.is_some()).unwrap_or(true) {
+            eprintln!("xtask demo: FAILED — qemu exited before the link came up");
+            return ExitCode::FAILURE;
+        }
+        if Instant::now() > deadline {
+            eprintln!("xtask demo: FAILED — timeout waiting for tcp://{addr}");
+            let _ = qemu.kill();
+            let _ = qemu.wait();
+            return ExitCode::FAILURE;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    println!("xtask demo: [3/4] uploading ghost-kernel over GL-Link…");
+    let initrd = "target/demo-initrd";
+    if let Err(e) = std::fs::write(initrd, b"x") {
+        eprintln!("xtask demo: write {initrd}: {e}");
+        let _ = qemu.kill();
+        let _ = qemu.wait();
+        return ExitCode::FAILURE;
+    }
+    let dtb = format!("target/{board}.dtb");
+    let gl = Command::new("cargo")
+        .args([
+            "run",
+            "-q",
+            "-p",
+            "gl-cli",
+            "--bin",
+            "gl",
+            "--",
+            "run",
+            &board,
+            "--kernel",
+            "target/stub/ghost-kernel.bin",
+            "--dtb",
+            &dtb,
+            "--initrd",
+            initrd,
+            "--cmdline",
+            "console=ttyAMA0",
+            "--link",
+            &format!("tcp:{addr}"),
+            "--timeout",
+            "90",
+        ])
+        .output();
+    let _ = qemu.kill();
+    let _ = qemu.wait();
+    // The qemu child may leave qemu-system-aarch64 orphaned on the port.
+    let _ = Command::new("pkill")
+        .args(["-f", &format!("qemu-system-aarch64.*{port}")])
+        .status();
+
+    let gl = match gl {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("xtask demo: spawn gl run: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let transcript = String::from_utf8_lossy(&gl.stdout).to_string();
+    println!("xtask demo: [4/4] guest console:");
+    let mut guest_lines: Vec<String> = Vec::new();
+    for l in transcript.lines() {
+        let l = l.trim_end_matches('\r');
+        if l.starts_with("GK.") || l.starts_with("GK-") {
+            println!("  {l}");
+            guest_lines.push(l.to_string());
+        }
+    }
+    let ok = transcript.contains("GK.demo.changed ok")
+        && transcript.contains("GK.demo.restored ok")
+        && transcript.contains("GK-END");
+    if let Some(path) = &cast {
+        match write_demo_cast(path, &guest_lines) {
+            Ok(()) => println!("xtask demo: recording → {path} (asciinema play {path})"),
+            Err(e) => eprintln!("xtask demo: warning: could not write {path}: {e}"),
+        }
+    }
+    if ok {
+        println!("xtask demo: PASS — write → rollback → data restored");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!(
+            "xtask demo: FAILED — expected GK.demo.changed ok / GK.demo.restored ok / GK-END"
+        );
+        ExitCode::FAILURE
+    }
+}
+
+/// Write an asciinema cast (v2) of the guest console lines. Timing is
+/// synthetic (~0.25 s/line) — the cast exists so the README can link a
+/// playable recording without a hosted service.
+fn write_demo_cast(path: &str, lines: &[String]) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut f = std::fs::File::create(path).map_err(|e| format!("create {path}: {e}"))?;
+    writeln!(f, "{}", cast_header()).map_err(|e| format!("write {path}: {e}"))?;
+    let mut t = 0.0f64;
+    for l in lines {
+        t += 0.25;
+        let ev = format!("[{t:.2},\"o\",{}]", json_escape(&format!("{l}\n")));
+        writeln!(f, "{ev}").map_err(|e| format!("write {path}: {e}"))?;
+    }
+    Ok(())
+}
+
+fn cast_header() -> String {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!(
+        "{{\"version\":2,\"width\":100,\"height\":30,\"timestamp\":{ts},\"env\":{{\"SHELL\":\"/bin/sh\",\"TERM\":\"xterm-256color\"}}}}"
+    )
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// `cargo xtask assets` (docs/03-building.md): renders the baked window

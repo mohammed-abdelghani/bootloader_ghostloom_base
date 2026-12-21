@@ -51,6 +51,7 @@ The test pyramid, in execution order:
 | Property | property tests inside crates | Ghost Layer vs. reference model, GL-Link framing, profile parser | `cargo test --workspace` |
 | QEMU integration | `cargo xtask qemu --board <b>` | Full boot, handoff, pass-through, GRM suites | locally and in CI |
 | Conformance | `cargo xtask conformance --device <b>` | The C-01…C-11 suite per device | locally and in CI |
+| Demo | `make demo` (`cargo xtask demo`) | ghost-kernel write -> rollback -> restore on QEMU | locally; recording at `docs/demo.cast` |
 | Assets | `cargo xtask assets` + `cargo xtask ui-sim` | Binary assets within budgets, UI screenshots | in CI |
 
 The Ghost Layer is tested against an in-memory reference model with
@@ -97,7 +98,7 @@ request:
 
 | Job | What it does |
 |---|---|
-| `lint` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, the `scripts/check-*.sh` scripts including `check-docs.sh`, and `gl profile-lint` on every board profile |
+| `lint` | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` (including `undocumented_unsafe_blocks`), the `scripts/check-*.sh` scripts including `check-docs.sh`, and `gl profile-lint` on every board profile |
 | `unit` | `cargo test --workspace --locked` |
 | `assets` | `cargo xtask assets` and `cargo xtask ui-sim` (Python asset deps installed first) |
 | `qemu` | `cargo xtask qemu` for `qemu-virt-aarch64` and `qemu-riscv64-virt`, plus `--stub`, `--mmu-bench`, and `--el2` suites including the GRM and ghost guest end-to-end probes |
@@ -205,6 +206,7 @@ GoostLoom/
 | الخصائص | اختبارات property داخل crates | طبقة Ghost مقابل نموذج مرجعي وتأطير GL-Link ومحلل الـ profile | `cargo test --workspace` |
 | تكامل QEMU | `cargo xtask qemu --board <b>` | الإقلاع الكامل والتسليم وحزم التمرير وGRM | محليًا وفي CI |
 | المطابقة | `cargo xtask conformance --device <b>` | مجموعة C-01…C-11 لكل جهاز | محليًا وفي CI |
+| العرض التجريبي | `make demo` (`cargo xtask demo`) | كتابة الضيف -> تراجع -> استعادة على QEMU | محليًا؛ التسجيل في `docs/demo.cast` |
 | الأصول | `cargo xtask assets` + `cargo xtask ui-sim` | الأصول الثنائية ضمن الميزانيات ولقطات الواجهة | في CI |
 
 تُختبر طبقة Ghost مقابل نموذج مرجعي في الذاكرة بتسلسلات عمليات عشوائية
@@ -250,7 +252,7 @@ request:
 
 | الوظيفة | ما تفعله |
 |---|---|
-| `lint` | `cargo fmt --check` و`cargo clippy --workspace --all-targets -D warnings` وسكربتات `scripts/check-*.sh` بما فيها `check-docs.sh` و`gl profile-lint` على كل profile لوحة |
+| `lint` | `cargo fmt --check` و`cargo clippy --workspace --all-targets -D warnings` (بما فيها `undocumented_unsafe_blocks`) وسكربتات `scripts/check-*.sh` بما فيها `check-docs.sh` و`gl profile-lint` على كل profile لوحة |
 | `unit` | `cargo test --workspace --locked` |
 | `assets` | `cargo xtask assets` و`cargo xtask ui-sim` (بعد تثبيت اعتماديات Python للأصول) |
 | `qemu` | `cargo xtask qemu` لـ `qemu-virt-aarch64` و`qemu-riscv64-virt` إضافة إلى حزم `--stub` و`--mmu-bench` و`--el2` بما فيها مجسات GRM وضيف ghost من طرف إلى طرف |

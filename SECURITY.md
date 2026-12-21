@@ -35,7 +35,11 @@ Out of scope:
   guest kernel;
 - issues requiring physical access beyond the declared threat model
   (see [docs/09-security-model.md](docs/09-security-model.md));
-- denial-of-service against the maintainer's own infrastructure.
+- denial-of-service against the maintainer's own infrastructure;
+- signature-verified boot / secure boot: image verification is
+  tamper-evidence (hashes/CRC), not an authenticity proof, and a
+  hardware-anchored signature chain is out of scope for v1
+  (see [docs/09-security-model.md](docs/09-security-model.md), section 2.4).
 
 ## What to expect
 
@@ -85,7 +89,11 @@ branch; there are no long-term-support release branches yet.
 - ثغرات في العتاد نفسه أو firmware البائع أو كيرنال الضيف؛
 - مشاكل تتطلب وصولًا فيزيائيًا يتجاوز نموذج التهديد المصرّح (راجع
   [docs/09-security-model.md](docs/09-security-model.md))؛
-- رفض الخدمة ضد بنية المشرف التحتية نفسها.
+- رفض الخدمة ضد بنية المشرف التحتية نفسها؛
+- الإقلاع الموثّق بالتوقيع / secure boot: تحقق الصور كشف-عبث
+  (بصمات/CRC) لا إثبات أصالة، وسلسلة التوقيع المرتكزة في العتاد خارج
+  النطاق في v1 (راجع القسم 2.4 في
+  [docs/09-security-model.md](docs/09-security-model.md)).
 
 ### ما يمكن توقعه
 
