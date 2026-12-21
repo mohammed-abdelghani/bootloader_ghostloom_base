@@ -6,9 +6,13 @@ FROM rust:bookworm
 
 # The demo only boots qemu-virt-aarch64 — qemu-system-arm is enough
 # (Debian bookworm has no qemu-system-riscv package; riscv lives in misc).
+# ipxe-qemu ships efi-virtio.rom under /usr/lib/ipxe/qemu — QEMU 7.2's
+# patched rom path — which `-M virt,dumpdtb` wants even for DTB dump
+# (MEASURED in CI: "failed to find romfile efi-virtio.rom").
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         qemu-system-arm \
+        ipxe-qemu \
         make \
         procps \
         python3 \
