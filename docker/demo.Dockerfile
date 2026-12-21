@@ -4,11 +4,11 @@
 # toolchain, which rustup fetches on first use. QEMU provides the simulator.
 FROM rust:bookworm
 
+# The demo only boots qemu-virt-aarch64 — qemu-system-arm is enough
+# (Debian bookworm has no qemu-system-riscv package; riscv lives in misc).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         qemu-system-arm \
-        qemu-system-misc \
-        qemu-system-riscv \
         make \
         procps \
         python3 \
