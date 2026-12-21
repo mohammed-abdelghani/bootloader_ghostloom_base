@@ -192,6 +192,18 @@ jobs:
       # back — the reviewer-facing write -> rollback -> restore proof.
       - run: cargo xtask demo --board qemu-virt-aarch64
 
+  # The same demo inside the Docker image reviewers run via `make
+  # demo-docker` (docker/demo.Dockerfile): proves the container path works
+  # on a clean machine, not just the dev host.
+  demo-docker:
+    name: demo (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/demo.Dockerfile -t ghostloom-demo .
+      - run: docker run --rm ghostloom-demo
+
   # Device conformance matrix (docs/10-design-decisions.md, docs/04-development.md): the same C-01…C-11
   # suite against every device — QEMU boards and gl-simdev software devices.
   conformance:
