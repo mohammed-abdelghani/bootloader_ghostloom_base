@@ -28,8 +28,9 @@ members = [
     "boards/*",
 ]
 # boards/_template is an empty scaffold placeholder; boards/sim-usb-cdc is
-# a software device with no firmware package — neither is a crate.
-exclude = ["boards/_template", "boards/sim-usb-cdc"]
+# a software device with no firmware package; boards/_shared holds source
+# files shared across board packages via include! — none is a crate.
+exclude = ["boards/_template", "boards/sim-usb-cdc", "boards/_shared"]
 
 [workspace.package]
 edition = "2024"

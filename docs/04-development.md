@@ -13,7 +13,7 @@ GoostLoom/
 ├── CONTRIBUTING.md  SECURITY.md
 ├── crates/            # firmware: no_std logic crates
 ├── arch/              # aarch64 and riscv64 entry/vectors/linker scripts
-├── boards/            # one folder per device
+├── boards/            # one folder per device (+ _shared/ for cross-board sources)
 ├── host/              # gl-cli (gl), gl-simdev, xtask
 ├── guest/             # ghost-kernel test guest
 ├── patterns/          # failure-pattern rules (data)
@@ -169,7 +169,7 @@ GoostLoom/
 ├── CONTRIBUTING.md  SECURITY.md
 ├── crates/            # crates الـ firmware المنطقية no_std
 ├── arch/              # دخول ومتجهات وسكربتات ربط aarch64 وriscv64
-├── boards/            # مجلد واحد لكل جهاز
+├── boards/            # مجلد واحد لكل جهاز (ومجلد _shared/ للمصادر المشتركة)
 ├── host/              # gl-cli (gl) وgl-simdev وxtask
 ├── guest/             # ضيف ghost-kernel للاختبار
 ├── patterns/          # قواعد أنماط أعطال (بيانات)
