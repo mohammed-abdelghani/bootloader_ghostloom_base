@@ -201,7 +201,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f docker/demo.Dockerfile -t ghostloom-demo .
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/demo.Dockerfile
+          tags: ghostloom-demo
+          load: true
+          # GHA layer cache: the image compiles the whole Rust workspace
+          # inside Docker, so this is the demo job's rust-cache equivalent.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - run: docker run --rm ghostloom-demo
 
   # Device conformance matrix (docs/10-design-decisions.md, docs/04-development.md): the same C-01…C-11
