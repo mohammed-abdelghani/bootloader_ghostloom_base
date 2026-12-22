@@ -36,65 +36,80 @@ impl ArmCrc32c {
     }
 }
 
+/// CRC-32C over `data` using the `crc32c*` instructions.
+///
+/// The `crc32c*` family consumes the register least-significant-byte-first,
+/// so 8-byte chunks are fed as little-endian `u64`s; the accumulator starts
+/// and ends XORed with [`CRC32C_INIT`], matching the software reference
+/// bit-for-bit.
+///
+/// # Safety
+///
+/// FEAT_CRC32 must be present — the instructions are UNDEFINED otherwise.
+/// Callers must gate on [`ArmCrc32c::supported`] (which
+/// [`platform_crc32c`] does).
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+#[target_feature(enable = "crc")]
+unsafe fn crc32c_hw(data: &[u8]) -> u32 {
+    let mut acc = CRC32C_INIT;
+    let (chunks, rem) = data.as_chunks::<8>();
+    for c in chunks {
+        let v = u64::from_le_bytes(*c);
+        // SAFETY: FEAT_CRC32 guaranteed by the caller contract above.
+        unsafe {
+            core::arch::asm!(
+                "crc32cx {acc:w}, {acc:w}, {v:x}",
+                acc = inout(reg) acc,
+                v = in(reg) v,
+            );
+        }
+    }
+    // Tail (<8 bytes): the 4/2/1-byte variants consume it exactly.
+    let mut t = rem;
+    if t.len() >= 4 {
+        let v = u32::from_le_bytes([t[0], t[1], t[2], t[3]]);
+        // SAFETY: same FEAT_CRC32 contract as above.
+        unsafe {
+            core::arch::asm!(
+                "crc32cw {acc:w}, {acc:w}, {v:w}",
+                acc = inout(reg) acc,
+                v = in(reg) v,
+            );
+        }
+        t = &t[4..];
+    }
+    if t.len() >= 2 {
+        let v = u16::from_le_bytes([t[0], t[1]]) as u32;
+        // SAFETY: same FEAT_CRC32 contract as above.
+        unsafe {
+            core::arch::asm!(
+                "crc32ch {acc:w}, {acc:w}, {v:w}",
+                acc = inout(reg) acc,
+                v = in(reg) v,
+            );
+        }
+        t = &t[2..];
+    }
+    if let Some(&b) = t.first() {
+        let v = u32::from(b);
+        // SAFETY: same FEAT_CRC32 contract as above.
+        unsafe {
+            core::arch::asm!(
+                "crc32cb {acc:w}, {acc:w}, {v:w}",
+                acc = inout(reg) acc,
+                v = in(reg) v,
+            );
+        }
+    }
+    acc ^ CRC32C_INIT
+}
+
 #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
 impl Crc32c for ArmCrc32c {
-    /// CRC-32C over `data`. The `crc32c*` family consumes the register
-    /// least-significant-byte-first, so 8-byte chunks are fed as
-    /// little-endian `u64`s; the accumulator starts and ends XORed with
-    /// [`CRC32C_INIT`], matching the software reference bit-for-bit.
     fn crc32c(&self, data: &[u8]) -> u32 {
-        let mut acc = CRC32C_INIT;
-        let (chunks, rem) = data.as_chunks::<8>();
-        for c in chunks {
-            let v = u64::from_le_bytes(*c);
-            // SAFETY: FEAT_CRC32 is guaranteed by ArmCrc32c::supported()
-            // gating at the platform_crc32c() selection point.
-            unsafe {
-                core::arch::asm!(
-                    "crc32cx {acc:w}, {acc:w}, {v:x}",
-                    acc = inout(reg) acc,
-                    v = in(reg) v,
-                );
-            }
-        }
-        // Tail (<8 bytes): the 4/2/1-byte variants consume it exactly.
-        let mut t = rem;
-        if t.len() >= 4 {
-            let v = u32::from_le_bytes([t[0], t[1], t[2], t[3]]);
-            // SAFETY: same FEAT_CRC32 gate as above.
-            unsafe {
-                core::arch::asm!(
-                    "crc32cw {acc:w}, {acc:w}, {v:w}",
-                    acc = inout(reg) acc,
-                    v = in(reg) v,
-                );
-            }
-            t = &t[4..];
-        }
-        if t.len() >= 2 {
-            let v = u16::from_le_bytes([t[0], t[1]]) as u32;
-            // SAFETY: same FEAT_CRC32 gate as above.
-            unsafe {
-                core::arch::asm!(
-                    "crc32ch {acc:w}, {acc:w}, {v:w}",
-                    acc = inout(reg) acc,
-                    v = in(reg) v,
-                );
-            }
-            t = &t[2..];
-        }
-        if let Some(&b) = t.first() {
-            let v = u32::from(b);
-            // SAFETY: same FEAT_CRC32 gate as above.
-            unsafe {
-                core::arch::asm!(
-                    "crc32cb {acc:w}, {acc:w}, {v:w}",
-                    acc = inout(reg) acc,
-                    v = in(reg) v,
-                );
-            }
-        }
-        acc ^ CRC32C_INIT
+        // SAFETY: ArmCrc32c is only reachable through platform_crc32c(),
+        // which returns it solely when ArmCrc32c::supported() is true.
+        unsafe { crc32c_hw(data) }
     }
 }
 
