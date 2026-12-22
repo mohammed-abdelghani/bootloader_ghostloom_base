@@ -240,6 +240,7 @@ use on physical hardware is at your own risk. See
 
 | Document | Description |
 |---|---|
+| [GhostLoom](docs/index.md) | Project landing page |
 | [01 — Architecture](docs/01-architecture.md) | Boot stages, layer boundaries, payload model |
 | [02 — Components](docs/02-components.md) | Every crate, board package, and host tool |
 | [03 — Building and running](docs/03-building.md) | Requirements, per-board builds, simulators |
@@ -519,6 +520,7 @@ Makefile    نقاط دخول المطور (`make demo` و`make demo-docker`)
 
 | الوثيقة | الوصف |
 |---|---|
+| [GhostLoom](docs/index.md) | صفحة هبوط المشروع |
 | [01 — Architecture](docs/01-architecture.md) | مراحل الإقلاع وحدود الطبقات ونموذج الحمولة |
 | [02 — Components](docs/02-components.md) | كل حزمة ولوحة وأداة مضيف |
 | [03 — Building and running](docs/03-building.md) | المتطلبات والبناء لكل لوحة والمحاكيات |
