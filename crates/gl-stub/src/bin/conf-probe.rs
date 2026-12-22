@@ -102,7 +102,8 @@ impl<'a> Fdt<'a> {
         let mut props: [(&'a str, &'a [u8]); 48] = [("", &[]); 48];
         let mut pn = 0usize;
         while i + 4 <= self.struct_.len() {
-            let tok = u32::from_be_bytes(self.struct_[i..i + 4].try_into().unwrap()) as usize;
+            let tok =
+                u32::from_be_bytes(self.struct_[i..i + 4].try_into().unwrap_or([0; 4])) as usize;
             i += 4;
             match tok {
                 1 => {
@@ -135,9 +136,11 @@ impl<'a> Fdt<'a> {
                         break;
                     }
                     let len =
-                        u32::from_be_bytes(self.struct_[i..i + 4].try_into().unwrap()) as usize;
+                        u32::from_be_bytes(self.struct_[i..i + 4].try_into().unwrap_or([0; 4]))
+                            as usize;
                     let noff =
-                        u32::from_be_bytes(self.struct_[i + 4..i + 8].try_into().unwrap()) as usize;
+                        u32::from_be_bytes(self.struct_[i + 4..i + 8].try_into().unwrap_or([0; 4]))
+                            as usize;
                     i += 8;
                     let val = self.struct_.get(i..i + len).unwrap_or(&[]);
                     i = (i + len + 3) & !3;
@@ -209,6 +212,8 @@ fn hex_u64(s: &str) -> Option<u64> {
 #[unsafe(no_mangle)]
 pub extern "C" fn conf_kmain(dtb_ptr: u64) -> ! {
     // 'static: the DTB sits in guest RAM for the machine's lifetime.
+    // SAFETY: `dtb_ptr` is the guest DTB pointer handed over at entry; the
+    // 1 MiB window covers any FDT (callers pass the machine-sized blob).
     let blob: &'static [u8] = unsafe { core::slice::from_raw_parts(dtb_ptr as *const u8, 1 << 20) };
 
     let mut uart: Option<Uart> = None;

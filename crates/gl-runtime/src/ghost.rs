@@ -147,6 +147,8 @@ type Ghost = GhostLayer<RamBacking>;
 /// Sync wrapper: the Ghost Layer is touched only by the EL2 monitor on the
 /// single boot core, pre- and post-handoff (the payload parks after S8).
 struct GhostCell(UnsafeCell<Option<Ghost>>);
+// SAFETY: the Ghost Layer is touched only by the EL2 monitor on the single
+// boot core (AP-7) — no concurrent access is possible.
 unsafe impl Sync for GhostCell {}
 static GHOST: GhostCell = GhostCell(UnsafeCell::new(None));
 

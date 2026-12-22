@@ -3,7 +3,13 @@
 > هذا الملف هو **الحالة المعتمدة** للمشروع — يتحدّث مع كل دفعة عمل كبرى.
 > السجل الحيّ التفصيلي للجلسات يبقى في `agent-docs/plans/STATUS.md`
 > (محلي، gitignored)؛ هذا الملف يلخّص الحالة القابلة للمراجعة من المستودع.
-> آخر تحديث: 2026-12-03 — riscv64 guest handoff (C-05/06 على B)، أدوات
+> آخر تحديث: 2026-12-22 — دفعة «سهولة الإثبات»: `make demo` /
+> `cargo xtask demo` (سيناريو ghost-kernel كتابة-تراجع-استعادة على QEMU
+> مع `--cast` لتسجيل asciinema في `docs/demo.cast` و`make demo-docker`)،
+> تفعيل lint `undocumented_unsafe_blocks` على مستوى workspace مع استكمال
+> تعليقات `// SAFETY:` في كل الأهداف، وتوضيح أن تحقق البصمات كشف-عبث لا
+> إثبات أصالة (secure boot خارج نطاق v1) في docs/09 وSECURITY.md.
+> تحديث سابق: 2026-12-03 — riscv64 guest handoff (C-05/06 على B)، أدوات
 > المحاكي الجديدة (doctor/bisect/webconsole/advise/passport)، وإعادة
 > تصنيف مهام المراحل 1–5: منفَّذ-ومُختبَر على المحاكي مقابل بلا تنفيذ.
 

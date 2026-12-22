@@ -130,6 +130,9 @@ impl BlackBox {
     /// Wipe and start a fresh box (fail-safe path).
     pub fn fresh(&mut self, session_id: [u8; 16]) {
         let n = self.region_len;
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region passed to attach_or_init; BlackBox is the single writer
+        // (single core) and the slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts_mut(self.base, n) };
         region.fill(0);
         region[0..8].copy_from_slice(&BB_MAGIC);
@@ -178,6 +181,8 @@ impl BlackBox {
     }
 
     fn hdr_set(&mut self, off: usize, v: u32) {
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region; single writer, slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts_mut(self.base, self.region_len) };
         region[off..off + 4].copy_from_slice(&v.to_le_bytes());
         let crc = crc32c(&region[0..60]);
@@ -185,11 +190,15 @@ impl BlackBox {
     }
 
     fn head(&self) -> usize {
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region; read-only view, slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts(self.base, self.region_len) };
         Self::hdr_field(region, F_HEAD) as usize
     }
 
     fn count(&self) -> usize {
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region; read-only view, slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts(self.base, self.region_len) };
         Self::hdr_field(region, F_COUNT) as usize
     }
@@ -207,6 +216,8 @@ impl BlackBox {
         level: LogLevel,
         text: &str,
     ) -> Result<(), BbError> {
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region; single writer, slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts_mut(self.base, self.region_len) };
         let text_b = text.as_bytes();
         let len = text_b.len().min(MAX_TEXT);
@@ -237,6 +248,8 @@ impl BlackBox {
     /// Recover all valid records (oldest first). A slot with a bad CRC is
     /// skipped — a torn record never hides the rest.
     pub fn read_all(&mut self) -> Vec<LogRecord> {
+        // SAFETY: `base..base+region_len` is the caller-owned reserved
+        // region; read-only view, slice covers exactly that region.
         let region = unsafe { core::slice::from_raw_parts(self.base, self.region_len) };
         let slots = self.slots();
         let head = self.head();
@@ -278,6 +291,8 @@ impl BlackBox {
     /// Explicit wipe (post-Verify CLEAN + export, session end).
     pub fn wipe(&mut self) {
         let session = {
+            // SAFETY: `base..base+region_len` is the caller-owned reserved
+            // region; read-only view, slice covers exactly that region.
             let region = unsafe { core::slice::from_raw_parts(self.base, self.region_len) };
             let mut s = [0u8; 16];
             s.copy_from_slice(&region[F_SESSION..F_SESSION + 16]);

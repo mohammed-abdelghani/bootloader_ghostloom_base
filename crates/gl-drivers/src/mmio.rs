@@ -23,6 +23,9 @@ fn on_violation(v: MmioViolation) -> ! {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn read_u32(addr: u64, allow: &Allowlist) -> u32 {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 4) {
             on_violation(v);
@@ -39,6 +42,9 @@ pub unsafe fn read_u32(addr: u64, allow: &Allowlist) -> u32 {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn write_u32(addr: u64, value: u32, allow: &Allowlist) {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 4) {
             on_violation(v);
@@ -55,6 +61,9 @@ pub unsafe fn write_u32(addr: u64, value: u32, allow: &Allowlist) {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn read_u8(addr: u64, allow: &Allowlist) -> u8 {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 1) {
             on_violation(v);
@@ -69,6 +78,9 @@ pub unsafe fn read_u8(addr: u64, allow: &Allowlist) -> u8 {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn write_u8(addr: u64, value: u8, allow: &Allowlist) {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 1) {
             on_violation(v);
@@ -83,6 +95,9 @@ pub unsafe fn write_u8(addr: u64, value: u8, allow: &Allowlist) {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn read_u64(addr: u64, allow: &Allowlist) -> u64 {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 8) {
             on_violation(v);
@@ -97,6 +112,9 @@ pub unsafe fn read_u64(addr: u64, allow: &Allowlist) -> u64 {
 ///
 /// Caller must hold the device's allowlist for `addr` (see [`crate::allowlist`]).
 pub unsafe fn write_u64(addr: u64, value: u64, allow: &Allowlist) {
+    // SAFETY: `addr` is a valid MMIO register per the caller's `# Safety`
+    // contract; the allowlist check below enforces the touch policy before
+    // the volatile access executes.
     unsafe {
         if let Err(v) = allow.check(addr, 8) {
             on_violation(v);

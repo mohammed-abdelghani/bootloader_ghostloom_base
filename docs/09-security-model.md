@@ -82,6 +82,17 @@ Results are reported as `CLEAN`, `TAMPERED`, or `VERIFY` states in
 `SESSION_STATE`/`LOG_EVENT`; a `TAMPERED` result maps to `gl ci` exit
 code 2.
 
+**What this proves — and what it does not.** Hash/CRC comparison is
+*tamper-evidence*, not *authenticity*: it detects that content changed
+relative to a recorded baseline, but it cannot prove who produced the
+content. An attacker able to modify the storage can recompute the
+hashes, so this mechanism alone is not a secure-boot chain. Signature-
+verified boot (a key anchored in hardware, e.g. Android Verified Boot)
+is **out of scope for v1**; the host-side release pipeline does sign
+artifacts with RSA-SHA256 (`scripts/sign.sh`, `scripts/verify.sh`,
+test keys in `keys/`), which covers release integrity, not on-device
+boot authentication.
+
 ### 2.5 Black Box and session packages
 
 - The Black Box records session events, I/O trace records, and the
@@ -127,6 +138,9 @@ actual flash path is the vendor's or a separately reviewed mechanism.
 - Confidentiality of data passing through the link (no encryption).
 - Protection against a fully compromised host on the same link.
 - Correctness of vendor firmware outside the declared profile scope.
+- Authenticity of boot images or storage contents: verification is
+  tamper-evidence (hashes/CRC), not a signature chain; secure boot is
+  out of scope for v1 (see section 2.4).
 
 ---
 
@@ -209,6 +223,16 @@ GhostLoom هو طبقة إقلاع لأجهزة Android هدفها الأساس�
 `TAMPERED` أو `VERIFY` في `SESSION_STATE`/`LOG_EVENT`؛ وتُترجم نتيجة
 `TAMPERED` إلى كود خروج `gl ci` رقم 2.
 
+**ما يثبته هذا — وما لا يثبته.** مقارنة الـ hash/CRC هي **كشف عبث**
+(tamper-evidence) لا **إثبات أصالة** (authenticity): تكشف أن المحتوى
+تغيّر عن خط أساس مسجل، لكنها لا تستطيع إثبات من أنتج المحتوى. مهاجم
+قادر على تعديل التخزين يستطيع إعادة حساب البصمات، لذا هذه الآلية وحدها
+ليست سلسلة secure boot. إقلاع موثّق بالتوقيع الرقمي (مفتاح مرساة في
+العتاد، مثل Android Verified Boot) **خارج نطاق v1**؛ أما خط أنابيب الإصدارات على المضيف فيوقّع القطع بـ
+RSA-SHA256 (`scripts/sign.sh`
+و`scripts/verify.sh` ومفاتيح الاختبار في `keys/`) — وهذا يغطي سلامة
+الإصدار لا توثيق الإقلاع على الجهاز.
+
 #### 2.5 الصندوق الأسود وحزم الجلسات
 
 - يسجّل الصندوق الأسود أحداث الجلسة وسجلات I/O وtimeline العطل في
@@ -252,5 +276,7 @@ GhostLoom هو طبقة إقلاع لأجهزة Android هدفها الأساس�
 - سرية البيانات المارة عبر الرابط (لا تشفير).
 - الحماية من مضيف مخترق كليًا على الرابط نفسه.
 - صحة firmware البائع خارج نطاق الـ profile المصرّح.
+- أصالة صور الإقلاع أو محتوى التخزين: التحقق كشف-عبث (بصمات/CRC) لا
+  سلسلة توقيع؛ وsecure boot خارج النطاق في v1 (راجع القسم 2.4).
 
 </div>

@@ -99,6 +99,8 @@ const PSCI_NOT_SUPPORTED: u64 = 0xFFFF_FFFF; // -1 as a 32-bit result
 #[cfg(target_arch = "aarch64")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
+    // SAFETY: `frame` is the asm-saved register block on the monitor stack
+    // (see the fn's `# Safety` contract); F_* slots hold exception regs.
     unsafe {
         let esr = *frame.add(F_ESR);
         let elr = *frame.add(F_ELR);
@@ -163,11 +165,15 @@ pub unsafe extern "C" fn gl_grm_fault(frame: *mut u64) -> u32 {
 
 #[cfg(target_arch = "aarch64")]
 unsafe fn uart_base() -> u64 {
+    // SAFETY: `gl_el2_uart_base` is written once at stage-2 install
+    // (single core, before guests run) and only read here at EL2.
     unsafe { gl_el2_uart_base }
 }
 
 #[cfg(target_arch = "aarch64")]
 unsafe fn putc(c: u8) {
+    // SAFETY: `base` is the profile console base published at install;
+    // FR/DR are PL011 registers and the polling write is the standard path.
     unsafe {
         let base = uart_base();
         if base == 0 {
@@ -187,6 +193,8 @@ unsafe fn putc(c: u8) {
 #[cfg(target_arch = "aarch64")]
 fn print_str(s: &str) {
     for &b in s.as_bytes() {
+        // SAFETY: putc only touches the allowlisted profile UART; single
+        // EL2 core, no reentrancy.
         unsafe { putc(b) };
     }
 }
@@ -200,6 +208,7 @@ fn print_hex(v: u64) {
         } else {
             b'a' + nib - 10
         };
+        // SAFETY: same as print_str — monitor UART only, single EL2 core.
         unsafe { putc(c) };
     }
 }

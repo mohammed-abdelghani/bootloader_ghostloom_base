@@ -14,6 +14,20 @@ build orchestrator.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Tested on](https://img.shields.io/badge/tested%20on-QEMU-ff6600?logo=qemu&logoColor=white)
 
+## Demo
+
+One command boots the QEMU device at EL2, uploads the ghost-kernel guest
+over GL-Link, and shows the core promise live: the guest writes a block,
+rolls back to its checkpoint, and reads the original bytes back.
+
+```sh
+make demo            # or: cargo xtask demo
+make demo-docker     # the same, inside Docker (docker/demo.Dockerfile)
+```
+
+Recording of a real run: [docs/demo.cast](docs/demo.cast) — play it with
+`asciinema play docs/demo.cast` (or any asciinema-compatible player).
+
 ## About
 
 Modern devices chain several boot stages before an operating system
@@ -24,6 +38,12 @@ slot after the stock bootloader: it verifies what it inherits, records
 everything relevant to a failure, and can roll a guarded session back to
 a checkpoint — all inside RAM, without touching storage unless a session
 explicitly asks it to.
+
+**The problem, in one sentence:** experimenting on a device's boot chain
+is risky — a bad kernel, DTB, or experiment can leave the device
+unbootable; GhostLoom makes every experiment reversible by booting the
+stock images by default and running experiments inside guarded,
+checkpointed sessions that roll back cleanly.
 
 It targets developers and researchers who bring up or experiment on
 embedded and mobile boot chains and need deterministic, replayable,
@@ -133,6 +153,7 @@ QEMU (`qemu-system-arm`, `qemu-system-misc`, `qemu-system-riscv`) for the
 simulator suites.
 
 ```sh
+make demo                                        # the demo above, end to end
 cargo xtask build --board qemu-virt-aarch64      # builds target/.../payload
 cargo xtask qemu --board qemu-virt-aarch64       # QEMU suite; prints "GhostLoom payload up"
 cargo test --workspace                          # unit + integration tests
@@ -157,8 +178,10 @@ guest/      the ghost-kernel guest image used by e2e tests
 assets/     licensed font and message sources for baked bitmaps
 examples/   profile, chaos, DTB-rules and manifest templates
 schemas/    profile.schema.json — the profile.yaml schema
-docs/       the documentation set
+docs/       the documentation set (+ demo.cast, the demo recording)
 scripts/    check-*.sh gates, accept.sh, asset and SBOM generators
+docker/     demo.Dockerfile — container image for `make demo-docker`
+Makefile    developer entry points (`make demo`, `make demo-docker`)
 ```
 
 ## Porting to a new device
@@ -276,6 +299,20 @@ GhostLoom هو حِمل إقلاع (bootloader payload) مفتوح المصدر 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Tested on](https://img.shields.io/badge/tested%20on-QEMU-ff6600?logo=qemu&logoColor=white)
 
+## العرض التجريبي
+
+أمر واحد يقلع الجهاز على QEMU في EL2، ويرفع ضيف ghost-kernel عبر
+GL-Link، ويُظهر الوعد الأساسي مباشرة: الضيف يكتب كتلة، ثم يتراجع إلى
+نقطة الحفظ، ثم يقرأ البايتات الأصلية من جديد.
+
+```sh
+make demo            # أو: cargo xtask demo
+make demo-docker     # نفسه داخل Docker (docker/demo.Dockerfile)
+```
+
+تسجيل لتشغيلة حقيقية: [docs/demo.cast](docs/demo.cast) — شغّله بـ
+`asciinema play docs/demo.cast` (أو أي مشغّل متوافق مع asciinema).
+
 ## نبذة عن المشروع
 
 تسلسل إقلاع الأجهزة الحديثة يمر بعدة مراحل قبل بدء نظام التشغيل: ROM
@@ -285,6 +322,11 @@ GhostLoom هو حِمل إقلاع (bootloader payload) مفتوح المصدر 
 الأصلي: يتحقق مما يرثه، ويسجّل كل ما يتعلق بالفشل، ويمكنه إعادة الجلسة
 المحروسة إلى نقطة حفظ — وكل ذلك داخل الذاكرة العشوائية، ودون المساس
 بالتخزين إلا إذا طلبت الجلسة ذلك صراحة.
+
+**المشكلة في جملة واحدة:** التجريب على سلسلة إقلاع الجهاز مخاطرة —
+نواة أو DTB أو تجربة سيئة قد تترك الجهاز غير قابل للإقلاع؛ يجعل
+GhostLoom كل تجربة قابلة للتراجع عبر الإقلاع بالصور الأصلية افتراضيًا
+وتشغيل التجارب داخل جلسات محروسة بنقاط حفظ تتراجع نظيفًا عند الفشل.
 
 يستهدف GhostLoom المطورين والباحثين الذين يعملون على إقلاع الأجهزة
 المضمّنة (embedded) والجوالة ويحتاجون إقلاعات حتمية وقابلة لإعادة التشغيل
@@ -394,6 +436,7 @@ flowchart LR
 المحاكاة.
 
 ```sh
+make demo                                        # العرض التجريبي أعلاه من طرف إلى طرف
 cargo xtask build --board qemu-virt-aarch64      # يبني target/.../payload
 cargo xtask qemu --board qemu-virt-aarch64       # مجموعة QEMU؛ يطبع "GhostLoom payload up"
 cargo test --workspace                          # اختبارات الوحدة والتكامل
@@ -418,7 +461,9 @@ assets/     مصادر الخط المرخّص ونصوص الرسائل للخ�
 examples/   قوالب profile وchaos وdtb-rules وmanifest
 schemas/    profile.schema.json — مخطط profile.yaml
 scripts/    بوابات check-*.sh وaccept.sh ومولّدات الأصول وSBOM
-docs/       مجموعة الوثائق
+docs/       مجموعة الوثائق (+ demo.cast تسجيل العرض التجريبي)
+docker/     demo.Dockerfile — صورة حاوية لـ `make demo-docker`
+Makefile    نقاط دخول المطور (`make demo` و`make demo-docker`)
 ```
 
 ## تخصيص المشروع لجهاز جديد

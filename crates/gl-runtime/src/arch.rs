@@ -196,6 +196,8 @@ pub fn symbols() -> LinkerSymbols {
 /// The previous stage guarantees the pointer per the entry contract
 /// (docs/01-architecture.md); the caller bounds the length.
 pub unsafe fn slice_at(ptr: u64, len: usize) -> &'static [u8] {
+    // SAFETY: forwarded from the caller's contract — the previous stage
+    // guarantees `ptr..ptr+len` is valid readable memory for 'static.
     unsafe { core::slice::from_raw_parts(ptr as *const u8, len) }
 }
 

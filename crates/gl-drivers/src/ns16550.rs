@@ -49,6 +49,8 @@ impl Console for Ns16550Uart {
     fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             // Wait while the transmit holding register is busy.
+            // SAFETY: LSR/THR are NS16550 registers inside the device's
+            // allowlist; read_u8/write_u8 enforce the touch policy.
             unsafe {
                 while read_u8(self.lsr(), &self.allow) & LSR_THRE == 0 {
                     core::hint::spin_loop();
@@ -62,10 +64,12 @@ impl Console for Ns16550Uart {
     fn read(&mut self, buf: &mut [u8]) -> usize {
         let mut n = 0;
         while n < buf.len() {
+            // SAFETY: LSR is an NS16550 register inside the device's allowlist.
             let ready = unsafe { read_u8(self.lsr(), &self.allow) } & LSR_DR != 0;
             if !ready {
                 break;
             }
+            // SAFETY: RBR is an NS16550 register inside the device's allowlist.
             let c = unsafe { read_u8(self.rbr_thr(), &self.allow) };
             buf[n] = c;
             n += 1;
@@ -80,10 +84,12 @@ impl ByteLink for Ns16550Uart {
     fn send(&mut self, bytes: &[u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;
         for &b in bytes {
+            // SAFETY: LSR is an NS16550 register inside the device's allowlist.
             let empty = unsafe { read_u8(self.lsr(), &self.allow) } & LSR_THRE != 0;
             if !empty {
                 break;
             }
+            // SAFETY: THR is an NS16550 register inside the device's allowlist.
             unsafe { write_u8(self.rbr_thr(), b, &self.allow) };
             n += 1;
         }
@@ -94,10 +100,12 @@ impl ByteLink for Ns16550Uart {
     fn recv(&mut self, buf: &mut [u8]) -> Result<usize, LinkError> {
         let mut n = 0usize;
         while n < buf.len() {
+            // SAFETY: LSR is an NS16550 register inside the device's allowlist.
             let ready = unsafe { read_u8(self.lsr(), &self.allow) } & LSR_DR != 0;
             if !ready {
                 break;
             }
+            // SAFETY: RBR is an NS16550 register inside the device's allowlist.
             let c = unsafe { read_u8(self.rbr_thr(), &self.allow) };
             buf[n] = c;
             n += 1;
