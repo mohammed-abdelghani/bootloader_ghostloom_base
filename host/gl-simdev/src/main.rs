@@ -17,6 +17,8 @@
 //! faults.drop_after_rx_bytes: N — close the link after N received bytes
 //! (disconnect-mid-upload scenario)
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::net::TcpListener;
@@ -62,7 +64,12 @@ fn load_spec(board: &str) -> Result<SimDev, String> {
         return Err(format!("{path}: missing — software devices need one"));
     }
     let src = std::fs::read_to_string(p).map_err(|e| format!("read {path}: {e}"))?;
-    let parsed = gl_profile::yaml::parse(&src).map_err(|e| format!("parse {path}: {e}"))?;
+    parse_spec(&src, &path)
+}
+
+/// Parse `sim-device.yaml` source for a `kind: software` device.
+fn parse_spec(src: &str, path: &str) -> Result<SimDev, String> {
+    let parsed = gl_profile::yaml::parse(src).map_err(|e| format!("parse {path}: {e}"))?;
     let root = parsed
         .root
         .as_map()
@@ -369,5 +376,274 @@ fn main() {
         if let Err(e) = run_session(stream, info, &spec) {
             eprintln!("gl-simdev: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// cargo test runs with cwd = the package dir; the spec/profile paths
+    /// are repo-relative, so fs-touching tests chdir to the repo root
+    /// (computed from the manifest dir — works from any invocation cwd).
+    fn at_repo_root() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        std::env::set_current_dir(root).unwrap();
+    }
+
+    fn tmpdir(tag: &str) -> std::path::PathBuf {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let d = std::env::temp_dir().join(format!(
+            "gl-simdev-test-{}-{tag}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn arg_value_finds_flag_pair() {
+        let args = vec!["--device".to_string(), "sim-usb-cdc".to_string()];
+        assert_eq!(arg_value(&args, "--device").as_deref(), Some("sim-usb-cdc"));
+        assert_eq!(arg_value(&args, "--listen"), None);
+        // Flag with no following value → None, not a panic.
+        let tail = vec!["--device".to_string()];
+        assert_eq!(arg_value(&tail, "--device"), None);
+    }
+
+    #[test]
+    fn role_name_maps_all_payload_roles() {
+        assert_eq!(role_name(payload::ROLE_KERNEL), "kernel");
+        assert_eq!(role_name(payload::ROLE_DTB), "dtb");
+        assert_eq!(role_name(payload::ROLE_INITRD), "initrd");
+        assert_eq!(role_name(payload::ROLE_PROFILE), "profile");
+        assert_eq!(role_name(payload::ROLE_OVERLAY), "overlay");
+        assert_eq!(role_name(payload::ROLE_BUNDLE), "bundle");
+        assert_eq!(role_name(0xEE), "unknown");
+    }
+
+    #[test]
+    fn slot_cap_mirrors_firmware_policy() {
+        assert_eq!(slot_cap(payload::ROLE_KERNEL), Some(64 << 20));
+        assert_eq!(slot_cap(payload::ROLE_DTB), Some(16 << 20));
+        assert_eq!(slot_cap(payload::ROLE_INITRD), Some(256 << 20));
+        // Roles the firmware RamSink rejects stay rejected here.
+        for role in [
+            payload::ROLE_PROFILE,
+            payload::ROLE_OVERLAY,
+            payload::ROLE_BUNDLE,
+            0xEE,
+        ] {
+            assert_eq!(slot_cap(role), None, "role {role}");
+        }
+    }
+
+    #[test]
+    fn mem_sink_begin_rejects_bad_role_and_oversize() {
+        let mut sink = MemSink::default();
+        assert_eq!(
+            sink.begin(1, 0xEE, 16),
+            Err((gl_link::NAK_BAD_ROLE, "unsupported role"))
+        );
+        // profile/overlay/bundle have no slot — same rejection.
+        assert!(matches!(
+            sink.begin(1, payload::ROLE_PROFILE, 16),
+            Err((gl_link::NAK_BAD_ROLE, _))
+        ));
+        let cap = slot_cap(payload::ROLE_KERNEL).unwrap();
+        assert_eq!(
+            sink.begin(1, payload::ROLE_KERNEL, cap + 1),
+            Err((gl_link::NAK_TOO_BIG, "image exceeds slot"))
+        );
+        assert!(sink.begin(1, payload::ROLE_KERNEL, cap).is_ok());
+    }
+
+    #[test]
+    fn mem_sink_write_bounds_and_gap_fill() {
+        let mut sink = MemSink::default();
+        sink.begin(7, payload::ROLE_DTB, 64).unwrap();
+        // Unknown file id.
+        assert_eq!(
+            sink.write(9, 0, b"x"),
+            Err((gl_link::NAK_BAD_OFFSET, "unknown file id"))
+        );
+        // Write past the declared size.
+        assert_eq!(
+            sink.write(7, 60, b"12345"),
+            Err((gl_link::NAK_BAD_OFFSET, "write past declared size"))
+        );
+        // Sparse write at offset 32: bytes 0..32 zero-fill, ack = end.
+        assert_eq!(sink.write(7, 32, b"AB").unwrap(), 34);
+        let f = sink.files.get(&7).unwrap();
+        assert_eq!(f.buf.len(), 34);
+        assert!(f.buf[..32].iter().all(|b| *b == 0));
+        assert_eq!(&f.buf[32..34], b"AB");
+        // Back-fill the gap.
+        assert_eq!(sink.write(7, 0, b"cd").unwrap(), 2);
+        assert_eq!(&sink.files.get(&7).unwrap().buf[0..2], b"cd");
+    }
+
+    #[test]
+    fn mem_sink_end_records_done_once() {
+        let mut sink = MemSink::default();
+        sink.begin(3, payload::ROLE_INITRD, 11).unwrap();
+        sink.write(3, 0, b"hello").unwrap();
+        sink.end(3).unwrap();
+        assert_eq!(sink.done.len(), 1);
+        assert_eq!(sink.done[0], (payload::ROLE_INITRD, "initrd", 11));
+        assert!(!sink.files.contains_key(&3));
+        // Second end on the same id → unknown file.
+        assert!(matches!(sink.end(3), Err((gl_link::NAK_BAD_OFFSET, _))));
+    }
+
+    #[test]
+    fn device_info_is_deterministic_from_profile_bytes() {
+        let a = device_info(b"profile-a");
+        let b = device_info(b"profile-a");
+        let c = device_info(b"profile-b");
+        assert_eq!(a.device_id, b.device_id);
+        assert_eq!(a.profile_hash, b.profile_hash);
+        assert_ne!(a.device_id, c.device_id);
+        assert_eq!(a.profile_hash, sha256(b"profile-a"));
+        assert_eq!(a.maturity, payload::MATURITY_TESTED);
+        assert_eq!(
+            a.caps,
+            payload::CAP_CONSOLE | payload::CAP_FILE | payload::CAP_SESSION
+        );
+        // device_id is the leading 16 bytes of the profile digest.
+        assert_eq!(&a.profile_hash[..16], &a.device_id[..]);
+    }
+
+    #[test]
+    fn parse_spec_full_and_defaults() {
+        let full = r#"
+kind: software
+listen: "127.0.0.1:9999"
+console: none
+sessions: 2
+faults: {drop_after_rx_bytes: 4096}
+"#;
+        let s = parse_spec(full, "test.yaml").unwrap();
+        assert_eq!(s.listen, "127.0.0.1:9999");
+        assert!(!s.console_stderr);
+        assert_eq!(s.sessions, Some(2));
+        assert_eq!(s.drop_after_rx_bytes, Some(4096));
+
+        // Minimal spec → documented defaults.
+        let min = parse_spec("kind: software\n", "test.yaml").unwrap();
+        assert_eq!(min.listen, "127.0.0.1:4747");
+        assert!(min.console_stderr);
+        assert_eq!(min.sessions, None);
+        assert_eq!(min.drop_after_rx_bytes, None);
+
+        // link.listen is the nested fallback for listen.
+        let nested = parse_spec(
+            "kind: software\nlink: {listen: \"127.0.0.1:1\"}\n",
+            "test.yaml",
+        )
+        .unwrap();
+        assert_eq!(nested.listen, "127.0.0.1:1");
+    }
+
+    #[test]
+    fn parse_spec_rejects_non_software_and_bad_docs() {
+        assert!(parse_spec("kind: qemu\n", "t.yaml").is_err());
+        assert!(parse_spec("listen: \"127.0.0.1:1\"\n", "t.yaml").is_err());
+        assert!(parse_spec("- just\n- a\n- seq\n", "t.yaml").is_err());
+        assert!(parse_spec("kind: [unclosed\n", "t.yaml").is_err());
+    }
+
+    #[test]
+    fn load_spec_reads_real_software_board() {
+        at_repo_root();
+        let s = load_spec("sim-usb-cdc").unwrap();
+        assert_eq!(s.listen, "127.0.0.1:4748");
+        assert!(!s.console_stderr); // console: none
+        assert_eq!(s.sessions, Some(4));
+        // A QEMU-kind device is refused by gl-simdev.
+        assert!(load_spec("qemu-virt-aarch64").is_err());
+        assert!(load_spec("no-such-board").is_err());
+    }
+
+    /// Loopback pair: server writes `bytes`, client wraps the accepted
+    /// direction in DropLink. Returns (client link, server stream).
+    fn drop_pair(limit: Option<u64>) -> (DropLink, std::net::TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::net::TcpStream::connect(addr).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let link = DropLink {
+            inner: TcpLink::from_stream(client).unwrap(),
+            rx: 0,
+            limit,
+        };
+        (link, server)
+    }
+
+    #[test]
+    fn drop_link_closes_after_rx_limit() {
+        let (mut link, mut server) = drop_pair(Some(10));
+        server.write_all(&[0xAB; 100]).unwrap();
+        let mut buf = [0u8; 64];
+        // Receive until the injected fault fires.
+        let mut saw_closed = false;
+        for _ in 0..1000 {
+            match link.recv(&mut buf) {
+                Ok(_) | Err(LinkError::WouldBlock) => {}
+                Err(LinkError::Closed) => {
+                    saw_closed = true;
+                    break;
+                }
+                Err(e) => panic!("unexpected link error: {e}"),
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(saw_closed, "drop_after_rx_bytes never fired");
+        assert!(link.rx >= 10);
+    }
+
+    #[test]
+    fn drop_link_without_limit_passes_bytes_then_would_block() {
+        let (mut link, mut server) = drop_pair(None);
+        server.write_all(b"ping").unwrap();
+        let mut buf = [0u8; 16];
+        let mut got = Vec::new();
+        for _ in 0..1000 {
+            match link.recv(&mut buf) {
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(LinkError::WouldBlock) if got.len() == 4 => break,
+                Err(LinkError::WouldBlock) => {}
+                Err(e) => panic!("unexpected link error: {e}"),
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(got, b"ping");
+        // No data left and no limit → WouldBlock, never Closed.
+        assert_eq!(link.recv(&mut buf), Err(LinkError::WouldBlock));
+        // `server` stays alive until here so the stream never closes.
+        drop(server);
+    }
+
+    #[test]
+    fn sim_console_read_is_empty() {
+        let mut c = SimConsole { stderr: false };
+        let mut buf = [0u8; 8];
+        assert_eq!(c.read(&mut buf), 0);
+        // write() with stderr=false must not panic or write anywhere.
+        c.write(b"discarded");
+    }
+
+    #[test]
+    fn tmpdir_helper_is_unique() {
+        let a = tmpdir("x");
+        let b = tmpdir("x");
+        assert_ne!(a, b);
+        assert!(a.exists());
     }
 }
