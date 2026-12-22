@@ -5,7 +5,8 @@
 
   document.documentElement.classList.add("js");
 
-  /* Theme: ?theme= param wins, then explicit choice, else follow the OS. */
+  /* Theme: ?theme= param wins, then stored choice. Default is dark neon;
+     "light" is an explicit opt-in only. */
   var root = document.documentElement;
   var param = null;
   try { param = new URLSearchParams(location.search).get("theme"); } catch (e) { /* ignore */ }
@@ -15,17 +16,15 @@
   } else {
     var stored = null;
     try { stored = localStorage.getItem("gl-theme"); } catch (e) { /* private mode */ }
-    if (stored === "light" || stored === "dark") {
-      root.setAttribute("data-theme", stored);
+    if (stored === "light") {
+      root.setAttribute("data-theme", "light");
     }
   }
 
   document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var cur = root.getAttribute("data-theme");
-      var dark = cur
-        ? cur === "dark"
-        : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var dark = cur ? cur === "dark" : true; // default theme is dark
       var next = dark ? "light" : "dark";
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("gl-theme", next); } catch (e) { /* ignore */ }
@@ -34,9 +33,7 @@
   });
 
   function syncThemeIcons() {
-    var dark = root.getAttribute("data-theme") === "dark" ||
-      (!root.getAttribute("data-theme") &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    var dark = root.getAttribute("data-theme") !== "light";
     document.querySelectorAll("[data-theme-icon]").forEach(function (el) {
       el.textContent = dark ? "☀︎" : "☾";
       el.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
