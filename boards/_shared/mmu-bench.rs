@@ -161,17 +161,19 @@ impl BlockRead for RamBlock {
         (self.len / 512) as u64
     }
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError> {
-        if buf.len() != 512 {
+        // BlockRead contract (docs/01-architecture.md): buf is a multiple of
+        // the block size — the verifier reads in multi-block chunks.
+        if buf.is_empty() || !buf.len().is_multiple_of(512) {
             return Err(BlkError::BadBuffer);
         }
         let off = lba.checked_mul(512).ok_or(BlkError::BadLba)? as usize;
-        if off + 512 > self.len {
+        if off + buf.len() > self.len {
             return Err(BlkError::BadLba);
         }
-        // SAFETY: off..off+512 is inside the buffer that owns `data` (the
-        // owning Vec outlives this value in the bench scope); reads only.
+        // SAFETY: off..off+buf.len() is inside the buffer that owns `data`
+        // (the owning Vec outlives this value in the bench scope); reads only.
         unsafe {
-            core::ptr::copy_nonoverlapping(self.data.add(off), buf.as_mut_ptr(), 512);
+            core::ptr::copy_nonoverlapping(self.data.add(off), buf.as_mut_ptr(), buf.len());
         }
         Ok(())
     }
