@@ -5,12 +5,19 @@
 
   document.documentElement.classList.add("js");
 
-  /* Theme: explicit choice wins, else follow the OS. */
+  /* Theme: ?theme= param wins, then explicit choice, else follow the OS. */
   var root = document.documentElement;
-  var stored = null;
-  try { stored = localStorage.getItem("gl-theme"); } catch (e) { /* private mode */ }
-  if (stored === "light" || stored === "dark") {
-    root.setAttribute("data-theme", stored);
+  var param = null;
+  try { param = new URLSearchParams(location.search).get("theme"); } catch (e) { /* ignore */ }
+  if (param === "light" || param === "dark") {
+    root.setAttribute("data-theme", param);
+    try { localStorage.setItem("gl-theme", param); } catch (e) { /* ignore */ }
+  } else {
+    var stored = null;
+    try { stored = localStorage.getItem("gl-theme"); } catch (e) { /* private mode */ }
+    if (stored === "light" || stored === "dark") {
+      root.setAttribute("data-theme", stored);
+    }
   }
 
   document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {

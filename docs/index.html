@@ -66,8 +66,8 @@
   <!-- Problem statement -->
   <section class="statement">
     <p class="eyebrow reveal">The problem</p>
-    <h2 class="h-display reveal reveal-d1">Experimenting on a boot chain is risky.<br>GhostLoom makes every experiment reversible.</h2>
-    <p class="lede reveal reveal-d2">A bad kernel, DTB, or experiment can leave a device unbootable. GhostLoom boots the stock images by default and runs experiments inside guarded, checkpointed sessions that roll back cleanly.</p>
+    <h2 class="h-display reveal reveal-d1">Experimenting on a boot chain is risky.</h2>
+    <p class="lede reveal reveal-d2">GhostLoom makes every experiment reversible. A bad kernel, DTB, or experiment can leave a device unbootable. GhostLoom boots the stock images by default and runs experiments inside guarded, checkpointed sessions that roll back cleanly.</p>
   </section>
 
   <!-- Feature 1: checkpoints & rollback -->
@@ -99,7 +99,7 @@
           <!-- rollback arrow -->
           <path d="M255 60 C 200 20, 110 30, 78 118" fill="none" stroke="#ff6482" stroke-width="2.5" stroke-dasharray="5 5"/>
           <path d="M78 118 l-8 -2 M78 118 l2 -8" stroke="#ff6482" stroke-width="2.5" fill="none"/>
-          <text x="255" y="45" text-anchor="end" font-size="11" fill="#ff6482" font-family="inherit">rollback</text>
+          <text x="158" y="20" text-anchor="middle" font-size="11" fill="#ff6482" font-family="inherit">rollback</text>
           <!-- restored -->
           <rect x="270" y="120" width="30" height="30" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5"/>
           <text x="285" y="180" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">restored</text>
@@ -109,7 +109,8 @@
   </section>
 
   <!-- Feature 2: I/O trace & replay (dark) -->
-  <section class="section section-dark">
+  <section class="section-dark">
+    <div class="wrap">
     <div class="feature flip reveal">
       <div>
         <p class="eyebrow">Ghost layer</p>
@@ -143,6 +144,7 @@
         </svg>
       </div>
     </div>
+    </div>
   </section>
 
   <!-- Feature 3: guard layer -->
@@ -151,7 +153,7 @@
       <div>
         <p class="eyebrow">Guard layer</p>
         <h2 class="h1">Fail-closed verification</h2>
-        <p class="lede">G0–G3 cumulative guard stages verify what the bootloader inherits: pre/post CRC-32C verification of declared storage, device-tree filtering, and honest <code>UNVERIFIED</code> gating — a failed check closes the session instead of guessing.</p>
+        <p class="lede">Cumulative guard stages G0–G3 stack real protections — ghost shadow copies, declarative DTB rules, temporary write-protect on protected partitions, and a stage-2 monitor for storage MMIO — while <code>ghost.verify_scope</code> pre/post-verifies declared images block-by-block with CRC-32C. A mismatch reports <code>TAMPERED</code> at the first differing LBA; <code>UNVERIFIED</code> facts cap maturity instead of guessing.</p>
       </div>
       <div class="feature-visual" aria-hidden="true">
         <svg viewBox="0 0 320 220" width="320" height="220" role="img">
@@ -159,7 +161,7 @@
                 fill="none" stroke="url(#g1)" stroke-width="3" stroke-linejoin="round"/>
           <path d="M115 115 l30 30 60 -65" fill="none" stroke="url(#g1)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
           <g font-family="ui-monospace, Menlo, monospace" font-size="10" fill="currentColor" fill-opacity="0.6">
-            <text x="160" y="30" text-anchor="middle">G0 pre-verify</text>
+            <text x="160" y="30" text-anchor="middle">G0 shadow copies</text>
             <text x="160" y="205" text-anchor="middle">G3 stage-2 monitor</text>
           </g>
         </svg>
@@ -172,12 +174,12 @@
     <p class="eyebrow reveal">Also inside</p>
     <h2 class="h2 reveal reveal-d1" style="margin-bottom:40px">A complete bring-up toolchain</h2>
     <div class="bento">
-      <div class="tile wide reveal">
+      <div class="tile span4 reveal">
         <div class="tile-icon" aria-hidden="true">⇄</div>
         <h3>GL-Link protocol</h3>
         <p>COBS-framed, CRC32C-protected binary protocol over UART, USB CDC, or TCP. Channels, sessions, and a versioned message set shared by firmware and host.</p>
       </div>
-      <div class="tile wide reveal reveal-d1">
+      <div class="tile half reveal reveal-d1">
         <div class="tile-icon" aria-hidden="true">≡</div>
         <h3>Device profiles as data</h3>
         <p>A board is a <code>profile.yaml</code> compiled to a binary <code>.glp</code>. No board constants live in core crates — porting a device never touches shared code.</p>
@@ -197,16 +199,22 @@
         <h3>Black Box logging</h3>
         <p>A circular, CRC-protected crash log survives the failure it records — recovered on next boot, wiped safely on corruption.</p>
       </div>
-      <div class="tile half reveal reveal-d1">
+      <div class="tile wide reveal reveal-d1">
         <div class="tile-icon" aria-hidden="true">◉</div>
         <h3>gl-simdev</h3>
         <p>A host-side software device model with injectable faults — timeouts, corrupt images, disconnects, storage errors.</p>
+      </div>
+      <div class="tile wide reveal">
+        <div class="tile-icon" aria-hidden="true">⟲</div>
+        <h3>Session manifests</h3>
+        <p><code>gl session</code> records every session as a YAML manifest — replay, export, or compare runs later for debugging and audit.</p>
       </div>
     </div>
   </section>
 
   <!-- Terminal quick start -->
-  <section class="section section-dark" id="quickstart">
+  <section class="section-dark" id="quickstart">
+    <div class="wrap">
     <div style="max-width:760px;margin:0 auto;text-align:center">
       <p class="eyebrow reveal">Quick start</p>
       <h2 class="h1 reveal reveal-d1">From clone to demo in minutes</h2>
@@ -218,7 +226,7 @@
           <div class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></div>
           <button class="copy-btn" type="button" data-copy="#qs" data-copy-label="Copy" data-copied-label="Copied">Copy</button>
         </div>
-<pre id="qs"><span class="c-cmt"># the demo: write, rollback, data restored — end to end</span>
+<pre id="qs" dir="ltr"><span class="c-cmt"># the demo: write, rollback, data restored — end to end</span>
 <span class="c-cmd">$</span> make demo
 GK.demo.changed ok
 GK.demo.restored ok
@@ -236,6 +244,7 @@ xtask demo: PASS — write → rollback → data restored
 <span class="c-cmd">$</span> cargo xtask conformance --device qemu-virt-aarch64</pre>
       </div>
     </div>
+    </div>
   </section>
 
   <!-- Architecture -->
@@ -244,7 +253,7 @@ xtask demo: PASS — write → rollback → data restored
     <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">Layered firmware, thin board glue</h2>
     <p class="body reveal reveal-d1" style="margin-bottom:40px">The device profile supplies every concrete address and capability, so no board constant lives in a core crate. The same GL-Link protocol connects host tools to the payload.</p>
     <div class="arch reveal reveal-d2">
-      <svg viewBox="0 0 960 380" role="img" aria-label="GhostLoom architecture: host tools connect over GL-Link to the layered firmware payload, which hands off to the guest kernel">
+      <svg viewBox="0 0 1000 730" role="img" aria-label="GhostLoom architecture: host tools connect over GL-Link to the board payload, where gl-runtime integrates the core crates over gl-hal traits, then hands off to the guest kernel">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/>
@@ -253,79 +262,106 @@ xtask demo: PASS — write → rollback → data restored
         <style>
           .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
           .box-h { fill: var(--accent-soft); stroke: var(--accent); stroke-opacity: .4; }
-          .lbl { font-size: 14px; font-weight: 600; fill: var(--ink); }
-          .sub { font-size: 11px; fill: var(--ink-soft); }
-          .ln { stroke: var(--ink-faint); stroke-width: 1.8; fill: none; }
-          .ln-soft { stroke: var(--line); stroke-width: 1.5; fill: none; }
-          .grp { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 5; rx: 18; }
+          .lbl { font-size: 13px; font-weight: 600; fill: var(--ink); }
+          .sub { font-size: 10.5px; fill: var(--ink-soft); }
+          .ln { stroke: var(--ink-soft); stroke-width: 2; fill: none; opacity: .8; }
+          .ln-soft { stroke: var(--ink-soft); stroke-width: 1.5; fill: none; opacity: .55; }
+          .grp { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 5; }
           .grp-t { font-size: 12px; font-weight: 700; letter-spacing: .08em; fill: var(--ink-faint); }
+          .chip-t { font-size: 11.5px; font-weight: 600; fill: var(--ink); }
+          .chip-s { font-size: 10px; fill: var(--ink-soft); }
+          .al { font-size: 10px; fill: var(--ink-soft); }
         </style>
 
         <!-- HOST group -->
-        <rect class="grp" x="30" y="60" width="240" height="260" rx="18"/>
-        <text class="grp-t" x="50" y="88">HOST</text>
-        <rect class="box box-h" x="50" y="105" width="200" height="52" rx="12"/>
-        <text class="lbl" x="150" y="128" text-anchor="middle">gl — CLI</text>
-        <text class="sub" x="150" y="146" text-anchor="middle">sessions · replay · doctor · bisect</text>
-        <rect class="box box-h" x="50" y="170" width="200" height="52" rx="12"/>
-        <text class="lbl" x="150" y="193" text-anchor="middle">gl-simdev</text>
-        <text class="sub" x="150" y="211" text-anchor="middle">software device model</text>
-        <rect class="box box-h" x="50" y="235" width="200" height="52" rx="12"/>
-        <text class="lbl" x="150" y="258" text-anchor="middle">xtask</text>
-        <text class="sub" x="150" y="276" text-anchor="middle">build · qemu · conformance</text>
+        <rect class="grp" x="20" y="200" width="230" height="260" rx="18"/>
+        <text class="grp-t" x="40" y="228">HOST</text>
+        <rect class="box box-h" x="40" y="245" width="190" height="54" rx="12"/>
+        <text class="lbl" x="135" y="268" text-anchor="middle" font-size="13">gl — CLI</text>
+        <text class="sub" x="135" y="286" text-anchor="middle">sessions · replay · doctor</text>
+        <rect class="box box-h" x="40" y="320" width="190" height="54" rx="12"/>
+        <text class="lbl" x="135" y="343" text-anchor="middle" font-size="13">gl-simdev</text>
+        <text class="sub" x="135" y="361" text-anchor="middle">software device · faults</text>
+        <rect class="box box-h" x="40" y="395" width="190" height="54" rx="12"/>
+        <text class="lbl" x="135" y="418" text-anchor="middle" font-size="13">xtask</text>
+        <text class="sub" x="135" y="436" text-anchor="middle">builds and test suites</text>
 
         <!-- GL-Link -->
-        <text class="sub" x="400" y="185" text-anchor="middle" style="font-weight:600;fill:var(--accent)">GL-Link</text>
-        <text class="sub" x="400" y="202" text-anchor="middle">UART · USB CDC · TCP</text>
-        <line class="ln" x1="272" y1="190" x2="368" y2="190" marker-end="url(#arr)"/>
-        <line class="ln" x1="368" y1="205" x2="272" y2="205" marker-end="url(#arr)"/>
+        <text x="300" y="308" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent)">GL-Link</text>
+        <text class="sub" x="300" y="356" text-anchor="middle">UART · USB CDC · TCP</text>
+        <line class="ln" x1="252" y1="322" x2="352" y2="322" marker-end="url(#arr)"/>
+        <line class="ln" x1="352" y1="340" x2="252" y2="340" marker-end="url(#arr)"/>
 
         <!-- DEVICE group -->
-        <rect class="grp" x="392" y="30" width="400" height="320" rx="18"/>
-        <text class="grp-t" x="412" y="58">DEVICE — payload in RAM</text>
+        <rect class="grp" x="360" y="20" width="560" height="560" rx="18"/>
+        <text class="grp-t" x="380" y="48">DEVICE — payload in RAM</text>
 
-        <rect class="box" x="420" y="75" width="170" height="46" rx="10"/>
-        <text class="lbl" x="505" y="95" text-anchor="middle" font-size="13">gl-core · gl-diag</text>
-        <text class="sub" x="505" y="111" text-anchor="middle">session · black box</text>
-        <rect class="box" x="610" y="75" width="160" height="46" rx="10"/>
-        <text class="lbl" x="690" y="95" text-anchor="middle" font-size="13">gl-ghost · gl-guard</text>
-        <text class="sub" x="690" y="111" text-anchor="middle">checkpoints · verify</text>
-        <line class="ln-soft" x1="590" y1="98" x2="608" y2="98" marker-end="url(#arr)"/>
+        <rect class="box box-h" x="500" y="60" width="280" height="56" rx="10"/>
+        <text class="lbl" x="640" y="84" text-anchor="middle">board package — payload entry</text>
+        <text class="sub" x="640" y="102" text-anchor="middle">boards/&lt;board&gt; · profile.yaml → .glp</text>
+        <line class="ln-soft" x1="640" y1="116" x2="640" y2="140" marker-end="url(#arr)"/>
+        <text class="al" x="652" y="132">uses</text>
 
-        <rect class="box" x="420" y="140" width="170" height="46" rx="10"/>
-        <text class="lbl" x="505" y="160" text-anchor="middle" font-size="13">gl-loader</text>
-        <text class="sub" x="505" y="176" text-anchor="middle">Image / boot.img</text>
-        <rect class="box" x="610" y="140" width="160" height="46" rx="10"/>
-        <text class="lbl" x="690" y="160" text-anchor="middle" font-size="13">gl-fs · gl-bootimg</text>
-        <text class="sub" x="690" y="176" text-anchor="middle">filesystems · boot images</text>
-        <line class="ln-soft" x1="590" y1="98" x2="608" y2="98"/>
-        <line class="ln-soft" x1="505" y1="121" x2="505" y2="138" marker-end="url(#arr)"/>
-        <line class="ln-soft" x1="690" y1="121" x2="690" y2="138" marker-end="url(#arr)"/>
+        <rect class="box" x="500" y="140" width="280" height="70" rx="10"/>
+        <text class="lbl" x="640" y="164" text-anchor="middle">gl-runtime — integrator</text>
+        <text class="sub" x="640" y="182" text-anchor="middle">deps: core · ghost · guard · loader · link</text>
+        <text class="sub" x="640" y="200" text-anchor="middle">diag · drivers · hal · fdt · profile</text>
+        <line class="ln-soft" x1="640" y1="210" x2="640" y2="234" marker-end="url(#arr)"/>
+        <text class="al" x="652" y="226">uses</text>
 
-        <rect class="box" x="420" y="205" width="170" height="46" rx="10"/>
-        <text class="lbl" x="505" y="225" text-anchor="middle" font-size="13">gl-hal · gl-fdt · gl-profile</text>
-        <text class="sub" x="505" y="241" text-anchor="middle">traits · DTB · profile</text>
-        <rect class="box" x="610" y="205" width="160" height="46" rx="10"/>
-        <text class="lbl" x="690" y="225" text-anchor="middle" font-size="13">gl-drivers + board</text>
-        <text class="sub" x="690" y="241" text-anchor="middle">UART · storage · timer</text>
-        <line class="ln-soft" x1="505" y1="186" x2="505" y2="203" marker-end="url(#arr)"/>
-        <line class="ln-soft" x1="690" y1="186" x2="690" y2="203" marker-end="url(#arr)"/>
+        <!-- crate chips: exactly the path deps of gl-runtime -->
+        <g>
+          <rect class="box" x="380" y="234" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="460" y="255" text-anchor="middle">gl-core</text>
+          <text class="chip-s" x="460" y="273" text-anchor="middle">session</text>
+          <rect class="box" x="560" y="234" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="640" y="255" text-anchor="middle">gl-diag</text>
+          <text class="chip-s" x="640" y="273" text-anchor="middle">black box · logs</text>
+          <rect class="box" x="740" y="234" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="820" y="255" text-anchor="middle">gl-link</text>
+          <text class="chip-s" x="820" y="273" text-anchor="middle">GL-Link frames</text>
 
-        <rect class="box" x="510" y="275" width="180" height="52" rx="10"/>
-        <text class="lbl" x="600" y="297" text-anchor="middle" font-size="13">gl-runtime · arch</text>
-        <text class="sub" x="600" y="315" text-anchor="middle">MMU · alloc · entry</text>
-        <line class="ln-soft" x1="505" y1="251" x2="560" y2="273" marker-end="url(#arr)"/>
-        <line class="ln-soft" x1="690" y1="251" x2="640" y2="273" marker-end="url(#arr)"/>
+          <rect class="box" x="380" y="290" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="460" y="311" text-anchor="middle">gl-ghost</text>
+          <text class="chip-s" x="460" y="329" text-anchor="middle">checkpoints</text>
+          <rect class="box" x="560" y="290" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="640" y="311" text-anchor="middle">gl-guard</text>
+          <text class="chip-s" x="640" y="329" text-anchor="middle">verify · DTB rules</text>
+          <rect class="box" x="740" y="290" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="820" y="311" text-anchor="middle">gl-loader</text>
+          <text class="chip-s" x="820" y="329" text-anchor="middle">images · boot.img</text>
+
+          <rect class="box" x="380" y="346" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="460" y="367" text-anchor="middle">gl-profile</text>
+          <text class="chip-s" x="460" y="385" text-anchor="middle">device data</text>
+          <rect class="box" x="560" y="346" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="640" y="367" text-anchor="middle">gl-fdt</text>
+          <text class="chip-s" x="640" y="385" text-anchor="middle">DTB edits</text>
+          <rect class="box" x="740" y="346" width="160" height="48" rx="8"/>
+          <text class="chip-t" x="820" y="367" text-anchor="middle">gl-drivers</text>
+          <text class="chip-s" x="820" y="385" text-anchor="middle">UART · storage · timer</text>
+        </g>
+        <line class="ln-soft" x1="640" y1="394" x2="640" y2="420" marker-end="url(#arr)"/>
+        <text class="al" x="652" y="412">via traits</text>
+
+        <rect class="box" x="500" y="420" width="280" height="48" rx="10"/>
+        <text class="lbl" x="640" y="442" text-anchor="middle">gl-hal — hardware traits</text>
+        <text class="sub" x="640" y="460" text-anchor="middle">console · storage · timer · CRC</text>
+        <line class="ln-soft" x1="640" y1="468" x2="640" y2="486" marker-end="url(#arr)"/>
+        <text class="al" x="652" y="480">linked</text>
+
+        <rect class="box" x="500" y="486" width="280" height="48" rx="10" style="stroke-dasharray:5 4"/>
+        <text class="lbl" x="640" y="508" text-anchor="middle">arch/ — entry · vectors · MMU</text>
+        <text class="sub" x="640" y="526" text-anchor="middle">linked by board · aarch64 · riscv64</text>
 
         <!-- handoff to guest -->
-        <line class="ln" x1="792" y1="300" x2="858" y2="300" marker-end="url(#arr)"/>
-        <text class="sub" x="825" y="288" text-anchor="middle" style="font-weight:600">handoff</text>
-        <text class="sub" x="825" y="318" text-anchor="middle">x0 = DTB</text>
+        <line class="ln" x1="700" y1="580" x2="700" y2="624" marker-end="url(#arr)"/>
+        <text class="al" x="712" y="610" style="font-weight:600">handoff · x0 = DTB</text>
 
         <!-- GUEST -->
-        <rect class="box" x="862" y="255" width="80" height="90" rx="14"/>
-        <text class="lbl" x="902" y="300" text-anchor="middle" font-size="13">GUEST</text>
-        <text class="sub" x="902" y="318" text-anchor="middle">kernel / OS</text>
+        <rect class="box" x="600" y="632" width="200" height="64" rx="14"/>
+        <text class="lbl" x="700" y="658" text-anchor="middle" font-size="14">GUEST</text>
+        <text class="sub" x="700" y="677" text-anchor="middle">kernel / OS</text>
       </svg>
     </div>
   </section>
