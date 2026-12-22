@@ -18,6 +18,8 @@
 //!   write → rollback → restore cycle (`--cast` records an asciinema cast).
 //! - `xtask ui-sim` / `assets` land with.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
@@ -118,15 +120,22 @@ fn board_arg(args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Load `boards/<board>/profile.yaml` — shared by every profile-backed
+/// query below (and by tests, which chdir to the repo root first).
+fn board_profile(board: &str) -> Result<gl_profile::Profile, String> {
+    let path = format!("boards/{board}/profile.yaml");
+    gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))
+}
+
 /// Firmware target triple per device arch (profile `device.arch`).
 fn device_target(board: &str) -> Result<&'static str, String> {
-    let path = format!("boards/{board}/profile.yaml");
-    let profile =
-        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
+    let profile = board_profile(board)?;
     match profile.device.arch.as_str() {
         "aarch64" => Ok(AARCH64_TARGET),
         "riscv64" => Ok("riscv64gc-unknown-none-elf"),
-        other => Err(format!("{path}: no firmware target for arch '{other}'")),
+        other => Err(format!(
+            "boards/{board}/profile.yaml: no firmware target for arch '{other}'"
+        )),
     }
 }
 
@@ -321,29 +330,25 @@ fn build_board_bin(board: &str, bin: &str, features: &str, target: &str) -> Resu
 /// Kernel placement target from the board profile: 2 MiB-aligned base
 /// + the dump guest's `text_offset` (docs/01-architecture.md). Profile-driven.
 fn kernel_target(board: &str) -> Result<u64, String> {
-    let path = format!("boards/{board}/profile.yaml");
-    let profile =
-        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
-    let kernel = profile.memory.image_addrs.kernel;
-    let base = kernel.next_multiple_of(PLACEMENT_ALIGN);
-    Ok(base + DUMP_TEXT_OFFSET)
+    let profile = board_profile(board)?;
+    Ok(kernel_load_addr(profile.memory.image_addrs.kernel))
+}
+
+/// Kernel load target from `image_addrs.kernel`: the 2 MiB-aligned base
+/// plus the dump guest's Image-header `text_offset` (docs/01-architecture.md).
+fn kernel_load_addr(kernel: u64) -> u64 {
+    kernel.next_multiple_of(PLACEMENT_ALIGN) + DUMP_TEXT_OFFSET
 }
 
 /// Profile `entry.load_addr` — where a raw `payload: bin` image is loaded.
 fn entry_load_addr(board: &str) -> Result<u64, String> {
-    let path = format!("boards/{board}/profile.yaml");
-    let profile =
-        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
-    Ok(profile.entry.load_addr)
+    Ok(board_profile(board)?.entry.load_addr)
 }
 
 /// Guest image placement from the board profile (docs/01-architecture.md): QEMU `loader`
 /// devices must write exactly where the firmware boot prep expects them.
 fn guest_image_addrs(board: &str) -> Result<gl_profile::ImageAddrs, String> {
-    let path = format!("boards/{board}/profile.yaml");
-    let profile =
-        gl_profile::Profile::from_yaml_file(&path).map_err(|e| format!("load {path}: {e}"))?;
-    Ok(profile.memory.image_addrs)
+    Ok(board_profile(board)?.memory.image_addrs)
 }
 
 /// Deterministic ghost-blk backing image (docs/01-architecture.md): 2 MiB = 512 pages of
@@ -1731,4 +1736,195 @@ fn pass_through_args(args: &[String]) -> Vec<String> {
         .flatten()
         .cloned()
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// cargo test runs with cwd = the package dir; `boards/` paths are
+    /// repo-relative, so fs tests chdir to the repo root (anchored at the
+    /// manifest dir — works from any invocation cwd).
+    fn at_repo_root() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        std::env::set_current_dir(root).unwrap();
+    }
+
+    fn tmpdir(tag: &str) -> std::path::PathBuf {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let d = std::env::temp_dir().join(format!(
+            "xtask-test-{}-{tag}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn arg_value_and_board_arg() {
+        let args = vec![
+            "--board".to_string(),
+            "qemu-virt-aarch64".to_string(),
+            "--x".to_string(),
+        ];
+        assert_eq!(arg_value(&args, "--board"), Some("qemu-virt-aarch64"));
+        assert_eq!(board_arg(&args).unwrap(), "qemu-virt-aarch64");
+        assert!(board_arg(&["--x".to_string()]).is_err());
+        // Flag present but value missing → treated as absent.
+        assert_eq!(arg_value(&["--board".to_string()], "--board"), None);
+    }
+
+    #[test]
+    fn board_arg_or_default_cases() {
+        assert_eq!(board_arg_or_default(&[], "d0").unwrap(), "d0");
+        let args = vec!["--board".to_string(), "b1".to_string()];
+        assert_eq!(board_arg_or_default(&args, "d0").unwrap(), "b1");
+        assert!(board_arg_or_default(&["--board".to_string()], "d0").is_err());
+    }
+
+    #[test]
+    fn arg_u32_parses_or_none() {
+        let args = vec!["--width".to_string(), "720".to_string()];
+        assert_eq!(arg_u32(&args, "--width"), Some(720));
+        assert_eq!(arg_u32(&args, "--height"), None);
+        let bad = vec!["--width".to_string(), "wide".to_string()];
+        assert_eq!(arg_u32(&bad, "--width"), None);
+    }
+
+    #[test]
+    fn pass_through_args_drops_known_pairs() {
+        let args = vec![
+            "--board".to_string(),
+            "b".to_string(),
+            "--width".to_string(),
+            "100".to_string(),
+            "--out".to_string(),
+            "shot.png".to_string(),
+            "--lang".to_string(),
+            "ar".to_string(),
+        ];
+        assert_eq!(
+            pass_through_args(&args),
+            vec!["--out", "shot.png", "--lang", "ar"]
+        );
+    }
+
+    #[test]
+    fn contains_matches_subslice() {
+        assert!(contains(b"hello world", b"lo wo"));
+        assert!(!contains(b"hello", b"world"));
+        assert!(!contains(b"hi", b"hello")); // needle longer than haystack
+    }
+
+    #[test]
+    fn state_lines_filters_register_dump() {
+        let out = "banner line\nx0=0x1\r\nel=1\nnoise\nsctlr=0x2\nmmu=on\n";
+        assert_eq!(state_lines(out), vec!["x0=0x1", "el=1", "sctlr=0x2"]);
+        assert!(state_lines("nothing here").is_empty());
+    }
+
+    #[test]
+    fn qemu_base_args_shape() {
+        let a = qemu_base_args("virt");
+        assert_eq!(a.len(), 9);
+        assert_eq!(&a[0..2], ["-M", "virt"]);
+        assert!(a.contains(&"-nographic".to_string()));
+        assert!(a.contains(&"1024M".to_string()));
+    }
+
+    #[test]
+    fn kernel_load_addr_aligns_to_2mib() {
+        // Already aligned → unchanged (text_offset is 0 for the dump guest).
+        assert_eq!(kernel_load_addr(0x4a00_0000), 0x4a00_0000);
+        // One byte over → next 2 MiB boundary.
+        assert_eq!(kernel_load_addr(0x4a00_0001), 0x4a20_0000);
+        assert_eq!(kernel_load_addr(0), 0);
+    }
+
+    #[test]
+    fn json_escape_covers_json_specials() {
+        assert_eq!(json_escape("plain"), "\"plain\"");
+        assert_eq!(json_escape("a\"b"), "\"a\\\"b\"");
+        assert_eq!(json_escape("a\\b"), "\"a\\\\b\"");
+        assert_eq!(json_escape("a\nb"), "\"a\\nb\"");
+        assert_eq!(json_escape("a\u{7}b"), "\"a\\u0007b\"");
+        // Non-ASCII passes through unescaped (UTF-8 safe).
+        assert_eq!(json_escape("مرحبا"), "\"مرحبا\"");
+    }
+
+    #[test]
+    fn cast_header_is_v2_json() {
+        let h = cast_header();
+        assert!(h.starts_with("{\"version\":2,"));
+        assert!(h.contains("\"timestamp\":"));
+        assert!(h.contains("\"env\""));
+    }
+
+    #[test]
+    fn write_demo_cast_emits_header_and_events() {
+        let dir = tmpdir("cast");
+        let path = dir.join("demo.cast");
+        let lines = vec![
+            "GK.demo.write st=0x0".to_string(),
+            "say \"hi\" \\ done".to_string(),
+        ];
+        write_demo_cast(path.to_str().unwrap(), &lines).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut it = text.lines();
+        let header = it.next().unwrap();
+        assert!(header.contains("\"version\":2"));
+        let evs: Vec<&str> = it.collect();
+        assert_eq!(evs.len(), 2);
+        assert!(evs[0].starts_with("[0.25,\"o\","));
+        assert!(evs[1].starts_with("[0.50,\"o\","));
+        // Escaped payload round-trips as JSON string content.
+        assert!(evs[1].contains("say \\\"hi\\\" \\\\ done"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profile_lookups_hit_real_boards() {
+        at_repo_root();
+        assert_eq!(device_target("qemu-virt-aarch64").unwrap(), AARCH64_TARGET);
+        assert_eq!(
+            device_target("qemu-riscv64-virt").unwrap(),
+            "riscv64gc-unknown-none-elf"
+        );
+        assert!(device_target("no-such-board").is_err());
+
+        // kernel_target = aligned image_addrs.kernel (+ text_offset 0).
+        let p = board_profile("qemu-virt-aarch64").unwrap();
+        assert_eq!(
+            kernel_target("qemu-virt-aarch64").unwrap(),
+            kernel_load_addr(p.memory.image_addrs.kernel)
+        );
+        assert_eq!(
+            kernel_target("qemu-virt-aarch64").unwrap() % PLACEMENT_ALIGN,
+            DUMP_TEXT_OFFSET
+        );
+        assert_eq!(
+            entry_load_addr("qemu-virt-aarch64").unwrap(),
+            p.entry.load_addr
+        );
+        assert_eq!(
+            guest_image_addrs("qemu-virt-aarch64").unwrap(),
+            p.memory.image_addrs
+        );
+        // Every shipped board profile loads and resolves a target.
+        for board in [
+            "qemu-virt-aarch64",
+            "qemu-riscv64-virt",
+            "xlnx-versal-virt",
+            "ghost-port-proof",
+            "sim-usb-cdc",
+        ] {
+            board_profile(board).unwrap_or_else(|e| panic!("{board}: {e}"));
+            assert!(device_target(board).is_ok(), "{board}");
+        }
+    }
 }

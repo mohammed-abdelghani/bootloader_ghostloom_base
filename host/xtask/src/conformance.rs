@@ -91,7 +91,12 @@ fn load_skips(board: &str) -> Result<Vec<(String, String)>, String> {
         return Ok(Vec::new());
     }
     let src = std::fs::read_to_string(p).map_err(|e| format!("read {path}: {e}"))?;
-    let parsed = gl_profile::yaml::parse(&src).map_err(|e| format!("parse {path}: {e}"))?;
+    parse_skips(&src, &path)
+}
+
+/// Parse `tests/conformance.yaml` source (`path` only feeds errors).
+fn parse_skips(src: &str, path: &str) -> Result<Vec<(String, String)>, String> {
+    let parsed = gl_profile::yaml::parse(src).map_err(|e| format!("parse {path}: {e}"))?;
     let root = parsed
         .root
         .as_map()
@@ -675,14 +680,11 @@ fn dump_section(elf: &str, section: &str, out: &str) -> Result<(), String> {
 
 // ---- Guest boot harness (C-05/C-06) ----
 
-/// Build the conf-probe guest, stage initrd + machine DTB, boot the device
-/// under `gl run`, and return the captured guest console transcript.
-fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> {
-    // conf-probe per device arch: aarch64 (PL011, ARM64 Image header,
-    // dump.ld) or riscv64 (ns16550, RISC-V Image header, conf-probe.ld —
-    // its ORIGIN mirrors the board's profile image_addrs.kernel).
-    let target = device_target(board)?;
-    let (link_arg, bin_name) = if target.starts_with("riscv64") {
+/// conf-probe linker script + output bin name per device arch
+/// (guest_boot): riscv64 uses its own .ld; every aarch64 board links
+/// against the shared dump.ld placement.
+fn conf_probe_layout(target: &str) -> (String, &'static str) {
+    if target.starts_with("riscv64") {
         (
             "-C link-arg=-Tboards/qemu-riscv64-virt/conf-probe.ld".to_string(),
             "conf-probe-rv.bin",
@@ -692,7 +694,17 @@ fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> 
             "-C link-arg=-Tboards/qemu-virt-aarch64/dump.ld".to_string(),
             "conf-probe.bin",
         )
-    };
+    }
+}
+
+/// Build the conf-probe guest, stage initrd + machine DTB, boot the device
+/// under `gl run`, and return the captured guest console transcript.
+fn guest_boot(board: &str, spec: &SimSpec, port: u16) -> Result<String, String> {
+    // conf-probe per device arch: aarch64 (PL011, ARM64 Image header,
+    // dump.ld) or riscv64 (ns16550, RISC-V Image header, conf-probe.ld —
+    // its ORIGIN mirrors the board's profile image_addrs.kernel).
+    let target = device_target(board)?;
+    let (link_arg, bin_name) = conf_probe_layout(target);
     let status = Command::new("cargo")
         .args([
             "build",
@@ -1122,5 +1134,251 @@ pub fn run(args: &[String]) -> ExitCode {
                 ExitCode::SUCCESS
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::linkprobe::Event;
+    use gl_link::payload::LogEvent;
+
+    /// cargo test runs with cwd = the package dir; board paths are
+    /// repo-relative, so fs tests chdir to the repo root (anchored at the
+    /// manifest dir — works from any invocation cwd).
+    fn at_repo_root() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        std::env::set_current_dir(root).unwrap();
+    }
+
+    fn profile(board: &str) -> gl_profile::Profile {
+        gl_profile::Profile::from_yaml_file(&format!("boards/{board}/profile.yaml"))
+            .unwrap_or_else(|e| panic!("profile {board}: {e}"))
+    }
+
+    fn spec(kind: &str) -> SimSpec {
+        SimSpec {
+            kind: kind.to_string(),
+            qemu_binary: String::new(),
+            machine: String::new(),
+            cpu: String::new(),
+            memory: String::new(),
+            smp: String::new(),
+            payload: PayloadFmt::Elf,
+            staged_dtb_addr: None,
+            dumpdtb: false,
+            ghost_backing_addr: None,
+            extra_args: Vec::new(),
+            block_images: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn checks_cover_c01_to_c11_once() {
+        let mut ids: Vec<&str> = CHECKS.iter().map(|c| c.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), CHECKS.len(), "duplicate check ids");
+        assert_eq!(CHECKS.len(), 11);
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(*id, format!("C-{:02}", i + 1));
+        }
+    }
+
+    #[test]
+    fn auto_skip_qemu_device_with_storage() {
+        at_repo_root();
+        let p = profile("qemu-virt-aarch64");
+        let s = spec("qemu");
+        // Firmware path exists: console, virtio storage, guest handoff.
+        for id in [
+            "C-01", "C-03", "C-04", "C-05", "C-06", "C-07", "C-08", "C-11",
+        ] {
+            assert_eq!(auto_skip(id, &p, Some(&s)), None, "{id}");
+        }
+        // M0 exposure → no materialized layer; no dram_retention claim.
+        assert!(auto_skip("C-09", &p, Some(&s)).is_some());
+        assert!(auto_skip("C-10", &p, Some(&s)).is_some());
+    }
+
+    #[test]
+    fn auto_skip_software_device() {
+        at_repo_root();
+        let p = profile("sim-usb-cdc");
+        let s = spec("software");
+        assert_eq!(
+            auto_skip("C-01", &p, Some(&s)).as_deref(),
+            Some("software sim has no firmware console")
+        );
+        for id in ["C-03", "C-07", "C-08"] {
+            assert_eq!(
+                auto_skip(id, &p, Some(&s)).as_deref(),
+                Some("software device has no firmware verify path"),
+                "{id}"
+            );
+        }
+        for id in ["C-05", "C-06"] {
+            assert_eq!(
+                auto_skip(id, &p, Some(&s)).as_deref(),
+                Some("software device has no firmware guest handoff"),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            auto_skip("C-11", &p, Some(&s)).as_deref(),
+            Some("software device has no firmware panic path")
+        );
+        // Console-less is NOT auto-skipped for C-02/C-04 — they still run.
+        assert_eq!(auto_skip("C-02", &p, Some(&s)), None);
+        assert_eq!(auto_skip("C-04", &p, Some(&s)), None);
+    }
+
+    #[test]
+    fn auto_skip_no_spec_falls_back_to_profile_facts() {
+        at_repo_root();
+        let p = profile("sim-usb-cdc");
+        // No simulator at all: console.kind none → C-01 skips on the
+        // profile fact; empty storage → C-03 skips on the storage fact.
+        assert_eq!(
+            auto_skip("C-01", &p, None).as_deref(),
+            Some("device declares no console (type: none)")
+        );
+        assert_eq!(
+            auto_skip("C-03", &p, None).as_deref(),
+            Some(
+                "no sd/virtio storage — firmware verify has no read driver for the declared kinds"
+            )
+        );
+        // Same device WITH a console but still no storage → storage reason.
+        let mut p2 = p.clone();
+        p2.console.primary.kind = "pl011".to_string();
+        let s = spec("qemu");
+        assert_eq!(auto_skip("C-01", &p2, Some(&s)), None);
+        assert!(auto_skip("C-03", &p2, Some(&s)).is_some());
+    }
+
+    #[test]
+    fn c02_accepts_every_real_profile() {
+        at_repo_root();
+        for board in [
+            "qemu-virt-aarch64",
+            "qemu-riscv64-virt",
+            "xlnx-versal-virt",
+            "ghost-port-proof",
+            "sim-usb-cdc",
+        ] {
+            c02(&profile(board)).unwrap_or_else(|e| panic!("{board}: {e}"));
+        }
+    }
+
+    #[test]
+    fn c02_rejects_image_addrs_outside_ram() {
+        at_repo_root();
+        let mut p = profile("qemu-virt-aarch64");
+        p.memory.image_addrs.kernel = 0x1000; // below every RAM region
+        let e = c02(&p).unwrap_err();
+        assert!(e.contains("kernel"), "{e}");
+        p.memory.image_addrs.kernel = 0x4a00_0000;
+        p.memory.image_addrs.dtb = u64::MAX; // saturating_add edge
+        assert!(c02(&p).is_err());
+    }
+
+    #[test]
+    fn c02_rejects_empty_ram() {
+        at_repo_root();
+        let mut p = profile("qemu-virt-aarch64");
+        p.memory.ram.clear();
+        assert_eq!(c02(&p).unwrap_err(), "profile declares no RAM regions");
+    }
+
+    #[test]
+    fn parse_skips_entries_and_errors() {
+        let ok = parse_skips(
+            "skips:\n  - {id: C-05, reason: \"no g1\"}\n  - {id: C-10}\n",
+            "t.yaml",
+        )
+        .unwrap();
+        assert_eq!(
+            ok,
+            vec![
+                ("C-05".to_string(), "no g1".to_string()),
+                ("C-10".to_string(), String::new()),
+            ]
+        );
+        // 'skips' present but not a list.
+        assert!(parse_skips("skips: {}\n", "t.yaml").is_err());
+        // Entry missing id.
+        assert!(parse_skips("skips: [{reason: x}]\n", "t.yaml").is_err());
+        // Entry not a map.
+        assert!(parse_skips("skips: [C-05]\n", "t.yaml").is_err());
+        // No skips key at all → empty.
+        assert!(parse_skips("other: 1\n", "t.yaml").unwrap().is_empty());
+    }
+
+    #[test]
+    fn load_skips_real_boards_and_missing() {
+        at_repo_root();
+        // Every shipped board documents `skips: []` today.
+        for board in [
+            "qemu-virt-aarch64",
+            "qemu-riscv64-virt",
+            "xlnx-versal-virt",
+            "ghost-port-proof",
+            "sim-usb-cdc",
+        ] {
+            assert!(load_skips(board).unwrap().is_empty(), "{board}");
+        }
+        assert!(load_skips("no-such-board").unwrap().is_empty());
+    }
+
+    #[test]
+    fn log_text_decodes_only_log_events() {
+        let ev = Event {
+            msg: MsgType::LogEvent,
+            payload: LogEvent {
+                ts_us: 0,
+                stage: 0,
+                level: 0,
+                text: b"VERIFY.pre blocks=4 xor=dead".to_vec(),
+            }
+            .encode(),
+        };
+        let t = log_text(&ev).unwrap();
+        assert!(t.contains("VERIFY.pre"));
+        // Non-log messages and undecodable payloads → None.
+        let other = Event {
+            msg: MsgType::SessionState,
+            payload: vec![0, 1, 2],
+        };
+        assert_eq!(log_text(&other), None);
+        let bad = Event {
+            msg: MsgType::LogEvent,
+            payload: vec![1, 2, 3],
+        };
+        assert_eq!(log_text(&bad), None);
+    }
+
+    #[test]
+    fn spec_listen_only_for_software_boards() {
+        at_repo_root();
+        assert_eq!(
+            spec_listen("sim-usb-cdc").as_deref(),
+            Some("127.0.0.1:4748")
+        );
+        assert_eq!(spec_listen("qemu-virt-aarch64"), None);
+        assert_eq!(spec_listen("no-such-board"), None);
+    }
+
+    #[test]
+    fn conf_probe_layout_per_arch() {
+        let (link, bin) = conf_probe_layout("riscv64gc-unknown-none-elf");
+        assert!(link.contains("conf-probe.ld"));
+        assert_eq!(bin, "conf-probe-rv.bin");
+        let (link, bin) = conf_probe_layout("aarch64-unknown-none-softfloat");
+        assert!(link.contains("dump.ld"));
+        assert_eq!(bin, "conf-probe.bin");
     }
 }
