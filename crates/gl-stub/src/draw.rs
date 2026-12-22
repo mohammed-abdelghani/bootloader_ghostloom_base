@@ -46,14 +46,52 @@ impl<'a> Bitmap<'a> {
         {
             return Err(BlitError);
         }
+        // Resolve the pixel encoding once instead of per pixel.
+        let (bpp, px): (usize, [u8; 4]) = match info.format {
+            PixelFormat::Xrgb8888 | PixelFormat::Bgrx8888 => (4, [0xFF, 0xFF, 0xFF, 0x00]),
+            PixelFormat::Argb8888 => (4, [0x00, 0xFF, 0xFF, 0xFF]),
+            PixelFormat::Rgb565 => (2, [0xFF, 0xFF, 0x00, 0x00]),
+        };
         let buf = fb.buffer();
-        for row in 0..self.height {
-            for col in 0..self.width {
-                let idx = row as usize * (self.width as usize).div_ceil(8);
-                let bit = (self.data[idx + (col / 8) as usize] >> (7 - (col % 8))) & 1;
-                if bit == 1 {
-                    write_pixel(buf, &info, x + col, y + row)?;
+        // One bounds check for the whole rect: farthest write ends at the
+        // last row's stride plus the last pixel column (stride is bytes).
+        let last_end =
+            (y + self.height - 1) as usize * info.stride as usize + (x + self.width) as usize * bpp;
+        if last_end > buf.len() {
+            return Err(BlitError);
+        }
+        let stride = info.stride as usize;
+        let wpx = self.width as usize;
+        let row_bytes = wpx.div_ceil(8);
+        for row in 0..self.height as usize {
+            let src = &self.data[row * row_bytes..(row + 1) * row_bytes];
+            let dst_row = (y as usize + row) * stride + x as usize * bpp;
+            let mut col = 0usize;
+            while col < wpx {
+                // Skip fully-empty source bytes 8 columns at a time.
+                if col.is_multiple_of(8) && col + 8 <= wpx && src[col / 8] == 0 {
+                    col += 8;
+                    continue;
                 }
+                if src[col / 8] & (0x80 >> (col % 8)) == 0 {
+                    col += 1;
+                    continue;
+                }
+                // Lit run [start, end): write n repeated pixel patterns.
+                let start = col;
+                let mut end = col + 1;
+                while end < wpx && src[end / 8] & (0x80 >> (end % 8)) != 0 {
+                    end += 1;
+                }
+                let region = &mut buf[dst_row + start * bpp..dst_row + end * bpp];
+                region[..bpp].copy_from_slice(&px[..bpp]);
+                let mut filled = bpp;
+                while filled < region.len() {
+                    let n = filled.min(region.len() - filled);
+                    region.copy_within(0..n, filled);
+                    filled += n;
+                }
+                col = end;
             }
         }
         // let the board push the region out (no-op for direct panels)
@@ -65,22 +103,6 @@ impl<'a> Bitmap<'a> {
         });
         Ok(())
     }
-}
-
-/// Write one white pixel in the inherited format (pixel writes only).
-fn write_pixel(buf: &mut [u8], info: &gl_hal::FbInfo, x: u32, y: u32) -> Result<(), BlitError> {
-    let (bpp, bytes): (u32, [u8; 4]) = match info.format {
-        PixelFormat::Xrgb8888 => (4, [0xFF, 0xFF, 0xFF, 0x00]),
-        PixelFormat::Argb8888 => (4, [0x00, 0xFF, 0xFF, 0xFF]),
-        PixelFormat::Bgrx8888 => (4, [0xFF, 0xFF, 0xFF, 0x00]),
-        PixelFormat::Rgb565 => (2, [0xFF, 0xFF, 0x00, 0x00]),
-    };
-    let off = y as usize * info.stride as usize + x as usize * bpp as usize;
-    if off + bpp as usize > buf.len() {
-        return Err(BlitError);
-    }
-    buf[off..off + bpp as usize].copy_from_slice(&bytes[..bpp as usize]);
-    Ok(())
 }
 
 #[cfg(test)]

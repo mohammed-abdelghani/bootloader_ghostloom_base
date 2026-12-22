@@ -34,6 +34,10 @@ use crate::link::RamSink;
 const VERIFY_MAX_BLOCKS_VIRTIO: u64 = 8192;
 const VERIFY_MAX_BLOCKS_SD: u64 = 2048;
 const BLOCK: usize = 512;
+/// Blocks per `BlockRead` call: 8 × 512 B = 4 KiB — one device round-trip
+/// covers eight CRCs. On SDHCI every block costs ~130 trapped MMIO reads,
+/// so per-call overhead dominates the verify wall time.
+const CHUNK_BLOCKS: u64 = 8;
 
 /// virtio split-ring memory for one device (desc + avail + used), carved
 /// from a static buffer — single core, pre-handoff (AP-7), one device.
@@ -223,11 +227,16 @@ impl SessionVerify {
         };
         let blocks = blk.num_blocks().min(max_blocks);
         let mut crcs = Vec::with_capacity(blocks as usize);
-        let mut buf = [0u8; BLOCK];
-        for lba in 0..blocks {
-            blk.read_blocks(lba, &mut buf)
+        let mut buf = [0u8; (CHUNK_BLOCKS as usize) * BLOCK];
+        let mut lba = 0u64;
+        while lba < blocks {
+            let n = ((blocks - lba) as usize).min(CHUNK_BLOCKS as usize);
+            blk.read_blocks(lba, &mut buf[..n * BLOCK])
                 .map_err(|e| alloc::format!("read lba {lba}: {e}"))?;
-            crcs.push(crc32c(&buf));
+            for block in buf[..n * BLOCK].as_chunks::<BLOCK>().0 {
+                crcs.push(crc32c(block));
+            }
+            lba += n as u64;
         }
         Ok(VerifyDev {
             id: String::from(id),
@@ -258,17 +267,24 @@ impl Default for SessionVerify {
     }
 }
 
-/// Re-read `dev` and return the first LBA whose CRC differs (free fn —
-/// keeps the `&mut self.devs` iteration borrow simple).
+/// Re-read `dev` chunk-wise and return the first LBA whose CRC differs
+/// (free fn — keeps the `&mut self.devs` iteration borrow simple). Early
+/// exit inside a chunk: a tampered run stops at the bad block, not the
+/// end of the device.
 fn check_dev(dev: &mut VerifyDev) -> Result<(), u64> {
-    let mut buf = [0u8; BLOCK];
-    for (i, want) in dev.crcs.iter().enumerate() {
+    let mut buf = [0u8; (CHUNK_BLOCKS as usize) * BLOCK];
+    let mut lba = 0u64;
+    while lba < dev.blocks {
+        let n = ((dev.blocks - lba) as usize).min(CHUNK_BLOCKS as usize);
         dev.blk
-            .read_blocks(i as u64, &mut buf)
-            .map_err(|_| i as u64)?;
-        if crc32c(&buf) != *want {
-            return Err(i as u64);
+            .read_blocks(lba, &mut buf[..n * BLOCK])
+            .map_err(|_| lba)?;
+        for (i, block) in buf[..n * BLOCK].as_chunks::<BLOCK>().0.iter().enumerate() {
+            if crc32c(block) != dev.crcs[(lba as usize) + i] {
+                return Err(lba + i as u64);
+            }
         }
+        lba += n as u64;
     }
     Ok(())
 }

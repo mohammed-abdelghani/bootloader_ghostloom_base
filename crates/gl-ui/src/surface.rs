@@ -45,18 +45,14 @@ impl Surface {
     /// New surface filled with `bg`.
     pub fn new(width: u32, height: u32, bg: u32) -> Self {
         let px = (width as usize) * (height as usize);
-        let mut buf = alloc::vec::Vec::with_capacity(px * 4);
-        for _ in 0..px {
-            buf.extend_from_slice(&bg_bytes(bg));
-        }
+        let mut buf = alloc::vec![0u8; px * 4];
+        fill_px(&mut buf, bg_bytes(bg));
         Self { width, height, buf }
     }
 
     /// Fill the whole surface with a color.
     pub fn clear(&mut self, color: u32) {
-        for px in self.buf.as_chunks_mut::<4>().0 {
-            px.copy_from_slice(&bg_bytes(color));
-        }
+        fill_px(&mut self.buf, bg_bytes(color));
     }
 
     fn clip(&self, r: Rect) -> Option<Rect> {
@@ -64,22 +60,20 @@ impl Surface {
         bounds.intersection(&r)
     }
 
-    #[inline]
-    fn put(&mut self, x: u32, y: u32, color: u32) {
-        if x < self.width && y < self.height {
-            let i = ((y as usize) * self.width as usize + x as usize) * 4;
-            self.buf[i..i + 4].copy_from_slice(&bg_bytes(color));
+    /// Fill the clipped pixel span `c` (already inside bounds) row by row.
+    fn fill_clipped(&mut self, c: Rect, px: [u8; 4]) {
+        let w = self.width as usize;
+        for y in c.y..c.y + c.h {
+            let start = ((y as usize) * w + c.x as usize) * 4;
+            let end = start + c.w as usize * 4;
+            fill_px(&mut self.buf[start..end], px);
         }
     }
 
     /// Fill a rectangle (clipped).
     pub fn fill_rect(&mut self, r: Rect, color: u32) {
         let Some(c) = self.clip(r) else { return };
-        for y in c.y..c.y + c.h {
-            for x in c.x..c.x + c.w {
-                self.put(x, y, color);
-            }
-        }
+        self.fill_clipped(c, bg_bytes(color));
     }
 
     /// Frame (outline) of a rectangle.
@@ -102,6 +96,7 @@ impl Surface {
             self.fill_rect(c, color);
             return;
         }
+        let px = bg_bytes(color);
         for y in c.y..c.y + c.h {
             // distance of this row from the nearest horizontal edge
             let dy_top = y.saturating_sub(r.y);
@@ -116,9 +111,7 @@ impl Surface {
             let x0 = (r.x + inset).max(c.x);
             let x1 = (r.x + r.w - inset).min(c.x + c.w);
             if x1 > x0 {
-                for x in x0..x1 {
-                    self.put(x, y, color);
-                }
+                self.fill_clipped(Rect::new(x0, y, x1 - x0, 1), px);
             }
         }
     }
@@ -129,19 +122,43 @@ impl Surface {
     }
 
     /// Blit an RGBA source into this surface (used by the compositor to push
-    /// dirty rects into the inherited framebuffer later).
+    /// dirty rects into the inherited framebuffer later). Row-wise copy;
+    /// destination alpha is forced opaque exactly like the old per-pixel
+    /// path (the surface invariant is a fully opaque back buffer).
     pub fn blit(&mut self, src: &Surface, at: (u32, u32)) {
-        for sy in 0..src.height {
-            for sx in 0..src.width {
-                let dx = at.0 + sx;
-                let dy = at.1 + sy;
-                if dx < self.width && dy < self.height {
-                    let i = ((sy as usize) * src.width as usize + sx as usize) * 4;
-                    let px = &src.buf[i..i + 4];
-                    self.put(dx, dy, u32::from_be_bytes([px[0], px[1], px[2], px[3]]));
-                }
+        let dst_rect = Rect::new(at.0, at.1, src.width, src.height);
+        let Some(c) = self.clip(dst_rect) else { return };
+        let sx0 = c.x - at.0;
+        let sy0 = c.y - at.1;
+        let w = c.w as usize;
+        let sw = src.width as usize;
+        let dw = self.width as usize;
+        for y in 0..c.h {
+            let src_row = ((sy0 + y) as usize * sw + sx0 as usize) * 4;
+            let dst_row = (((c.y + y) as usize) * dw + c.x as usize) * 4;
+            let n = w * 4;
+            self.buf[dst_row..dst_row + n].copy_from_slice(&src.buf[src_row..src_row + n]);
+            // Force opaque alpha (per-pixel path wrote bg_bytes → 0xFF).
+            for px in self.buf[dst_row..dst_row + n].as_chunks_mut::<4>().0 {
+                px[3] = 0xFF;
             }
         }
+    }
+}
+
+/// Fill `buf` (len multiple of 4) with the repeating 4-byte pixel `px`.
+/// First pixel + doubling `copy_within` — memcpy speed instead of a
+/// per-pixel loop (Surface::new/clear/fill_rect all funnel here).
+fn fill_px(buf: &mut [u8], px: [u8; 4]) {
+    if buf.len() < 4 {
+        return;
+    }
+    buf[..4].copy_from_slice(&px);
+    let mut filled = 4usize;
+    while filled < buf.len() {
+        let n = filled.min(buf.len() - filled);
+        buf.copy_within(0..n, filled);
+        filled += n;
     }
 }
 

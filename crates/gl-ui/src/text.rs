@@ -305,29 +305,42 @@ fn matches(pair: (RunKind, RunKind)) -> bool {
 
 fn draw_comp(s: &mut Surface, x: u32, y: u32, comp: Composite, color: u32) {
     let (cr, cg, cb) = ((color >> 24) as u8, (color >> 16) as u8, (color >> 8) as u8);
-    for row in 0..comp.h as usize {
-        for col in 0..comp.w as usize {
-            let a = comp.data[row * comp.w as usize + col];
-            if a == 0 {
-                continue;
+    let w = i32::from(comp.w);
+    let h = i32::from(comp.h);
+    let ox = x as i32 + i32::from(comp.dx);
+    let oy = y as i32 + i32::from(comp.dy);
+    // Clip rows/columns once instead of bounds-checking every pixel.
+    let row_lo = (-oy).max(0);
+    let row_hi = (s.height as i32 - oy).min(h);
+    let col_lo = (-ox).max(0);
+    let col_hi = (s.width as i32 - ox).min(w);
+    if row_lo >= row_hi || col_lo >= col_hi {
+        return;
+    }
+    let sw = s.width as usize;
+    let cw = comp.w as usize;
+    for row in row_lo..row_hi {
+        let base = ((oy + row) as usize) * sw;
+        let src = row as usize * cw;
+        for col in col_lo..col_hi {
+            let a = comp.data[src + col as usize];
+            if a != 0 {
+                blend_px(s, base + (ox + col) as usize, cr, cg, cb, a);
             }
-            let px = (x as i32 + comp.dx as i32 + col as i32) as u32;
-            let py = (y as i32 + comp.dy as i32 + row as i32) as u32;
-            blend(s, px, py, cr, cg, cb, a);
         }
     }
 }
 
-/// Alpha-blend one pixel (a: 0..=255 ink coverage).
-fn blend(s: &mut Surface, x: u32, y: u32, r: u8, g: u8, b: u8, a: u8) {
-    if x >= s.width || y >= s.height {
-        return;
-    }
-    let i = ((y as usize) * s.width as usize + x as usize) * 4;
+/// Alpha-blend one pixel (a: 0..=255 ink coverage) at an already-clipped
+/// pixel index. `/255` is replaced by the exact add-shift form
+/// `floor(v/255) = (v + (v>>8) + 1) >> 8` for v ≤ 65025.
+#[inline]
+fn blend_px(s: &mut Surface, px: usize, r: u8, g: u8, b: u8, a: u8) {
+    let i = px * 4;
     for (k, ch) in [r, g, b].iter().enumerate() {
         let bg = s.buf[i + k];
-        s.buf[i + k] =
-            ((u16::from(*ch) * u16::from(a) + u16::from(bg) * (255 - u16::from(a))) / 255) as u8;
+        let v = u16::from(*ch) * u16::from(a) + u16::from(bg) * (255 - u16::from(a));
+        s.buf[i + k] = ((v + (v >> 8) + 1) >> 8) as u8;
     }
     s.buf[i + 3] = 255;
 }
@@ -428,18 +441,27 @@ fn debug_draw(s: &mut Surface, x: u32, y: u32, text: &str, color: u32, scale: u3
     for ch in text.chars() {
         let g = glyph(ch);
         for (row, bits) in g.iter().enumerate() {
-            for col in 0..5 {
-                if bits & (1 << (4 - col)) != 0 {
-                    s.fill_rect(
-                        crate::surface::Rect::new(
-                            cursor + col * scale,
-                            y + row as u32 * scale,
-                            scale,
-                            scale,
-                        ),
-                        color,
-                    );
+            // Horizontal runs of lit pixels: one fill_rect per run instead
+            // of one per pixel (~35 calls/glyph → ~10).
+            let mut col = 0u32;
+            while col < GLYPH_W {
+                if bits & (1 << (GLYPH_W - 1 - col)) == 0 {
+                    col += 1;
+                    continue;
                 }
+                let start = col;
+                while col < GLYPH_W && bits & (1 << (GLYPH_W - 1 - col)) != 0 {
+                    col += 1;
+                }
+                s.fill_rect(
+                    crate::surface::Rect::new(
+                        cursor + start * scale,
+                        y + row as u32 * scale,
+                        (col - start) * scale,
+                        scale,
+                    ),
+                    color,
+                );
             }
         }
         cursor += (GLYPH_W + 1) * scale;
