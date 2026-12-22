@@ -1,8 +1,12 @@
 //! CRC-32C (Castagnoli) for the stub config block.
 //!
 //! The stub depends only on `gl-hal` (docs/04-development.md), so it carries its own
-//! minimal table-driven CRC-32C instead of pulling `gl-link`/`gl-ghost`
+//! minimal table-free CRC-32C instead of pulling `gl-link`/`gl-ghost`
 //! framing code into the smallest image that runs on every boot (R-21).
+//! It is the deliberate exception to the D-13 `gl_hal::Crc32c` provider
+//! consolidation: the config block is a few hundred bytes, so the
+//! bitwise loop costs nothing measurable and avoids linking the 8 KiB
+//! slice-by-8 tables into the stub image.
 //! Interop with the other crates is pinned by the standard test vector
 //! below (`"123456789"` → `0xE3069283`), the same polynomial everywhere.
 

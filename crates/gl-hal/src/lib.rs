@@ -22,6 +22,7 @@ extern crate alloc;
 
 #[cfg(feature = "alloc")]
 pub mod board;
+pub mod crc;
 pub mod device;
 pub mod error;
 pub mod hal;
@@ -30,6 +31,7 @@ pub mod touch;
 
 #[cfg(feature = "alloc")]
 pub use board::{BoardError, BoardServices, StorageId};
+pub use crc::{CRC32C_INIT, Crc32c, SOFT_CRC32C, SoftCrc32c};
 pub use device::{BspFacts, DeviceCaps, DeviceDesc, GhostFacts, RamDesc};
 pub use error::{BlkError, FbError, LinkError, SensorError};
 pub use hal::{

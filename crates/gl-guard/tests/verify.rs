@@ -7,7 +7,7 @@
 use std::vec::Vec;
 
 use gl_guard::{Verifier, VerifyOutcome, VerifyRange};
-use gl_hal::{BlkError, BlockRead};
+use gl_hal::{BlkError, BlockRead, SOFT_CRC32C};
 
 struct RamBacking {
     data: Vec<u8>,
@@ -36,9 +36,11 @@ fn clean_when_backing_untouched() {
         data: vec![0x5A; 32 * 512],
     };
     let ranges = [VerifyRange::new(0, 16), VerifyRange::new(20, 8)];
-    let plan = Verifier::pre_verify(&mut backing, &ranges).unwrap_or_else(|e| panic!("{e:?}"));
+    let plan = Verifier::pre_verify(&mut backing, &ranges, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(plan.block_crcs.len(), 24);
-    let outcome = Verifier::post_verify(&mut backing, &plan).unwrap_or_else(|e| panic!("{e:?}"));
+    let outcome = Verifier::post_verify(&mut backing, &plan, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outcome, VerifyOutcome::Clean);
 }
 
@@ -48,12 +50,14 @@ fn tampered_reports_first_differing_lba() {
         data: vec![0x5A; 32 * 512],
     };
     let ranges = [VerifyRange::new(0, 16), VerifyRange::new(20, 8)];
-    let plan = Verifier::pre_verify(&mut backing, &ranges).unwrap_or_else(|e| panic!("{e:?}"));
+    let plan = Verifier::pre_verify(&mut backing, &ranges, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
 
     // a write inside range 1 (LBA 25) — simulated guest escape (the negative
     // test of docs/04-development.md C-08 shape)
     backing.data[25 * 512 + 100] ^= 0xFF;
-    let outcome = Verifier::post_verify(&mut backing, &plan).unwrap_or_else(|e| panic!("{e:?}"));
+    let outcome = Verifier::post_verify(&mut backing, &plan, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         outcome,
         VerifyOutcome::Tampered {
@@ -70,10 +74,12 @@ fn first_difference_across_range_boundary() {
         data: vec![0x11; 32 * 512],
     };
     let ranges = [VerifyRange::new(4, 12)];
-    let plan = Verifier::pre_verify(&mut backing, &ranges).unwrap_or_else(|e| panic!("{e:?}"));
+    let plan = Verifier::pre_verify(&mut backing, &ranges, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     // corrupt at the very first block of the range
     backing.data[4 * 512] ^= 0x01;
-    let outcome = Verifier::post_verify(&mut backing, &plan).unwrap_or_else(|e| panic!("{e:?}"));
+    let outcome = Verifier::post_verify(&mut backing, &plan, &SOFT_CRC32C)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         outcome,
         VerifyOutcome::Tampered {
@@ -89,5 +95,5 @@ fn out_of_range_read_is_surfaced() {
         data: vec![0u8; 8 * 512],
     };
     let ranges = [VerifyRange::new(0, 100)]; // beyond the device
-    assert!(Verifier::pre_verify(&mut backing, &ranges).is_err());
+    assert!(Verifier::pre_verify(&mut backing, &ranges, &SOFT_CRC32C).is_err());
 }

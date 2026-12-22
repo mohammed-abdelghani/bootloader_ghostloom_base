@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 use gl_drivers::GenericTimer;
 use gl_guard::{Verifier, VerifyOutcome, VerifyPlan, VerifyRange};
-use gl_hal::{BlkError, BlockRead, Console as _, Timer as _};
+use gl_hal::{BlkError, BlockRead, Console as _, Crc32c, Timer as _};
 use gl_runtime::handoff::safe_halt;
 use gl_runtime::mmu::MmuState;
 use gl_runtime::{arch, heap_window, mmu};
@@ -301,10 +301,15 @@ fn render_first_frame(f: &mut Frame) {
 
 /// Post Verify once; the outcome must be Clean — a Tampered result across
 /// the MMU toggle would mean the identity map corrupted memory (fail hard).
-fn verify_once(console: &mut arch::EarlyConsole, backing: &mut RamBlock, plan: &VerifyPlan) -> u64 {
+fn verify_once(
+    console: &mut arch::EarlyConsole,
+    backing: &mut RamBlock,
+    plan: &VerifyPlan,
+    crc: &'static dyn Crc32c,
+) -> u64 {
     let timer = GenericTimer::new();
     let t0 = timer.now_us();
-    let outcome = Verifier::post_verify(backing, plan);
+    let outcome = Verifier::post_verify(backing, plan, crc);
     let dt = timer.now_us().saturating_sub(t0);
     match outcome {
         Ok(VerifyOutcome::Clean) => dt,
@@ -412,9 +417,29 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     };
     let ranges = [VerifyRange::new(0, (VERIFY_BYTES / 512) as u64)];
 
+    // Hardware crc32cx where FEAT_CRC32 exists, slice-by-8 elsewhere (D-13).
+    let crc = gl_drivers::platform_crc32c();
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    let crc_kind = if gl_drivers::ArmCrc32c::supported() {
+        "hw"
+    } else {
+        "sw"
+    };
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little")))]
+    let crc_kind = "sw";
+    line(&mut console, format_args!("bench: crc32c={crc_kind}"));
+    // Pre and post use the same provider, so a wrong-but-deterministic CRC
+    // would still verify Clean — pin the standard check value up front.
+    let probe = crc.crc32c(b"123456789");
+    if probe != 0xE306_9283 {
+        bail(
+            &mut console,
+            format_args!("crc32c check value mismatch: {probe:#010x}"),
+        );
+    }
     let mut plan: Option<VerifyPlan> = None;
     let pre_us = time_us(&timer, || {
-        match Verifier::pre_verify(&mut backing, &ranges) {
+        match Verifier::pre_verify(&mut backing, &ranges, crc) {
             Ok(p) => plan = Some(p),
             Err(e) => bail(&mut console, format_args!("pre_verify: {e}")),
         }
@@ -430,7 +455,7 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
             VERIFY_BYTES / 512
         ),
     );
-    let post_off_us = verify_once(&mut console, &mut backing, plan);
+    let post_off_us = verify_once(&mut console, &mut backing, plan, crc);
     line(
         &mut console,
         format_args!("bench: verify_post_off_us={post_off_us}"),
@@ -459,12 +484,12 @@ unsafe fn run_bench(dtb: u64, fallback_ram: Option<(u64, u64)>) -> ! {
     }
     print_state(&mut console, "on", &on);
 
-    let cold_us = verify_once(&mut console, &mut backing, plan);
+    let cold_us = verify_once(&mut console, &mut backing, plan, crc);
     line(
         &mut console,
         format_args!("bench: verify_post_on_cold_us={cold_us}"),
     );
-    let warm_us = verify_once(&mut console, &mut backing, plan);
+    let warm_us = verify_once(&mut console, &mut backing, plan, crc);
     line(
         &mut console,
         format_args!("bench: verify_post_on_warm_us={warm_us}"),

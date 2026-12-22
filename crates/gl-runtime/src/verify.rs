@@ -21,9 +21,9 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 use gl_drivers::virtio_blk::{AvailRing, Desc, QueueMemory, UsedRing};
 use gl_drivers::{AllowedRange, Allowlist, SdhciBlk, VirtioBlk};
-use gl_hal::BlockRead;
+use gl_hal::{BlockRead, Crc32c};
+use gl_link::device::DeviceSession;
 use gl_link::payload;
-use gl_link::{crc32c, device::DeviceSession};
 
 use crate::link::RamSink;
 
@@ -73,11 +73,17 @@ struct VerifyDev {
 /// session end. Empty when the session declared no storage scope.
 pub struct SessionVerify {
     devs: Vec<VerifyDev>,
+    /// CRC-32C provider: hardware `crc32cx` on AArch64 parts with FEAT_CRC32,
+    /// the portable slice-by-8 reference elsewhere (docs/10-design-decisions.md D-13).
+    crc: &'static dyn Crc32c,
 }
 
 impl SessionVerify {
     pub fn new() -> Self {
-        Self { devs: Vec::new() }
+        Self {
+            devs: Vec::new(),
+            crc: gl_drivers::platform_crc32c(),
+        }
     }
 
     /// True when at least one device was verified (post must run).
@@ -167,7 +173,7 @@ impl SessionVerify {
             // Split the borrow: the driver mutates, the id only reads.
             let dev = &mut self.devs[i];
             let id = dev.id.clone();
-            match check_dev(dev) {
+            match check_dev(dev, self.crc) {
                 Ok(()) => {}
                 Err(first_bad) => {
                     if tampered.is_none() {
@@ -234,7 +240,7 @@ impl SessionVerify {
             blk.read_blocks(lba, &mut buf[..n * BLOCK])
                 .map_err(|e| alloc::format!("read lba {lba}: {e}"))?;
             for block in buf[..n * BLOCK].as_chunks::<BLOCK>().0 {
-                crcs.push(crc32c(block));
+                crcs.push(self.crc.crc32c(block));
             }
             lba += n as u64;
         }
@@ -271,7 +277,7 @@ impl Default for SessionVerify {
 /// (free fn — keeps the `&mut self.devs` iteration borrow simple). Early
 /// exit inside a chunk: a tampered run stops at the bad block, not the
 /// end of the device.
-fn check_dev(dev: &mut VerifyDev) -> Result<(), u64> {
+fn check_dev(dev: &mut VerifyDev, crc: &dyn Crc32c) -> Result<(), u64> {
     let mut buf = [0u8; (CHUNK_BLOCKS as usize) * BLOCK];
     let mut lba = 0u64;
     while lba < dev.blocks {
@@ -280,7 +286,7 @@ fn check_dev(dev: &mut VerifyDev) -> Result<(), u64> {
             .read_blocks(lba, &mut buf[..n * BLOCK])
             .map_err(|_| lba)?;
         for (i, block) in buf[..n * BLOCK].as_chunks::<BLOCK>().0.iter().enumerate() {
-            if crc32c(block) != dev.crcs[(lba as usize) + i] {
+            if crc.crc32c(block) != dev.crcs[(lba as usize) + i] {
                 return Err(lba + i as u64);
             }
         }

@@ -15,11 +15,11 @@
 //!
 //! Memory model (QEMU bring-up, UNVERIFIED for production):
 //! - backing store: phys RAM loaded from a file by a QEMU `loader` device,
-//! hidden from the guest by the stage-2 map (NoAccess protected window).
+//!   hidden from the guest by the stage-2 map (NoAccess protected window).
 //! - shadow store: phys region excluded from the guest stage-2 map; the
-//! gl-ghost header is encoded at its base. Page data lives in the session
-//! heap in this bring-up — the reserved region is real, warm-survive
-//! persistence is not (docs/01-architecture.md requires dram_retention).
+//!   gl-ghost header is encoded at its base. Page data lives in the session
+//!   heap in this bring-up — the reserved region is real, warm-survive
+//!   persistence is not (docs/01-architecture.md requires dram_retention).
 //! - mailbox: ordinary RW RAM shared by guest and monitor.
 //!
 //! spec: docs/01-architecture.md (M2 mechanism), (I/O semantics), docs/09-security-model.md (G3).
@@ -106,7 +106,7 @@ impl BlockRead for RamBacking {
     }
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), BlkError> {
         let off = lba.checked_mul(MBX_BLOCK as u64).ok_or(BlkError::BadLba)?;
-        if off + buf.len() as u64 > self.size || buf.len() % MBX_BLOCK != 0 {
+        if off + buf.len() as u64 > self.size || !buf.len().is_multiple_of(MBX_BLOCK) {
             return Err(BlkError::BadLba);
         }
         // SAFETY: phys == VA (firmware MMU off); the backing region is
@@ -130,7 +130,7 @@ impl RamBacking {
     /// internal, never exposed through the ghost-blk ABI except promote.
     fn write_phys(&self, lba: u64, buf: &[u8]) -> Result<(), BlkError> {
         let off = lba.checked_mul(MBX_BLOCK as u64).ok_or(BlkError::BadLba)?;
-        if off + buf.len() as u64 > self.size || buf.len() % MBX_BLOCK != 0 {
+        if off + buf.len() as u64 > self.size || !buf.len().is_multiple_of(MBX_BLOCK) {
             return Err(BlkError::BadLba);
         }
         // SAFETY: same phys==VA contract as read_blocks; the caller is the

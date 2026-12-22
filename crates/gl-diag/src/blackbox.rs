@@ -12,6 +12,7 @@
 use crate::{LogLevel, Stage};
 use alloc::string::String;
 use alloc::vec::Vec;
+use gl_hal::Crc32c;
 
 /// Header magic ("GLBBX01" + NUL pad to 8).
 pub const BB_MAGIC: [u8; 8] = *b"GLBBX01\0";
@@ -42,63 +43,9 @@ pub struct LogRecord {
     pub text: String,
 }
 
-// CRC-32C (in-tree per docs/04-development.md — the algorithm is small and standard).
-// Slice-by-8 tables: records are small but the code path is shared with the
-// verify hot loop shape — same implementation everywhere by design.
-const POLY: u32 = 0x82F6_3B78;
-const CRC_INIT: u32 = 0xFFFF_FFFF;
-
-const fn build_tables() -> [[u32; 256]; 8] {
-    let mut tables = [[0u32; 256]; 8];
-    let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ POLY
-            } else {
-                crc >> 1
-            };
-            bit += 1;
-        }
-        tables[0][i] = crc;
-        i += 1;
-    }
-    // tables[k][i] = CRC of byte `i` followed by k zero bytes.
-    let mut k = 1usize;
-    while k < 8 {
-        let mut i = 0usize;
-        while i < 256 {
-            let prev = tables[k - 1][i];
-            tables[k][i] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
-            i += 1;
-        }
-        k += 1;
-    }
-    tables
-}
-
-static TABLES: [[u32; 256]; 8] = build_tables();
-
+// CRC-32C via the canonical provider (docs/10-design-decisions.md D-13).
 fn crc32c(data: &[u8]) -> u32 {
-    let mut crc = CRC_INIT;
-    let (chunks, rem) = data.as_chunks::<8>();
-    for c in chunks {
-        let y = (crc as u64) ^ u64::from_le_bytes(*c);
-        crc = TABLES[7][(y & 0xFF) as usize]
-            ^ TABLES[6][((y >> 8) & 0xFF) as usize]
-            ^ TABLES[5][((y >> 16) & 0xFF) as usize]
-            ^ TABLES[4][((y >> 24) & 0xFF) as usize]
-            ^ TABLES[3][((y >> 32) & 0xFF) as usize]
-            ^ TABLES[2][((y >> 40) & 0xFF) as usize]
-            ^ TABLES[1][((y >> 48) & 0xFF) as usize]
-            ^ TABLES[0][(y >> 56) as usize];
-    }
-    for &b in rem {
-        crc = TABLES[0][((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
-    }
-    crc ^ CRC_INIT
+    gl_hal::SOFT_CRC32C.crc32c(data)
 }
 
 /// The ring writer/reader over a caller-owned memory region.

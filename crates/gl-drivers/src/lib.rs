@@ -15,6 +15,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod allowlist;
+pub mod crc32c;
 pub mod mmio;
 pub mod ns16550;
 pub mod pl011;
@@ -23,6 +24,9 @@ pub mod timer;
 pub mod virtio_blk;
 
 pub use allowlist::{AllowedRange, Allowlist};
+#[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+pub use crc32c::ArmCrc32c;
+pub use crc32c::platform_crc32c;
 pub use ns16550::Ns16550Uart;
 pub use pl011::Pl011Uart;
 pub use sdhci::SdhciBlk;

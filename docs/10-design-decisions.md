@@ -144,6 +144,30 @@ modified versions may not use the name or imply official status.
 name stays unambiguous. See
 [docs/11-licensing.md](11-licensing.md).
 
+## D-13 — CRC-32C provider trait with software and hardware backends
+
+**Context:** CRC-32C guards the GL-Link wire format, `.glp`/`.ghost`
+trailer integrity, the black box, and the G0 verify path. The
+table-driven implementation was deliberately duplicated across crates to
+keep logic crates independent (docs/04-development.md), and the verify
+path hashed 512-byte blocks one step at a time — tens of millions of
+iterations for a 32 MiB snapshot.
+**Decision:** `gl-hal` defines a `Crc32c` trait plus `SoftCrc32c`, the
+single canonical slice-by-8 reference (8×256 tables). `gl-drivers`
+provides `ArmCrc32c`, which uses the AArch64 `crc32c*` instructions
+(FEAT_CRC32, mandatory from Armv8.1) when `ID_AA64ISAR0_EL1.CRC32`
+reports support; `platform_crc32c()` selects hardware or software at
+runtime. `gl-guard`'s `Verifier` and `gl-runtime`'s `SessionVerify` take
+the provider as a parameter, so every verify-path CRC runs through one
+implementation. `gl-stub` keeps its table-free bitwise CRC: it covers
+only the small config block and must stay the smallest boot image
+(R-21).
+**Consequence:** One algorithm definition to audit, and firmware gains
+the hardware fast path without an ABI bump (the trait is additive). Any
+new `Crc32c` implementation must reproduce the standard check value
+(`"123456789"` gives `0xE306_9283`) and the streaming/one-shot equivalence
+pinned by tests.
+
 ---
 
 <div dir="rtl" lang="ar">
@@ -279,5 +303,26 @@ companion`/`gl duel`/`gl blackbox`.
 **الأثر:** يجوز لأي كان الاستخدام والتعديل وإعادة التوزيع؛ ويبقى اسم
 المشروع غير ملتبس. راجع
 [docs/11-licensing.md](11-licensing.md).
+
+### D-13 — trait مزوّد CRC-32C مع خلفية برمجية وأخرى عتادية
+
+**السياق:** يحرس CRC-32C صيغة GL-Link السلكية وسلامة لاحقات `.glp`/`.ghost`
+والصندوق الأسود ومسار تحقق G0. كان التنفيذ الجدولي مكررًا عمدًا عبر
+الـ crates لإبقاء crates المنطق مستقلة (docs/04-development.md)، وكان
+مسار التحقق يهشّم بلوكات 512 بايت خطوة واحدة في كل مرة — عشرات الملايين
+من التكرارات لقطعة 32 MiB.
+**القرار:** يعرّف `gl-hal` trait باسم `Crc32c` إضافة إلى `SoftCrc32c`،
+وهو المرجع الوحيد الشريحة-بثمانية (8 جداول × 256). ويقدّم `gl-drivers`
+مزود `ArmCrc32c` الذي يستخدم تعليمات AArch64 `crc32c*` (ميزة FEAT_CRC32،
+إلزامية منذ Armv8.1) عندما يبلغ `ID_AA64ISAR0_EL1.CRC32` عن الدعم؛ وتختار
+`platform_crc32c()` العتادي أو البرمجي وقت التشغيل. تأخذ `Verifier` في
+`gl-guard` و`SessionVerify` في `gl-runtime` المزوّد معاملًا، فتمر كل CRC
+في مسار التحقق عبر تنفيذ واحد. ويحتفظ `gl-stub` بتنفيذه Bitwise بلا
+جداول: فهو يغطي بلوك config صغيرًا فقط ويجب أن يبقى أصغر صورة إقلاع
+(R-21).
+**الأثر:** تعريف خوارزمية واحد للتدقيق، ويحصل الـ firmware على المسار
+العتادي السريع دون bump في ABI (الـ trait إضافي). وأي تنفيذ `Crc32c`
+جديد يجب أن يطابق قيمة الفحص القياسية (`"123456789"` تعطي `0xE306_9283`)
+ومكافأة البث/اللقطة الواحدة المثبّتة بالاختبارات.
 
 </div>

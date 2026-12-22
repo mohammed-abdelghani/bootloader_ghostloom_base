@@ -22,8 +22,9 @@ where supported). Crates marked "no unsafe" carry
 The contract between the core and the board. Defines the traits the rest
 of the firmware uses: `Console`, `Timer`, `BlockRead` (and `BlockWrite`
 behind the `write` feature), `MemoryMap`, `Sensor`, `Reset`, `ByteLink`,
-`Framebuffer`, `KeyInput`, `TouchInput`, plus monitoring traits
-`Watchdog`, `Rng`, `Clock`, `IrqController`. Also defines `DeviceCaps`
+`Framebuffer`, `KeyInput`, `TouchInput`, `Crc32c` (CRC-32C provider,
+D-13), plus monitoring traits `Watchdog`, `Rng`, `Clock`,
+`IrqController`. Also defines `DeviceCaps`
 (device capability bitflags), `BspFacts`/`DeviceDesc` (per-board hardware
 facts that have no profile field yet), and typed errors
 (`BlkError`, `LinkError`, `SensorError`, `FbError`). Changing a trait
@@ -240,8 +241,8 @@ the serial link), `ui-sim` (host UI screenshots), `build-stub`
 - **`gl-hal` — طبقة تجريد العتاد:** العقد بين الـ core واللوحة. يعرّف
   الـ traits التي يستخدمها باقي الـ firmware: `Console` و`Timer` و
   `BlockRead` (و`BlockWrite` خلف ميزة `write`) و`MemoryMap` و`Sensor` و
-  `Reset` و`ByteLink` و`Framebuffer` و`KeyInput` و`TouchInput`، إضافة
-  إلى traits المراقبة `Watchdog` و`Rng` و`Clock` و`IrqController`. كما
+  `Reset` و`ByteLink` و`Framebuffer` و`KeyInput` و`TouchInput` و`Crc32c` (مزوّد CRC-32C،
+  D-13)، إضافة إلى traits المراقبة `Watchdog` و`Rng` و`Clock` و`IrqController`. كما
   يعرّف `DeviceCaps` (بتات قدرات الجهاز) و`BspFacts`/`DeviceDesc` (حقائق
   عتاد لكل لوحة بلا حقل في الـ profile بعد) وأخطاء مُنمَّطة
   (`BlkError` و`LinkError` و`SensorError` و`FbError`). تغيير توقيع trait
