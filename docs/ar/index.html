@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GhostLoom — حمولة إقلاع bootloader بلغة Rust‏ no_std</title>
-<meta name="description" content="GhostLoom حمولة إقلاع مفتوحة المصدر مكتوبة بلغة Rust‏ no_std مع نقاط تفتيش واسترجاع في الذاكرة فقط، وتتبّع وإعادة تشغيل Input/Output. تم التحقق منها على محاكيات QEMU والنماذج البرمجية.">
+<title>GhostLoom — برنامج إقلاع مفتوح المصدر بـ Rust ‏(no_std)</title>
+<meta name="description" content="GhostLoom برنامج إقلاع مفتوح المصدر مكتوب بلغة Rust ‏(no_std)، مع نقاط تفتيش واسترجاع في الذاكرة فقط، وتسجيل عمليات الإدخال والإخراج وإعادة تشغيلها. تم التحقق منه على محاكيات QEMU والنماذج البرمجية.">
 <link rel="canonical" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
 <link rel="alternate" hreflang="en" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
 <link rel="alternate" hreflang="ar" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
 <link rel="alternate" hreflang="x-default" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="GhostLoom">
-<meta property="og:title" content="GhostLoom — حمولة إقلاع bootloader بلغة Rust‏ no_std">
-<meta property="og:description" content="نقاط تفتيش واسترجاع في الذاكرة فقط، وتتبّع وإعادة تشغيل Input/Output لتجارب إقلاع محروسة. تم التحقق على المحاكيات.">
+<meta property="og:title" content="GhostLoom — برنامج إقلاع مفتوح المصدر بـ Rust ‏(no_std)">
+<meta property="og:description" content="نقاط تفتيش واسترجاع في الذاكرة فقط، وتسجيل عمليات الإدخال والإخراج وإعادة تشغيلها لتجارب إقلاع محروسة. تم التحقق على المحاكيات.">
 <meta property="og:url" content="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
 <meta property="og:locale" content="ar_SA">
 <meta property="og:locale:alternate" content="en_US">
@@ -24,13 +24,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/site.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230071e3'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
 </head>
 <body>
 <a class="skip-link" href="#main">تخطَّ إلى المحتوى</a>
 
 <header class="nav">
-  <a class="nav-brand" href="#top"><span class="dot" aria-hidden="true"></span>GhostLoom</a>
+  <a class="nav-brand" href="#top"><img class="brand-mark" src="../assets/mark.webp" alt="" width="22" height="22">GhostLoom</a>
   <nav aria-label="التنقل الرئيسي">
     <ul class="nav-links" data-nav-links>
       <li><a href="#features">الميزات</a></li>
@@ -57,7 +57,7 @@
     <img class="hero-mark reveal" src="../assets/mark.webp" alt="شعار GhostLoom" width="190" height="190">
     <p class="eyebrow reveal">مفتوح المصدر · Rust · no_std</p>
     <h1 class="h-display reveal reveal-d1">Ghost<span class="gradient-text">Loom</span></h1>
-    <p class="lede reveal reveal-d2">حمولة إقلاع تجعل كل تجربة إقلاع قابلة للتراجع — نقاط تفتيش واسترجاع وإعادة تشغيل، كلها في الذاكرة فقط.</p>
+    <p class="lede reveal reveal-d2">برنامج إقلاع يجعل كل تجربة إقلاع قابلة للتراجع — نقاط تفتيش واسترجاع، وتسجيل العمليات وإعادة تشغيلها، كل ذلك في الذاكرة فقط.</p>
     <div class="hero-actions reveal reveal-d2">
       <a class="btn btn-primary" href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">عرض على GitHub</a>
       <a class="btn btn-ghost" href="#quickstart">البداية السريعة</a>
@@ -67,17 +67,13 @@
       <span>aarch64 · riscv64</span>
       <span>تم التحقق على المحاكيات</span>
     </div>
-    <figure class="hero-demo reveal reveal-d2">
-      <img src="../assets/demo.gif" alt="الشعار المتحرك لـ GhostLoom" loading="lazy" decoding="async">
-      <figcaption>GhostLoom — الشعار المتحرك</figcaption>
-    </figure>
   </section>
 
   <!-- Problem statement -->
   <section class="statement">
     <p class="eyebrow reveal">المشكلة</p>
     <h2 class="h-display reveal reveal-d1">التجريب على سلسلة الإقلاع محفوف بالمخاطر.</h2>
-    <p class="lede reveal reveal-d2">GhostLoom يجعل كل تجربة قابلة للتراجع. نواة أو DTB أو تجربة سيئة قد تترك الجهاز غير قابل للإقلاع. يقلع GhostLoom الصور الأصلية افتراضيًا ويشغّل التجارب داخل جلسات محروسة بنقاط تفتيش تعود نظيفة عند التراجع.</p>
+    <p class="lede reveal reveal-d2">فالنواة أو شجرة الأجهزة (DTB) أو أي تجربة سيئة قد تُبقي الجهاز بلا إقلاع. يقلع GhostLoom الصور القياسية افتراضيًا، ويشغّل التجارب داخل جلسات محروسة بنقاط تفتيش تعود نظيفة عند التراجع.</p>
   </section>
 
   <!-- Feature 1: checkpoints & rollback -->
@@ -86,7 +82,7 @@
       <div>
         <p class="eyebrow">طبقة Ghost</p>
         <h2 class="h1">نقاط التفتيش والاسترجاع</h2>
-        <p class="lede">نقاط تفتيش copy-on-write في الذاكرة فقط تتيح للجلسة التقاط حالة العمل، والتباعد بحرية، ثم العودة إلى نقطة التفتيش نفسها — دون أي كتابة على التخزين ما لم تطلب الجلسة ذلك صراحة.</p>
+        <p class="lede">نقاط تفتيش بنسخ عند الكتابة (copy-on-write) في الذاكرة فقط، تتيح للجلسة حفظ حالة العمل ثم التفرع بحرية والعودة إلى النقطة نفسها — دون أي كتابة على التخزين ما لم تطلب الجلسة ذلك صراحة.</p>
       </div>
       <div class="feature-visual" aria-hidden="true">
         <svg viewBox="0 0 320 220" width="320" height="220" role="img">
@@ -119,8 +115,8 @@
     <div class="feature flip reveal">
       <div>
         <p class="eyebrow">طبقة Ghost</p>
-        <h2 class="h1">تتبّع Input/Output وإعادة تشغيله</h2>
-        <p class="lede">يمكن تسجيل كل وصول تخزين في الجلسة كتتبّع حتمي وإعادة تشغيله على صورة خلفية — لإعادة إنتاج عطل دون تخمين أي كتلة تعطّلت.</p>
+        <h2 class="h1">تسجيل عمليات الإدخال والإخراج وإعادة تشغيلها</h2>
+        <p class="lede">يمكن تسجيل كل عملية وصول إلى التخزين داخل الجلسة كتتبّع حتمي، ثم إعادة تشغيله على صورة خلفية — لإعادة إنتاج العطل دون تخمين الكتلة المعطوبة.</p>
       </div>
       <div class="feature-visual" aria-hidden="true">
         <svg viewBox="0 0 320 220" width="320" height="220" role="img">
@@ -157,8 +153,8 @@
     <div class="feature reveal">
       <div>
         <p class="eyebrow">طبقة الحراسة</p>
-        <h2 class="h1">تحقق يُغلق عند الفشل</h2>
-        <p class="lede">مراحل الحراسة التراكمية G0–G3 تكدّس حماية حقيقية — نسخ Ghost شبحية لـ <code>boot</code>/<code>system</code>، وقواعد DTB تصريحية، وحماية كتابة مؤقتة على الأقسام المحمية، ومراقب Stage-2 لنطاقات MMIO لمتحكم التخزين — بينما يتحقق <code>ghost.verify_scope</code> من الصور المعلنة قبل/بعد الإقلاع كتلةً كتلة بـ CRC-32C. الاختلاف يُبلَّغ <code>TAMPERED</code> عند أول LBA مختلف، وحقائق <code>UNVERIFIED</code> تحدّ النضج بدل التخمين.</p>
+        <h2 class="h1">تحقق يُغلق الجلسة عند الفشل</h2>
+        <p class="lede">مراحل الحماية التراكمية G0–G3 تكدّس ضمانات حقيقية — نسخ احتياطية لـ <code>boot</code>/<code>system</code>، وقواعد DTB تصريحية، وحماية كتابة مؤقتة على الأقسام المحمية، ومراقب Stage-2 لنطاقات MMIO لمتحكم التخزين — بينما يتحقق <code>ghost.verify_scope</code> من الصور المعلنة قبل الإقلاع وبعده كتلةً كتلة عبر CRC-32C. أي اختلاف يُبلَّغ <code>TAMPERED</code> عند أول LBA مختلف، وحقائق <code>UNVERIFIED</code> تحدّ النضج بدل التخمين.</p>
       </div>
       <div class="feature-visual" aria-hidden="true">
         <svg viewBox="0 0 320 220" width="320" height="220" role="img">
@@ -176,43 +172,43 @@
 
   <!-- Bento -->
   <section class="section section-tight" id="bento">
-    <p class="eyebrow reveal">أيضًا في الداخل</p>
-    <h2 class="h2 reveal reveal-d1" style="margin-bottom:40px">سلسلة أدوات استكشاف كاملة</h2>
+    <p class="eyebrow reveal">مكوّنات إضافية</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:40px">مجموعة أدوات استكشاف متكاملة</h2>
     <div class="bento">
       <div class="tile span4 reveal">
         <div class="tile-icon" aria-hidden="true">⇄</div>
         <h3>بروتوكول GL-Link</h3>
-        <p>بروتوكول ثنائي مؤطّر بـ COBS ومحمية بـ CRC32C عبر UART أو USB CDC أو TCP. قنوات وجلسات ومجموعة رسائل مُصدَّرة يتشاركها الـ firmware والمضيف.</p>
+        <p>بروتوكول ثنائي مؤطَّر بـ COBS ومحمية بـ CRC-32C عبر UART أو USB CDC أو TCP. يحدد القنوات والجلسات والرسائل المُصدَّرة، ويشاركه الـ firmware وأدوات المضيف.</p>
       </div>
       <div class="tile half reveal reveal-d1">
         <div class="tile-icon" aria-hidden="true">≡</div>
         <h3>ملفات تعريف الأجهزة كبيانات</h3>
-        <p>اللوحة هي ملف <code>profile.yaml</code> يُترجم إلى <code>.glp</code> ثنائي. لا ثوابت لوحة في الـ crates الأساسية — نقل جهاز لا يلمس الكود المشترك.</p>
+        <p>كل لوحة هي ملف <code>profile.yaml</code> يُترجَم إلى صيغة <code>.glp</code> ثنائية. لا توجد ثوابت خاصة بلوحة داخل الـ crates الأساسية — فنقل جهاز جديد لا يمس الكود المشترك.</p>
       </div>
       <div class="tile half reveal">
         <div class="tile-icon" aria-hidden="true">✓</div>
         <h3>حزمة المطابقة</h3>
-        <p>نفس فحوصات C-01…C-11 تعمل على كل جهاز محاكى — تدهور القدرات يُختبَر ولا يُفترض.</p>
+        <p>الفحوصات نفسها C-01…C-11 تعمل على كل جهاز محاكى — فتدهور القدرات يُختبَر فعليًا ولا يُفترَض.</p>
       </div>
       <div class="tile half reveal reveal-d1">
         <div class="tile-icon" aria-hidden="true">✚</div>
         <h3>أداة <code>gl</code></h3>
-        <p>جلسات وإعادة تشغيل وتشخيص وتقسيم ثنائي وموقع ويب وبشَارة إقلاع — عميل رقيق فوق GL-Link.</p>
+        <p>جلسات، إعادة تشغيل، تشخيص، تقصٍّ ثنائي (bisect)، استشارة إقلاع، ووحدة تحكم ويب — كلها عميل خفيف فوق GL-Link.</p>
       </div>
       <div class="tile half reveal">
         <div class="tile-icon" aria-hidden="true">▣</div>
         <h3>تسجيل Black Box</h3>
-        <p>سجل أعطال دائري محمي بـ CRC ينجو من العطل الذي سجّله — يُستعاد عند الإقلاع التالي ويُمحى بأمان عند الفساد.</p>
+        <p>سجل أعطال دائري محمي بـ CRC ينجو من العطل الذي سجّله — يُستعاد عند الإقلاع التالي، ويُمحى بأمان إذا فُسد.</p>
       </div>
       <div class="tile wide reveal reveal-d1">
         <div class="tile-icon" aria-hidden="true">◉</div>
         <h3>gl-simdev</h3>
-        <p>نموذج جهاز برمجي على المضيف بأعطال قابلة للحقن — مهل، صور فاسدة، انقطاعات، أخطاء تخزين.</p>
+        <p>محاكاة برمجية للجهاز على المضيف مع أعطال قابلة للحقن — مهل زمنية، صور تالفة، انقطاعات، وأخطاء تخزين.</p>
       </div>
       <div class="tile wide reveal">
         <div class="tile-icon" aria-hidden="true">⟲</div>
         <h3>مانيفستات الجلسات</h3>
-        <p><code>gl session</code> يسجّل كل جلسة كملف YAML — أعد تشغيلها أو صدّرها أو قارن التشغيلات لاحقًا للتصحيح والتدقيق.</p>
+        <p><code>gl session</code> يسجّل كل جلسة في ملف YAML — يمكنك إعادة تشغيلها أو تصديرها أو مقارنة التشغيلات لاحقًا للتصحيح والمراجعة.</p>
       </div>
     </div>
   </section>
@@ -222,8 +218,8 @@
     <div class="wrap">
     <div style="max-width:760px;margin:0 auto;text-align:center">
       <p class="eyebrow reveal">البداية السريعة</p>
-      <h2 class="h1 reveal reveal-d1">من الاستنساخ إلى العرض في دقائق</h2>
-      <p class="lede reveal reveal-d2" style="margin-left:auto;margin-right:auto">Rust 1.99.1 (مثبّت)، Python 3 لأدوات الأصول، وQEMU لحزم المحاكاة.</p>
+      <h2 class="h1 reveal reveal-d1">من الاستنساخ إلى العرض التوضيحي في دقائق</h2>
+      <p class="lede reveal reveal-d2" style="margin-left:auto;margin-right:auto">Rust 1.99.1 (مثبّت الإصدار)، وPython 3 لأدوات الأصول، وQEMU لحزم المحاكاة.</p>
     </div>
     <div class="terminal-wrap reveal reveal-d2" style="margin-top:40px">
       <div class="terminal">
@@ -255,10 +251,10 @@ xtask demo: PASS — write → rollback → data restored
   <!-- Architecture -->
   <section class="section" id="architecture">
     <p class="eyebrow reveal">البنية</p>
-    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">firmware طبقي، ولصق لوحة رقيق</h2>
-    <p class="body reveal reveal-d1" style="margin-bottom:40px">ملف تعريف الجهاز يزوّد كل عنوان وقدرة ملموسة، فلا تعيش ثوابت اللوحة في أي crate أساسي. وبروتوكول GL-Link نفسه يربط أدوات المضيف بالـ payload.</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">بنية firmware طبقية مع لاصق لوحة رقيق</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:40px">ملف تعريف الجهاز يزوّد كل عنوان وقدرة ملموسة، فلا توجد ثوابت خاصة بلوحة داخل أي crate أساسي. ويربط بروتوكول GL-Link نفسه أدوات المضيف بالـ payload.</p>
     <div class="arch reveal reveal-d2">
-      <svg viewBox="0 0 1000 730" role="img" aria-label="بنية GhostLoom: أدوات المضيف تتصل عبر GL-Link بحمولة اللوحة، حيث يدمج gl-runtime الـ crates الأساسية فوق خصائص gl-hal ثم يسلّم التحكم لنواة الضيف">
+      <svg viewBox="0 0 1000 730" role="img" aria-label="بنية GhostLoom: أدوات المضيف تتصل عبر GL-Link ببرنامج لوحة الإقلاع، حيث يدمج gl-runtime الـ crates الأساسية فوق خصائص gl-hal ثم يسلّم التحكم لنواة الضيف">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/>
@@ -373,9 +369,9 @@ xtask demo: PASS — write → rollback → data restored
 
   <!-- Boards -->
   <section class="section section-tight" id="boards">
-    <p class="eyebrow reveal">الأجهزة المتحقق منها</p>
-    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">محاكاة اليوم، وجاهزة للسيليكون</h2>
-    <p class="body reveal reveal-d1" style="margin-bottom:32px">كل لوحة مجلد يحوي <code>profile.yaml</code> من حقائق العتاد. كل الصفوف متحقق منها على المحاكيات؛ وتبقى حقائق العتاد موسومة <code>UNVERIFIED</code> حتى قياسها على سيليكون حقيقي.</p>
+    <p class="eyebrow reveal">الأجهزة المُتحقَّق منها</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">محاكاة اليوم، واستعداد للسيليكون</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:32px">كل لوحة هي مجلد يحتوي <code>profile.yaml</code> بحقائق العتاد. جميع الصفوف مُتحقَّق منها على المحاكيات، وتبقى حقائق العتاد موسومة <code>UNVERIFIED</code> حتى تُقاس على سيليكون حقيقي.</p>
     <div class="table-wrap reveal reveal-d2">
       <table class="boards">
         <thead>
@@ -390,21 +386,21 @@ xtask demo: PASS — write → rollback → data restored
         </tbody>
       </table>
     </div>
-    <p class="body reveal" style="margin-top:20px;font-size:14.5px">نقل جهاز جديد هو مجلد واحد تحت <code>boards/</code> — <code>gl device new</code> يبني الهيكل وحزمة المطابقة تقيّمه بنفس الفحوصات.</p>
+    <p class="body reveal" style="margin-top:20px;font-size:14.5px">نقل جهاز جديد يعني مجلدًا واحدًا تحت <code>boards/</code> — ينشئ <code>gl device new</code> الهيكل، وتقيّمه حزمة المطابقة بالفحوصات نفسها.</p>
   </section>
 
   <!-- Docs + footer -->
   <section class="section section-tight">
     <p class="eyebrow reveal">الوثائق</p>
-    <h2 class="h2 reveal reveal-d1" style="margin-bottom:32px">كل شيء مكتوب</h2>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:32px">كل شيء موثّق</h2>
     <div class="doc-links reveal reveal-d2">
-      <a class="doc-link" href="../01-architecture.md">البنية<small>مراحل الإقلاع والطبقات ونموذج الحمولة</small></a>
+      <a class="doc-link" href="../01-architecture.md">البنية<small>مراحل الإقلاع والطبقات ونموذج الـ payload</small></a>
       <a class="doc-link" href="../03-building.md">البناء والتشغيل<small>المتطلبات والبناء لكل لوحة والمحاكيات</small></a>
-      <a class="doc-link" href="../05-device-porting.md">نقل الأجهزة<small>النقل إلى جهاز جديد خطوة بخطوة</small></a>
+      <a class="doc-link" href="../05-device-porting.md">نقل الأجهزة<small>نقل جهاز جديد خطوة بخطوة</small></a>
       <a class="doc-link" href="../06-device-profile-reference.md">مرجع الملف التعريفي<small>كل حقل وقاعدة في profile.yaml</small></a>
       <a class="doc-link" href="../07-gl-link-and-host-tools.md">GL-Link وأدوات المضيف<small>مواصفة البروتوكول ومرجع أوامر gl</small></a>
       <a class="doc-link" href="../09-security-model.md">نموذج الأمان<small>نموذج التهديد والتحقق وحدود الضمانات</small></a>
-      <a class="doc-link" href="../10-design-decisions.md">القرارات التصميمية<small>السياق والاختيار والعواقب</small></a>
+      <a class="doc-link" href="../10-design-decisions.md">القرارات التصميمية<small>السياق والقرار والتبعات</small></a>
       <a class="doc-link" href="../12-glossary.md">المسرد<small>مصطلحات ثنائية اللغة</small></a>
     </div>
   </section>
@@ -413,7 +409,7 @@ xtask demo: PASS — write → rollback → data restored
 
 <footer class="footer">
   <div>
-    <p><strong>GhostLoom</strong> — Apache-2.0 · مكتوب بلغة Rust‏ (<code>core</code>/<code>alloc</code> فقط في الـ firmware). كل التحقق حتى الآن أُجري على المحاكيات (نماذج أجهزة QEMU ومنصة Versal الافتراضية ونماذج برمجية على المضيف)؛ <strong>لم يُختبر أي جهاز فعلي.</strong> تشغيل حمولة إقلاع على عتاد حقيقي قد يمحو أو يفسد أقسام البرنامج الثابت — الاستخدام على مسؤوليتك.</p>
+    <p><img class="footer-mark" src="../assets/mark.webp" alt="" width="30" height="30"><strong>GhostLoom</strong> — Apache-2.0 · مكتوب بلغة Rust ‏(<code>core</code>/<code>alloc</code> فقط في الـ firmware). كل التحقق حتى الآن أُجري على المحاكيات (نماذج أجهزة QEMU، منصة Versal الافتراضية، ونماذج برمجية على المضيف)، ولم يُختبر أي جهاز فعلي. تشغيل برنامج إقلاع على عتاد حقيقي قد يمحو أقسام البرنامج الثابت أو يفسدها — الاستخدام على مسؤوليتك.</p>
   </div>
   <nav aria-label="التذييل">
     <a href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>

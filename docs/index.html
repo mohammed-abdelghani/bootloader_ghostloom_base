@@ -24,13 +24,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230071e3'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 
 <header class="nav">
-  <a class="nav-brand" href="#top"><span class="dot" aria-hidden="true"></span>GhostLoom</a>
+  <a class="nav-brand" href="#top"><img class="brand-mark" src="assets/mark.webp" alt="" width="22" height="22">GhostLoom</a>
   <nav aria-label="Primary">
     <ul class="nav-links" data-nav-links>
       <li><a href="#features">Features</a></li>
@@ -67,10 +67,6 @@
       <span>aarch64 · riscv64</span>
       <span>Simulator-verified</span>
     </div>
-    <figure class="hero-demo reveal reveal-d2">
-      <img src="assets/demo.gif" alt="GhostLoom animated mark" loading="lazy" decoding="async">
-      <figcaption>GhostLoom — animated mark</figcaption>
-    </figure>
   </section>
 
   <!-- Problem statement -->
@@ -418,7 +414,7 @@ xtask demo: PASS — write → rollback → data restored
 
 <footer class="footer">
   <div>
-    <p><strong>GhostLoom</strong> — Apache-2.0 · written in Rust (<code>core</code>/<code>alloc</code> only in firmware). All verification to date was performed on simulators (QEMU machine models, the Versal virtual platform, and host-side software models); <strong>no physical device has been tested.</strong> Running a bootloader payload on real hardware can erase or corrupt firmware partitions — use at your own risk.</p>
+    <p><img class="footer-mark" src="assets/mark.webp" alt="" width="30" height="30"><strong>GhostLoom</strong> — Apache-2.0 · written in Rust (<code>core</code>/<code>alloc</code> only in firmware). All verification to date was performed on simulators (QEMU machine models, the Versal virtual platform, and host-side software models); <strong>no physical device has been tested.</strong> Running a bootloader payload on real hardware can erase or corrupt firmware partitions — use at your own risk.</p>
   </div>
   <nav aria-label="Footer">
     <a href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>
