@@ -150,10 +150,10 @@ fn main() -> ExitCode {
         Some("patterns") => cmd_patterns(&args[1..]),
         Some("boot-prep") => cmd_boot_prep(&args[1..]),
         Some("dry-run") => cmd_dry_run(&args[1..]),
-        Some("session") => cmd_session(&args[1..]),
+        Some("session") => session_cmd::cmd_session(&args[1..]),
         Some("console") => cmd_console(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
-        Some("duel") => cmd_duel(&args[1..]),
+        Some("duel") => session_cmd::cmd_duel(&args[1..]),
         Some("doctor") => cmd_doctor(&args[1..]),
         Some("policy") => cmd_policy(&args[1..]),
         Some("companion") => cmd_companion(&args[1..]),
@@ -194,7 +194,7 @@ fn usage() -> ExitCode {
 
 /// One-line stderr failure: `✗ gl <cmd>: <message>` (docs/07-gl-link-and-host-tools.md: the message
 /// names the cause; commands add the next step themselves).
-fn fail(cmd: &str, msg: &str) -> ExitCode {
+pub(crate) fn fail(cmd: &str, msg: &str) -> ExitCode {
     eprintln!("{}", ui::err_line(&Palette::stderr(), cmd, msg));
     ExitCode::FAILURE
 }
@@ -702,7 +702,7 @@ fn cmd_patterns(args: &[String]) -> ExitCode {
     ExitCode::FAILURE // matches found = developer attention needed
 }
 
-fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+pub(crate) fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == flag)
         .and_then(|i| args.get(i + 1))
@@ -1018,229 +1018,6 @@ fn cmd_dry_run(args: &[String]) -> ExitCode {
     out.push_str(&p.ok_bold(&format!("{SYM_OK} dry-run — no boot performed")));
     println!("{out}");
     ExitCode::SUCCESS
-}
-
-/// `gl session ls|show|export` — local `.ghost` package management
-/// (docs/07-gl-link-and-host-tools.md). `replay` is refused loudly until the GL-Link device
-/// session loop exists.
-fn cmd_session(args: &[String]) -> ExitCode {
-    const CMD: &str = "session";
-    // Positional args only: skip"--session-dir" and its value.
-    let mut pos: Vec<&str> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == "--session-dir" {
-            i += 2;
-            continue;
-        }
-        if args[i].starts_with("--") {
-            i += 1;
-            continue;
-        }
-        pos.push(args[i].as_str());
-        i += 1;
-    }
-    let flag_dir = arg_value(args, "--session-dir");
-    let json = args.iter().any(|a| a == "--json");
-    match pos.first().copied() {
-        Some("ls") => {
-            let dir = pos.get(1).copied().or(flag_dir).unwrap_or("sessions");
-            cmd_session_ls(dir, json)
-        }
-        Some("show") => match pos.get(1) {
-            Some(t) => cmd_session_show(t, json),
-            None => fail(CMD, "show needs a session dir or manifest.yaml"),
-        },
-        Some("export") => match (pos.get(1), pos.get(2)) {
-            (Some(s), Some(d)) => cmd_session_export(s, d),
-            _ => fail(CMD, "export needs <src> <dst>"),
-        },
-        Some("replay") => match pos.get(1) {
-            Some(dir) => cmd_session_replay(dir, args),
-            None => fail(CMD, "replay needs a recorded session dir"),
-        },
-        _ => fail(
-            CMD,
-            "usage: gl session ls|show|export|replay [dir] [--link SPEC]",
-        ),
-    }
-}
-
-fn cmd_session_ls(dir: &str, json: bool) -> ExitCode {
-    const CMD: &str = "session";
-    let rows = match session_cmd::list_sessions(std::path::Path::new(dir)) {
-        Ok(r) => r,
-        Err(e) => return fail(CMD, &e),
-    };
-    if json {
-        println!("{}", session_cmd::rows_json(&rows));
-        return ExitCode::SUCCESS;
-    }
-    let p = Palette::stdout();
-    let mut out = String::new();
-    out.push_str(&ui::rule(&p, &format!("session ls · {dir}")));
-    out.push('\n');
-    if rows.is_empty() {
-        out.push_str(&p.dim(&format!("{SYM_BULLET} no sessions under '{dir}'\n")));
-    }
-    for r in &rows {
-        if let Some(e) = &r.error {
-            out.push_str(&format!(
-                "  {} {} {}\n",
-                ui::badge(&p, Sev::Warn),
-                p.accent(&r.name),
-                p.dim(&format!("— manifest error: {e}"))
-            ));
-            continue;
-        }
-        let id8: String = r.session_id.chars().take(8).collect();
-        out.push_str(&format!(
-            "  {:<28} {:<10} {:<10} {:<8} {}\n",
-            p.accent(&r.name),
-            p.dim(if id8.is_empty() { "-" } else { &id8 }),
-            p.accent(&r.board),
-            p.dim(&r.exposure),
-            p.dim(&r.created)
-        ));
-        out.push_str(&format!(
-            "      {} {}\n",
-            p.dim("outcome"),
-            if r.outcome.is_empty() {
-                p.dim("—")
-            } else {
-                p.accent(&r.outcome)
-            }
-        ));
-    }
-    println!("{out}");
-    ExitCode::SUCCESS
-}
-
-fn cmd_session_show(target: &str, json: bool) -> ExitCode {
-    const CMD: &str = "session";
-    let dir = session_cmd::session_dir(target);
-    let info = match session_cmd::load_manifest(&session_cmd::manifest_in(&dir)) {
-        Ok(i) => i,
-        Err(e) => {
-            return fail(
-                CMD,
-                &format!("{}: {e}", session_cmd::manifest_in(&dir).display()),
-            );
-        }
-    };
-    if json {
-        println!("{}", session_cmd::info_json(&info));
-        return ExitCode::SUCCESS;
-    }
-    let p = Palette::stdout();
-    let mut out = String::new();
-    out.push_str(&ui::rule(&p, &format!("session show · {}", dir.display())));
-    out.push('\n');
-    let kv = |out: &mut String, k: &str, v: &str| {
-        out.push_str(&ui::kv(&p, k, &p.accent(v)));
-        out.push('\n');
-    };
-    kv(&mut out, "session_id", &info.session_id);
-    kv(&mut out, "created", &info.created);
-    kv(&mut out, "board", &info.board);
-    kv(&mut out, "profile_hash", &info.profile_hash);
-    kv(&mut out, "ghostloom_version", &info.ghostloom_version);
-    kv(&mut out, "guard.levels", &info.guard_levels.join(","));
-    kv(&mut out, "exposure", &info.exposure);
-    kv(&mut out, "cmdline", &info.cmdline);
-    if let Some(o) = &info.outcome {
-        kv(&mut out, "outcome", o);
-    }
-    if !info.images.is_empty() {
-        out.push_str(&ui::kv(&p, "images", ""));
-        out.push('\n');
-        for (name, size, sha) in &info.images {
-            out.push_str(&format!(
-                "    {} {} ({} B, sha256 {})\n",
-                p.dim("-"),
-                p.accent(name),
-                size,
-                p.dim(sha)
-            ));
-        }
-    }
-    if !info.pre_verify.is_empty() {
-        out.push_str(&ui::kv(&p, "pre_verify", ""));
-        out.push('\n');
-        for (part, crc) in &info.pre_verify {
-            out.push_str(&format!(
-                "    {} {} {}\n",
-                p.dim("-"),
-                p.accent(part),
-                p.dim(crc)
-            ));
-        }
-    }
-    if let Some((result, details)) = &info.post_verify {
-        out.push_str(&ui::kv(&p, "post_verify", &p.accent(result)));
-        out.push('\n');
-        for d in details {
-            out.push_str(&ui::bullet(&p, d));
-            out.push('\n');
-        }
-    }
-    if !info.timeline.is_empty() {
-        out.push_str(&ui::kv(&p, "timeline_ms", ""));
-        out.push('\n');
-        for (ev, ms) in &info.timeline {
-            out.push_str(&format!(
-                "    {} {}\n",
-                p.accent(ev),
-                p.dim(&ms.to_string())
-            ));
-        }
-    }
-    println!("{out}");
-    ExitCode::SUCCESS
-}
-
-fn cmd_session_export(src: &str, dst: &str) -> ExitCode {
-    const CMD: &str = "session";
-    match session_cmd::export_session(std::path::Path::new(src), std::path::Path::new(dst)) {
-        Ok(n) => {
-            let p = Palette::stdout();
-            let mut out = String::new();
-            out.push_str(&ui::rule(&p, &format!("session export · {src} → {dst}")));
-            out.push('\n');
-            out.push_str(&ui::step(&p, Sev::Ok, "files", &n.to_string()));
-            out.push('\n');
-            out.push_str(&p.ok_bold(&format!("{SYM_OK} exported {n} file(s)")));
-            println!("{out}");
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(CMD, &e),
-    }
-}
-
-/// `gl session replay <dir> --link <spec> [--timeout SECS]` — re-run a
-/// recorded session (`gl run --record DIR`) on a device: handshake,
-/// SESSION_OPEN with the manifest's cmdline/exposure/guards, upload the
-/// recorded images, SESSION_CLOSE (docs/07-gl-link-and-host-tools.md).
-fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
-    const CMD: &str = "session";
-    let Some(link) = arg_value(args, "--link") else {
-        return fail(
-            CMD,
-            "replay needs --link <tcp:host:port|uart:...|usb[:path]>",
-        );
-    };
-    let secs = arg_value(args, "--timeout")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(30);
-    let d = session_cmd::session_dir(dir);
-    match session_cmd::replay_session(&d, link, secs) {
-        Ok(msg) => {
-            let p = Palette::stdout();
-            println!("{}", p.ok_bold(&format!("{SYM_OK} {msg}")));
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(CMD, &e),
-    }
 }
 
 /// `gl ci` — CI mode (docs/07-gl-link-and-host-tools.md): run a session, watch the guest console
@@ -2293,32 +2070,6 @@ fn cmd_patch(args: &[String]) -> ExitCode {
         println!("{o}");
     }
     ExitCode::SUCCESS
-}
-
-/// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
-/// sessions plus an events.log diff (docs/07-gl-link-and-host-tools.md, phase 3).
-fn cmd_duel(args: &[String]) -> ExitCode {
-    const CMD: &str = "duel";
-    let (Some(a), Some(b)) = (args.first(), args.get(1)) else {
-        return fail(CMD, "duel needs two session dirs: gl duel <A> <B>");
-    };
-    let da = session_cmd::session_dir(a);
-    let db = session_cmd::session_dir(b);
-    match session_cmd::duel_sessions(&da, &db) {
-        Ok(diff) => {
-            let p = Palette::stdout();
-            let mut out = String::new();
-            out.push_str(&ui::rule(
-                &p,
-                &format!("duel · {} vs {}", da.display(), db.display()),
-            ));
-            out.push('\n');
-            out.push_str(&diff);
-            println!("{out}");
-            ExitCode::SUCCESS
-        }
-        Err(e) => fail(CMD, &e),
-    }
 }
 
 /// `gl console --link <spec> [--timeout SECS]` — handshake then stream
