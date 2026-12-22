@@ -1,12 +1,14 @@
-//! `gl session ls|show|export` — local session-package management
-//! (docs/07-gl-link-and-host-tools.md). The manifest is parsed host-side with the profile
-//! YAML-subset parser (`gl_profile::yaml`, std only — the firmware never
-//! sees YAML). `replay` needs the GL-Link device session and is refused in
-//! `main.rs` until that loop lands.
+//! `gl session ls|show|export|replay` + `gl duel` — session-package
+//! management and the command entry points (docs/07-gl-link-and-host-tools.md).
+//! The manifest is parsed host-side with the profile YAML-subset parser
+//! (`gl_profile::yaml`, std only — the firmware never sees YAML).
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use gl_profile::value::Value;
+
+use crate::ui::{self, Palette, SYM_BULLET, SYM_OK, Sev};
 
 /// One row of `gl session ls`.
 #[derive(Debug)]
@@ -576,6 +578,256 @@ pub fn info_json(info: &ManifestInfo) -> String {
         },
         tl.join(",")
     )
+}
+
+// ---------------------------------------------------------------------------
+// Command entry points (`gl session …`, `gl duel …`) — UI wrappers over the
+// helpers above; dispatched from main.rs.
+// ---------------------------------------------------------------------------
+
+/// `gl session ls|show|export` — local `.ghost` package management
+/// (docs/07-gl-link-and-host-tools.md).
+pub fn cmd_session(args: &[String]) -> ExitCode {
+    const CMD: &str = "session";
+    // Positional args only: skip"--session-dir" and its value.
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--session-dir" {
+            i += 2;
+            continue;
+        }
+        if args[i].starts_with("--") {
+            i += 1;
+            continue;
+        }
+        pos.push(args[i].as_str());
+        i += 1;
+    }
+    let flag_dir = crate::arg_value(args, "--session-dir");
+    let json = args.iter().any(|a| a == "--json");
+    match pos.first().copied() {
+        Some("ls") => {
+            let dir = pos.get(1).copied().or(flag_dir).unwrap_or("sessions");
+            cmd_session_ls(dir, json)
+        }
+        Some("show") => match pos.get(1) {
+            Some(t) => cmd_session_show(t, json),
+            None => crate::fail(CMD, "show needs a session dir or manifest.yaml"),
+        },
+        Some("export") => match (pos.get(1), pos.get(2)) {
+            (Some(s), Some(d)) => cmd_session_export(s, d),
+            _ => crate::fail(CMD, "export needs <src> <dst>"),
+        },
+        Some("replay") => match pos.get(1) {
+            Some(dir) => cmd_session_replay(dir, args),
+            None => crate::fail(CMD, "replay needs a recorded session dir"),
+        },
+        _ => crate::fail(
+            CMD,
+            "usage: gl session ls|show|export|replay [dir] [--link SPEC]",
+        ),
+    }
+}
+
+fn cmd_session_ls(dir: &str, json: bool) -> ExitCode {
+    const CMD: &str = "session";
+    let rows = match list_sessions(std::path::Path::new(dir)) {
+        Ok(r) => r,
+        Err(e) => return crate::fail(CMD, &e),
+    };
+    if json {
+        println!("{}", rows_json(&rows));
+        return ExitCode::SUCCESS;
+    }
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("session ls · {dir}")));
+    out.push('\n');
+    if rows.is_empty() {
+        out.push_str(&p.dim(&format!("{SYM_BULLET} no sessions under '{dir}'\n")));
+    }
+    for r in &rows {
+        if let Some(e) = &r.error {
+            out.push_str(&format!(
+                "  {} {} {}\n",
+                ui::badge(&p, Sev::Warn),
+                p.accent(&r.name),
+                p.dim(&format!("— manifest error: {e}"))
+            ));
+            continue;
+        }
+        let id8: String = r.session_id.chars().take(8).collect();
+        out.push_str(&format!(
+            "  {:<28} {:<10} {:<10} {:<8} {}\n",
+            p.accent(&r.name),
+            p.dim(if id8.is_empty() { "-" } else { &id8 }),
+            p.accent(&r.board),
+            p.dim(&r.exposure),
+            p.dim(&r.created)
+        ));
+        out.push_str(&format!(
+            "      {} {}\n",
+            p.dim("outcome"),
+            if r.outcome.is_empty() {
+                p.dim("—")
+            } else {
+                p.accent(&r.outcome)
+            }
+        ));
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+fn cmd_session_show(target: &str, json: bool) -> ExitCode {
+    const CMD: &str = "session";
+    let dir = session_dir(target);
+    let info = match load_manifest(&manifest_in(&dir)) {
+        Ok(i) => i,
+        Err(e) => {
+            return crate::fail(CMD, &format!("{}: {e}", manifest_in(&dir).display()));
+        }
+    };
+    if json {
+        println!("{}", info_json(&info));
+        return ExitCode::SUCCESS;
+    }
+    let p = Palette::stdout();
+    let mut out = String::new();
+    out.push_str(&ui::rule(&p, &format!("session show · {}", dir.display())));
+    out.push('\n');
+    let kv = |out: &mut String, k: &str, v: &str| {
+        out.push_str(&ui::kv(&p, k, &p.accent(v)));
+        out.push('\n');
+    };
+    kv(&mut out, "session_id", &info.session_id);
+    kv(&mut out, "created", &info.created);
+    kv(&mut out, "board", &info.board);
+    kv(&mut out, "profile_hash", &info.profile_hash);
+    kv(&mut out, "ghostloom_version", &info.ghostloom_version);
+    kv(&mut out, "guard.levels", &info.guard_levels.join(","));
+    kv(&mut out, "exposure", &info.exposure);
+    kv(&mut out, "cmdline", &info.cmdline);
+    if let Some(o) = &info.outcome {
+        kv(&mut out, "outcome", o);
+    }
+    if !info.images.is_empty() {
+        out.push_str(&ui::kv(&p, "images", ""));
+        out.push('\n');
+        for (name, size, sha) in &info.images {
+            out.push_str(&format!(
+                "    {} {} ({} B, sha256 {})\n",
+                p.dim("-"),
+                p.accent(name),
+                size,
+                p.dim(sha)
+            ));
+        }
+    }
+    if !info.pre_verify.is_empty() {
+        out.push_str(&ui::kv(&p, "pre_verify", ""));
+        out.push('\n');
+        for (part, crc) in &info.pre_verify {
+            out.push_str(&format!(
+                "    {} {} {}\n",
+                p.dim("-"),
+                p.accent(part),
+                p.dim(crc)
+            ));
+        }
+    }
+    if let Some((result, details)) = &info.post_verify {
+        out.push_str(&ui::kv(&p, "post_verify", &p.accent(result)));
+        out.push('\n');
+        for d in details {
+            out.push_str(&ui::bullet(&p, d));
+            out.push('\n');
+        }
+    }
+    if !info.timeline.is_empty() {
+        out.push_str(&ui::kv(&p, "timeline_ms", ""));
+        out.push('\n');
+        for (ev, ms) in &info.timeline {
+            out.push_str(&format!(
+                "    {} {}\n",
+                p.accent(ev),
+                p.dim(&ms.to_string())
+            ));
+        }
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
+}
+
+fn cmd_session_export(src: &str, dst: &str) -> ExitCode {
+    const CMD: &str = "session";
+    match export_session(std::path::Path::new(src), std::path::Path::new(dst)) {
+        Ok(n) => {
+            let p = Palette::stdout();
+            let mut out = String::new();
+            out.push_str(&ui::rule(&p, &format!("session export · {src} → {dst}")));
+            out.push('\n');
+            out.push_str(&ui::step(&p, Sev::Ok, "files", &n.to_string()));
+            out.push('\n');
+            out.push_str(&p.ok_bold(&format!("{SYM_OK} exported {n} file(s)")));
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => crate::fail(CMD, &e),
+    }
+}
+
+/// `gl session replay <dir> --link <spec> [--timeout SECS]` — re-run a
+/// recorded session (`gl run --record DIR`) on a device: handshake,
+/// SESSION_OPEN with the manifest's cmdline/exposure/guards, upload the
+/// recorded images, SESSION_CLOSE (docs/07-gl-link-and-host-tools.md).
+fn cmd_session_replay(dir: &str, args: &[String]) -> ExitCode {
+    const CMD: &str = "session";
+    let Some(link) = crate::arg_value(args, "--link") else {
+        return crate::fail(
+            CMD,
+            "replay needs --link <tcp:host:port|uart:...|usb[:path]>",
+        );
+    };
+    let secs = crate::arg_value(args, "--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(30);
+    let d = session_dir(dir);
+    match replay_session(&d, link, secs) {
+        Ok(msg) => {
+            let p = Palette::stdout();
+            println!("{}", p.ok_bold(&format!("{SYM_OK} {msg}")));
+            ExitCode::SUCCESS
+        }
+        Err(e) => crate::fail(CMD, &e),
+    }
+}
+
+/// `gl duel <dirA> <dirB>` — field-by-field comparison of two recorded
+/// sessions plus an events.log diff (docs/07-gl-link-and-host-tools.md, phase 3).
+pub fn cmd_duel(args: &[String]) -> ExitCode {
+    const CMD: &str = "duel";
+    let (Some(a), Some(b)) = (args.first(), args.get(1)) else {
+        return crate::fail(CMD, "duel needs two session dirs: gl duel <A> <B>");
+    };
+    let da = session_dir(a);
+    let db = session_dir(b);
+    match duel_sessions(&da, &db) {
+        Ok(diff) => {
+            let p = Palette::stdout();
+            let mut out = String::new();
+            out.push_str(&ui::rule(
+                &p,
+                &format!("duel · {} vs {}", da.display(), db.display()),
+            ));
+            out.push('\n');
+            out.push_str(&diff);
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => crate::fail(CMD, &e),
+    }
 }
 
 #[cfg(test)]
