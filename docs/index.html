@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GhostLoom — Rust no_std bootloader payload</title>
+<meta name="description" content="GhostLoom is an open-source Rust no_std bootloader payload with RAM-only checkpoints, rollback, and I/O trace and replay. Verified on QEMU and software simulators.">
+<link rel="canonical" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<link rel="alternate" hreflang="en" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<link rel="alternate" hreflang="ar" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
+<link rel="alternate" hreflang="x-default" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GhostLoom">
+<meta property="og:title" content="GhostLoom — Rust no_std bootloader payload">
+<meta property="og:description" content="RAM-only checkpoints, rollback, and I/O trace and replay for guarded boot experiments. Verified on simulators.">
+<meta property="og:url" content="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ar_SA">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230071e3'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="nav">
+  <a class="nav-brand" href="#top"><span class="dot" aria-hidden="true"></span>GhostLoom</a>
+  <nav aria-label="Primary">
+    <ul class="nav-links" data-nav-links>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#quickstart">Quick start</a></li>
+      <li><a href="#architecture">Architecture</a></li>
+      <li><a href="#boards">Boards</a></li>
+      <li><a href="01-architecture.md">Docs</a></li>
+    </ul>
+  </nav>
+  <div class="nav-actions">
+    <a class="icon-btn" href="ar/index.html" hreflang="ar" lang="ar" aria-label="العربية">ع</a>
+    <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle theme">
+      <span data-theme-icon aria-hidden="true">☾</span>
+    </button>
+    <a class="btn btn-primary" style="padding:8px 18px;font-size:14px" href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>
+    <button class="nav-burger" type="button" data-nav-toggle aria-expanded="false" aria-label="Menu">☰</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- Hero -->
+  <section class="hero" id="top">
+    <p class="eyebrow reveal">Open-source · Rust · no_std</p>
+    <h1 class="h-display reveal reveal-d1">Ghost<span class="gradient-text">Loom</span></h1>
+    <p class="lede reveal reveal-d2">A bootloader payload that makes every boot experiment reversible — checkpoints, rollback, and replay, entirely in RAM.</p>
+    <div class="hero-actions reveal reveal-d2">
+      <a class="btn btn-primary" href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">View on GitHub</a>
+      <a class="btn btn-ghost" href="#quickstart">Quick start</a>
+    </div>
+    <div class="hero-badges reveal reveal-d2">
+      <span>Apache-2.0</span>
+      <span>aarch64 · riscv64</span>
+      <span>Simulator-verified</span>
+    </div>
+  </section>
+
+  <!-- Problem statement -->
+  <section class="statement">
+    <p class="eyebrow reveal">The problem</p>
+    <h2 class="h-display reveal reveal-d1">Experimenting on a boot chain is risky.<br>GhostLoom makes every experiment reversible.</h2>
+    <p class="lede reveal reveal-d2">A bad kernel, DTB, or experiment can leave a device unbootable. GhostLoom boots the stock images by default and runs experiments inside guarded, checkpointed sessions that roll back cleanly.</p>
+  </section>
+
+  <!-- Feature 1: checkpoints & rollback -->
+  <section class="section" id="features">
+    <div class="feature reveal">
+      <div>
+        <p class="eyebrow">Ghost layer</p>
+        <h2 class="h1">Checkpoints and rollback</h2>
+        <p class="lede">RAM-only copy-on-write checkpoints let a session snapshot its working state, diverge freely, and return to the exact checkpoint afterwards — no storage writes unless a session explicitly asks for them.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#2997ff"/><stop offset="1" stop-color="#7d4dff"/>
+            </linearGradient>
+          </defs>
+          <!-- timeline -->
+          <line x1="20" y1="150" x2="300" y2="150" stroke="currentColor" stroke-opacity="0.15" stroke-width="2"/>
+          <!-- checkpoint -->
+          <circle cx="70" cy="150" r="10" fill="none" stroke="url(#g1)" stroke-width="3"/>
+          <circle cx="70" cy="150" r="4" fill="url(#g1)"/>
+          <text x="70" y="180" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">checkpoint</text>
+          <!-- writes -->
+          <rect x="120" y="120" width="34" height="30" rx="6" fill="url(#g1)" opacity="0.9"/>
+          <rect x="165" y="105" width="34" height="45" rx="6" fill="url(#g1)" opacity="0.65"/>
+          <rect x="210" y="95" width="34" height="55" rx="6" fill="url(#g1)" opacity="0.45"/>
+          <text x="190" y="80" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">experiment</text>
+          <!-- rollback arrow -->
+          <path d="M255 60 C 200 20, 110 30, 78 118" fill="none" stroke="#ff6482" stroke-width="2.5" stroke-dasharray="5 5"/>
+          <path d="M78 118 l-8 -2 M78 118 l2 -8" stroke="#ff6482" stroke-width="2.5" fill="none"/>
+          <text x="255" y="45" text-anchor="end" font-size="11" fill="#ff6482" font-family="inherit">rollback</text>
+          <!-- restored -->
+          <rect x="270" y="120" width="30" height="30" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5"/>
+          <text x="285" y="180" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">restored</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Feature 2: I/O trace & replay (dark) -->
+  <section class="section section-dark">
+    <div class="feature flip reveal">
+      <div>
+        <p class="eyebrow">Ghost layer</p>
+        <h2 class="h1">I/O trace and replay</h2>
+        <p class="lede">Every storage access in a session can be recorded as a deterministic trace and replayed against a backing image — reproducing a failure without guessing which block went wrong.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <rect x="30" y="30" width="110" height="160" rx="12" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.5"/>
+          <text x="85" y="52" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.6" font-family="inherit">trace</text>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="currentColor" fill-opacity="0.75">
+            <text x="42" y="75">R  lba=0x1f40</text>
+            <text x="42" y="95">W  lba=0x2200</text>
+            <text x="42" y="115">R  lba=0x1f40</text>
+            <text x="42" y="135">W  lba=0x3100</text>
+            <text x="42" y="155">F  sync</text>
+            <text x="42" y="175">…</text>
+          </g>
+          <path d="M150 110 h 40" stroke="currentColor" stroke-opacity="0.4" stroke-width="2"/>
+          <path d="M186 110 l-8 -4 v8 z" fill="currentColor" fill-opacity="0.4"/>
+          <rect x="196" y="30" width="96" height="160" rx="12" fill="none" stroke="#2997ff" stroke-opacity="0.6" stroke-width="1.5"/>
+          <text x="244" y="52" text-anchor="middle" font-size="11" fill="#2997ff" font-family="inherit">replay</text>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="currentColor" fill-opacity="0.75">
+            <text x="208" y="75">R  lba=0x1f40</text>
+            <text x="208" y="95">W  lba=0x2200</text>
+            <text x="208" y="115">R  lba=0x1f40</text>
+            <text x="208" y="135">W  lba=0x3100</text>
+            <text x="208" y="155">F  sync</text>
+            <text x="208" y="175">✓ same</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Feature 3: guard layer -->
+  <section class="section">
+    <div class="feature reveal">
+      <div>
+        <p class="eyebrow">Guard layer</p>
+        <h2 class="h1">Fail-closed verification</h2>
+        <p class="lede">G0–G3 cumulative guard stages verify what the bootloader inherits: pre/post CRC-32C verification of declared storage, device-tree filtering, and honest <code>UNVERIFIED</code> gating — a failed check closes the session instead of guessing.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <path d="M160 40 L240 70 V125 C240 165 160 195 160 195 C160 195 80 165 80 125 V70 Z"
+                fill="none" stroke="url(#g1)" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M115 115 l30 30 60 -65" fill="none" stroke="url(#g1)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="10" fill="currentColor" fill-opacity="0.6">
+            <text x="160" y="30" text-anchor="middle">G0 pre-verify</text>
+            <text x="160" y="205" text-anchor="middle">G3 stage-2 monitor</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bento: secondary features -->
+  <section class="section section-tight" id="bento">
+    <p class="eyebrow reveal">Also inside</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:40px">A complete bring-up toolchain</h2>
+    <div class="bento">
+      <div class="tile wide reveal">
+        <div class="tile-icon" aria-hidden="true">⇄</div>
+        <h3>GL-Link protocol</h3>
+        <p>COBS-framed, CRC32C-protected binary protocol over UART, USB CDC, or TCP. Channels, sessions, and a versioned message set shared by firmware and host.</p>
+      </div>
+      <div class="tile wide reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">≡</div>
+        <h3>Device profiles as data</h3>
+        <p>A board is a <code>profile.yaml</code> compiled to a binary <code>.glp</code>. No board constants live in core crates — porting a device never touches shared code.</p>
+      </div>
+      <div class="tile half reveal">
+        <div class="tile-icon" aria-hidden="true">✓</div>
+        <h3>Conformance suite</h3>
+        <p>The same C-01…C-11 checks run against every simulated device — capability degradation is tested, not assumed.</p>
+      </div>
+      <div class="tile half reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">✚</div>
+        <h3>The <code>gl</code> CLI</h3>
+        <p>Sessions, replay, doctor, bisect, web console, boot advice, board passport — a thin client over GL-Link.</p>
+      </div>
+      <div class="tile half reveal">
+        <div class="tile-icon" aria-hidden="true">▣</div>
+        <h3>Black Box logging</h3>
+        <p>A circular, CRC-protected crash log survives the failure it records — recovered on next boot, wiped safely on corruption.</p>
+      </div>
+      <div class="tile half reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">◉</div>
+        <h3>gl-simdev</h3>
+        <p>A host-side software device model with injectable faults — timeouts, corrupt images, disconnects, storage errors.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Terminal quick start -->
+  <section class="section section-dark" id="quickstart">
+    <div style="max-width:760px;margin:0 auto;text-align:center">
+      <p class="eyebrow reveal">Quick start</p>
+      <h2 class="h1 reveal reveal-d1">From clone to demo in minutes</h2>
+      <p class="lede reveal reveal-d2" style="margin-left:auto;margin-right:auto">Rust 1.99.1 (pinned), Python 3 for asset tooling, and QEMU for the simulator suites.</p>
+    </div>
+    <div class="terminal-wrap reveal reveal-d2" style="margin-top:40px">
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <button class="copy-btn" type="button" data-copy="#qs" data-copy-label="Copy" data-copied-label="Copied">Copy</button>
+        </div>
+<pre id="qs"><span class="c-cmt"># the demo: write, rollback, data restored — end to end</span>
+<span class="c-cmd">$</span> make demo
+GK.demo.changed ok
+GK.demo.restored ok
+xtask demo: PASS — write → rollback → data restored
+
+<span class="c-cmt"># build and boot the reference board</span>
+<span class="c-cmd">$</span> cargo xtask build --board qemu-virt-aarch64
+<span class="c-cmd">$</span> cargo xtask qemu  --board qemu-virt-aarch64
+<span class="c-cmt"># → prints "GhostLoom payload up" and stage markers</span>
+
+<span class="c-cmt"># unit + integration tests</span>
+<span class="c-cmd">$</span> cargo test --workspace
+
+<span class="c-cmt"># conformance checks C-01…C-11</span>
+<span class="c-cmd">$</span> cargo xtask conformance --device qemu-virt-aarch64</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Architecture -->
+  <section class="section" id="architecture">
+    <p class="eyebrow reveal">Architecture</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">Layered firmware, thin board glue</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:40px">The device profile supplies every concrete address and capability, so no board constant lives in a core crate. The same GL-Link protocol connects host tools to the payload.</p>
+    <div class="arch reveal reveal-d2">
+      <svg viewBox="0 0 960 380" role="img" aria-label="GhostLoom architecture: host tools connect over GL-Link to the layered firmware payload, which hands off to the guest kernel">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/>
+          </marker>
+        </defs>
+        <style>
+          .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+          .box-h { fill: var(--accent-soft); stroke: var(--accent); stroke-opacity: .4; }
+          .lbl { font-size: 14px; font-weight: 600; fill: var(--ink); }
+          .sub { font-size: 11px; fill: var(--ink-soft); }
+          .ln { stroke: var(--ink-faint); stroke-width: 1.8; fill: none; }
+          .ln-soft { stroke: var(--line); stroke-width: 1.5; fill: none; }
+          .grp { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 5; rx: 18; }
+          .grp-t { font-size: 12px; font-weight: 700; letter-spacing: .08em; fill: var(--ink-faint); }
+        </style>
+
+        <!-- HOST group -->
+        <rect class="grp" x="30" y="60" width="240" height="260" rx="18"/>
+        <text class="grp-t" x="50" y="88">HOST</text>
+        <rect class="box box-h" x="50" y="105" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="128" text-anchor="middle">gl — CLI</text>
+        <text class="sub" x="150" y="146" text-anchor="middle">sessions · replay · doctor · bisect</text>
+        <rect class="box box-h" x="50" y="170" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="193" text-anchor="middle">gl-simdev</text>
+        <text class="sub" x="150" y="211" text-anchor="middle">software device model</text>
+        <rect class="box box-h" x="50" y="235" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="258" text-anchor="middle">xtask</text>
+        <text class="sub" x="150" y="276" text-anchor="middle">build · qemu · conformance</text>
+
+        <!-- GL-Link -->
+        <text class="sub" x="400" y="185" text-anchor="middle" style="font-weight:600;fill:var(--accent)">GL-Link</text>
+        <text class="sub" x="400" y="202" text-anchor="middle">UART · USB CDC · TCP</text>
+        <line class="ln" x1="272" y1="190" x2="368" y2="190" marker-end="url(#arr)"/>
+        <line class="ln" x1="368" y1="205" x2="272" y2="205" marker-end="url(#arr)"/>
+
+        <!-- DEVICE group -->
+        <rect class="grp" x="392" y="30" width="400" height="320" rx="18"/>
+        <text class="grp-t" x="412" y="58">DEVICE — payload in RAM</text>
+
+        <rect class="box" x="420" y="75" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="95" text-anchor="middle" font-size="13">gl-core · gl-diag</text>
+        <text class="sub" x="505" y="111" text-anchor="middle">session · black box</text>
+        <rect class="box" x="610" y="75" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="95" text-anchor="middle" font-size="13">gl-ghost · gl-guard</text>
+        <text class="sub" x="690" y="111" text-anchor="middle">checkpoints · verify</text>
+        <line class="ln-soft" x1="590" y1="98" x2="608" y2="98" marker-end="url(#arr)"/>
+
+        <rect class="box" x="420" y="140" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="160" text-anchor="middle" font-size="13">gl-loader</text>
+        <text class="sub" x="505" y="176" text-anchor="middle">Image / boot.img</text>
+        <rect class="box" x="610" y="140" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="160" text-anchor="middle" font-size="13">gl-fs · gl-bootimg</text>
+        <text class="sub" x="690" y="176" text-anchor="middle">filesystems · boot images</text>
+        <line class="ln-soft" x1="590" y1="98" x2="608" y2="98"/>
+        <line class="ln-soft" x1="505" y1="121" x2="505" y2="138" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="121" x2="690" y2="138" marker-end="url(#arr)"/>
+
+        <rect class="box" x="420" y="205" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="225" text-anchor="middle" font-size="13">gl-hal · gl-fdt · gl-profile</text>
+        <text class="sub" x="505" y="241" text-anchor="middle">traits · DTB · profile</text>
+        <rect class="box" x="610" y="205" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="225" text-anchor="middle" font-size="13">gl-drivers + board</text>
+        <text class="sub" x="690" y="241" text-anchor="middle">UART · storage · timer</text>
+        <line class="ln-soft" x1="505" y1="186" x2="505" y2="203" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="186" x2="690" y2="203" marker-end="url(#arr)"/>
+
+        <rect class="box" x="510" y="275" width="180" height="52" rx="10"/>
+        <text class="lbl" x="600" y="297" text-anchor="middle" font-size="13">gl-runtime · arch</text>
+        <text class="sub" x="600" y="315" text-anchor="middle">MMU · alloc · entry</text>
+        <line class="ln-soft" x1="505" y1="251" x2="560" y2="273" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="251" x2="640" y2="273" marker-end="url(#arr)"/>
+
+        <!-- handoff to guest -->
+        <line class="ln" x1="792" y1="300" x2="858" y2="300" marker-end="url(#arr)"/>
+        <text class="sub" x="825" y="288" text-anchor="middle" style="font-weight:600">handoff</text>
+        <text class="sub" x="825" y="318" text-anchor="middle">x0 = DTB</text>
+
+        <!-- GUEST -->
+        <rect class="box" x="862" y="255" width="80" height="90" rx="14"/>
+        <text class="lbl" x="902" y="300" text-anchor="middle" font-size="13">GUEST</text>
+        <text class="sub" x="902" y="318" text-anchor="middle">kernel / OS</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Boards -->
+  <section class="section section-tight" id="boards">
+    <p class="eyebrow reveal">Verified devices</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">Simulated today, ready for silicon</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:32px">Every board is a folder with a <code>profile.yaml</code> of hardware facts. All entries are simulator-verified; hardware facts stay marked <code>UNVERIFIED</code> until measured on real silicon.</p>
+    <div class="table-wrap reveal reveal-d2">
+      <table class="boards">
+        <thead>
+          <tr><th>Device</th><th>Architecture</th><th>UART</th><th>Storage</th><th>Verification</th><th>Real hardware</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>qemu-virt-aarch64</td><td>aarch64</td><td>pl011</td><td>virtio-mmio</td><td><span class="status">QEMU</span></td><td><span class="status pending">not tested</span></td></tr>
+          <tr><td>qemu-riscv64-virt</td><td>riscv64</td><td>ns16550</td><td>virtio-mmio</td><td><span class="status">QEMU</span></td><td><span class="status pending">not tested</span></td></tr>
+          <tr><td>xlnx-versal-virt</td><td>aarch64</td><td>pl011</td><td>virtio-mmio</td><td><span class="status">QEMU · Versal virt</span></td><td><span class="status pending">not tested</span></td></tr>
+          <tr><td>ghost-port-proof</td><td>aarch64 (bcm2711)</td><td>pl011</td><td>SD (sdhci)</td><td><span class="status">QEMU · raspi4b</span></td><td><span class="status pending">not tested</span></td></tr>
+          <tr><td>sim-usb-cdc</td><td>aarch64 (sim)</td><td>usb-cdc link</td><td>none</td><td><span class="status">host model</span></td><td><span class="status na">n/a</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="body reveal" style="margin-top:20px;font-size:14.5px">Porting a new device is one folder under <code>boards/</code> — <code>gl device new</code> scaffolds it and the conformance suite scores it against the same checks.</p>
+  </section>
+
+  <!-- Docs + footer -->
+  <section class="section section-tight">
+    <p class="eyebrow reveal">Documentation</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:32px">Everything is written down</h2>
+    <div class="doc-links reveal reveal-d2">
+      <a class="doc-link" href="01-architecture.md">Architecture<small>Boot stages, layers, payload model</small></a>
+      <a class="doc-link" href="03-building.md">Building &amp; running<small>Requirements, per-board builds, simulators</small></a>
+      <a class="doc-link" href="05-device-porting.md">Device porting<small>Porting to a new device, step by step</small></a>
+      <a class="doc-link" href="06-device-profile-reference.md">Profile reference<small>Every profile.yaml field and rule</small></a>
+      <a class="doc-link" href="07-gl-link-and-host-tools.md">GL-Link &amp; host tools<small>Protocol spec and gl command reference</small></a>
+      <a class="doc-link" href="09-security-model.md">Security model<small>Threat model, verification, guarantee limits</small></a>
+      <a class="doc-link" href="10-design-decisions.md">Design decisions<small>Context, choice, and consequences</small></a>
+      <a class="doc-link" href="12-glossary.md">Glossary<small>Bilingual terms</small></a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div>
+    <p><strong>GhostLoom</strong> — Apache-2.0 · written in Rust (<code>core</code>/<code>alloc</code> only in firmware). All verification to date was performed on simulators (QEMU machine models, the Versal virtual platform, and host-side software models); <strong>no physical device has been tested.</strong> Running a bootloader payload on real hardware can erase or corrupt firmware partitions — use at your own risk.</p>
+  </div>
+  <nav aria-label="Footer">
+    <a href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>
+    <a href="ar/index.html" hreflang="ar" lang="ar">العربية</a>
+    <a href="11-licensing.md">License</a>
+    <a href="../SECURITY.md">Security</a>
+  </nav>
+</footer>
+
+<script src="assets/site.js" defer></script>
+</body>
+</html>

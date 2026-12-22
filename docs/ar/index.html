@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GhostLoom — حمولة إقلاع bootloader بلغة Rust‏ no_std</title>
+<meta name="description" content="GhostLoom حمولة إقلاع مفتوحة المصدر مكتوبة بلغة Rust‏ no_std مع نقاط تفتيش واسترجاع في الذاكرة فقط، وتتبّع وإعادة تشغيل Input/Output. تم التحقق منها على محاكيات QEMU والنماذج البرمجية.">
+<link rel="canonical" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
+<link rel="alternate" hreflang="en" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<link rel="alternate" hreflang="ar" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
+<link rel="alternate" hreflang="x-default" href="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GhostLoom">
+<meta property="og:title" content="GhostLoom — حمولة إقلاع bootloader بلغة Rust‏ no_std">
+<meta property="og:description" content="نقاط تفتيش واسترجاع في الذاكرة فقط، وتتبّع وإعادة تشغيل Input/Output لتجارب إقلاع محروسة. تم التحقق على المحاكيات.">
+<meta property="og:url" content="https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ar/">
+<meta property="og:locale" content="ar_SA">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230071e3'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#main">تخطَّ إلى المحتوى</a>
+
+<header class="nav">
+  <a class="nav-brand" href="#top"><span class="dot" aria-hidden="true"></span>GhostLoom</a>
+  <nav aria-label="التنقل الرئيسي">
+    <ul class="nav-links" data-nav-links>
+      <li><a href="#features">الميزات</a></li>
+      <li><a href="#quickstart">البداية السريعة</a></li>
+      <li><a href="#architecture">البنية</a></li>
+      <li><a href="#boards">الألواح</a></li>
+      <li><a href="../01-architecture.md">الوثائق</a></li>
+    </ul>
+  </nav>
+  <div class="nav-actions">
+    <a class="icon-btn" href="../index.html" hreflang="en" lang="en" aria-label="English">EN</a>
+    <button class="icon-btn" type="button" data-theme-toggle aria-label="تبديل المظهر">
+      <span data-theme-icon aria-hidden="true">☾</span>
+    </button>
+    <a class="btn btn-primary" style="padding:8px 18px;font-size:14px" href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>
+    <button class="nav-burger" type="button" data-nav-toggle aria-expanded="false" aria-label="القائمة">☰</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- Hero -->
+  <section class="hero" id="top">
+    <p class="eyebrow reveal">مفتوح المصدر · Rust · no_std</p>
+    <h1 class="h-display reveal reveal-d1">Ghost<span class="gradient-text">Loom</span></h1>
+    <p class="lede reveal reveal-d2">حمولة إقلاع تجعل كل تجربة إقلاع قابلة للتراجع — نقاط تفتيش واسترجاع وإعادة تشغيل، كلها في الذاكرة فقط.</p>
+    <div class="hero-actions reveal reveal-d2">
+      <a class="btn btn-primary" href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">عرض على GitHub</a>
+      <a class="btn btn-ghost" href="#quickstart">البداية السريعة</a>
+    </div>
+    <div class="hero-badges reveal reveal-d2">
+      <span>Apache-2.0</span>
+      <span>aarch64 · riscv64</span>
+      <span>تم التحقق على المحاكيات</span>
+    </div>
+  </section>
+
+  <!-- Problem statement -->
+  <section class="statement">
+    <p class="eyebrow reveal">المشكلة</p>
+    <h2 class="h-display reveal reveal-d1">التجريب على سلسلة الإقلاع محفوف بالمخاطر.<br>GhostLoom يجعل كل تجربة قابلة للتراجع.</h2>
+    <p class="lede reveal reveal-d2">نواة أو DTB أو تجربة سيئة قد تترك الجهاز غير قابل للإقلاع. يقلع GhostLoom الصور الأصلية افتراضيًا ويشغّل التجارب داخل جلسات محروسة بنقاط تفتيش تعود نظيفة عند التراجع.</p>
+  </section>
+
+  <!-- Feature 1: checkpoints & rollback -->
+  <section class="section" id="features">
+    <div class="feature reveal">
+      <div>
+        <p class="eyebrow">طبقة Ghost</p>
+        <h2 class="h1">نقاط التفتيش والاسترجاع</h2>
+        <p class="lede">نقاط تفتيش copy-on-write في الذاكرة فقط تتيح للجلسة التقاط حالة العمل، والتباعد بحرية، ثم العودة إلى نقطة التفتيش نفسها — دون أي كتابة على التخزين ما لم تطلب الجلسة ذلك صراحة.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#2997ff"/><stop offset="1" stop-color="#7d4dff"/>
+            </linearGradient>
+          </defs>
+          <line x1="20" y1="150" x2="300" y2="150" stroke="currentColor" stroke-opacity="0.15" stroke-width="2"/>
+          <circle cx="70" cy="150" r="10" fill="none" stroke="url(#g1)" stroke-width="3"/>
+          <circle cx="70" cy="150" r="4" fill="url(#g1)"/>
+          <text x="70" y="180" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">checkpoint</text>
+          <rect x="120" y="120" width="34" height="30" rx="6" fill="url(#g1)" opacity="0.9"/>
+          <rect x="165" y="105" width="34" height="45" rx="6" fill="url(#g1)" opacity="0.65"/>
+          <rect x="210" y="95" width="34" height="55" rx="6" fill="url(#g1)" opacity="0.45"/>
+          <text x="190" y="80" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">experiment</text>
+          <path d="M255 60 C 200 20, 110 30, 78 118" fill="none" stroke="#ff6482" stroke-width="2.5" stroke-dasharray="5 5"/>
+          <path d="M78 118 l-8 -2 M78 118 l2 -8" stroke="#ff6482" stroke-width="2.5" fill="none"/>
+          <text x="255" y="45" text-anchor="end" font-size="11" fill="#ff6482" font-family="inherit">rollback</text>
+          <rect x="270" y="120" width="30" height="30" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5"/>
+          <text x="285" y="180" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55" font-family="inherit">restored</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Feature 2: I/O trace & replay (dark) -->
+  <section class="section section-dark">
+    <div class="feature flip reveal">
+      <div>
+        <p class="eyebrow">طبقة Ghost</p>
+        <h2 class="h1">تتبّع Input/Output وإعادة تشغيله</h2>
+        <p class="lede">يمكن تسجيل كل وصول تخزين في الجلسة كتتبّع حتمي وإعادة تشغيله على صورة خلفية — لإعادة إنتاج عطل دون تخمين أي كتلة تعطّلت.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <rect x="30" y="30" width="110" height="160" rx="12" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.5"/>
+          <text x="85" y="52" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.6" font-family="inherit">trace</text>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="currentColor" fill-opacity="0.75">
+            <text x="42" y="75">R  lba=0x1f40</text>
+            <text x="42" y="95">W  lba=0x2200</text>
+            <text x="42" y="115">R  lba=0x1f40</text>
+            <text x="42" y="135">W  lba=0x3100</text>
+            <text x="42" y="155">F  sync</text>
+            <text x="42" y="175">…</text>
+          </g>
+          <path d="M150 110 h 40" stroke="currentColor" stroke-opacity="0.4" stroke-width="2"/>
+          <path d="M186 110 l-8 -4 v8 z" fill="currentColor" fill-opacity="0.4"/>
+          <rect x="196" y="30" width="96" height="160" rx="12" fill="none" stroke="#2997ff" stroke-opacity="0.6" stroke-width="1.5"/>
+          <text x="244" y="52" text-anchor="middle" font-size="11" fill="#2997ff" font-family="inherit">replay</text>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="9.5" fill="currentColor" fill-opacity="0.75">
+            <text x="208" y="75">R  lba=0x1f40</text>
+            <text x="208" y="95">W  lba=0x2200</text>
+            <text x="208" y="115">R  lba=0x1f40</text>
+            <text x="208" y="135">W  lba=0x3100</text>
+            <text x="208" y="155">F  sync</text>
+            <text x="208" y="175">✓ same</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Feature 3: guard layer -->
+  <section class="section">
+    <div class="feature reveal">
+      <div>
+        <p class="eyebrow">طبقة الحراسة</p>
+        <h2 class="h1">تحقق يُغلق عند الفشل</h2>
+        <p class="lede">مراحل الحراسة التراكمية G0–G3 تتحقق مما يرثه محمّل الإقلاع: تحقق CRC-32C قبل/بعد على مناطق التخزين المعلنة، وترشيح شجرة الأجهزة، وبوابة <code>UNVERIFIED</code> الصادقة — الفحص الفاشل يغلق الجلسة بدل التخمين.</p>
+      </div>
+      <div class="feature-visual" aria-hidden="true">
+        <svg viewBox="0 0 320 220" width="320" height="220" role="img">
+          <path d="M160 40 L240 70 V125 C240 165 160 195 160 195 C160 195 80 165 80 125 V70 Z"
+                fill="none" stroke="url(#g1)" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M115 115 l30 30 60 -65" fill="none" stroke="url(#g1)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <g font-family="ui-monospace, Menlo, monospace" font-size="10" fill="currentColor" fill-opacity="0.6">
+            <text x="160" y="30" text-anchor="middle">G0 pre-verify</text>
+            <text x="160" y="205" text-anchor="middle">G3 stage-2 monitor</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bento -->
+  <section class="section section-tight" id="bento">
+    <p class="eyebrow reveal">أيضًا في الداخل</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:40px">سلسلة أدوات استكشاف كاملة</h2>
+    <div class="bento">
+      <div class="tile wide reveal">
+        <div class="tile-icon" aria-hidden="true">⇄</div>
+        <h3>بروتوكول GL-Link</h3>
+        <p>بروتوكول ثنائي مؤطّر بـ COBS ومحمية بـ CRC32C عبر UART أو USB CDC أو TCP. قنوات وجلسات ومجموعة رسائل مُصدَّرة يتشاركها الـ firmware والمضيف.</p>
+      </div>
+      <div class="tile wide reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">≡</div>
+        <h3>ملفات تعريف الأجهزة كبيانات</h3>
+        <p>اللوحة هي ملف <code>profile.yaml</code> يُترجم إلى <code>.glp</code> ثنائي. لا ثوابت لوحة في الـ crates الأساسية — نقل جهاز لا يلمس الكود المشترك.</p>
+      </div>
+      <div class="tile half reveal">
+        <div class="tile-icon" aria-hidden="true">✓</div>
+        <h3>حزمة المطابقة</h3>
+        <p>نفس فحوصات C-01…C-11 تعمل على كل جهاز محاكى — تدهور القدرات يُختبَر ولا يُفترض.</p>
+      </div>
+      <div class="tile half reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">✚</div>
+        <h3>أداة <code>gl</code></h3>
+        <p>جلسات وإعادة تشغيل وتشخيص وتقسيم ثنائي وموقع ويب وبشَارة إقلاع — عميل رقيق فوق GL-Link.</p>
+      </div>
+      <div class="tile half reveal">
+        <div class="tile-icon" aria-hidden="true">▣</div>
+        <h3>تسجيل Black Box</h3>
+        <p>سجل أعطال دائري محمي بـ CRC ينجو من العطل الذي سجّله — يُستعاد عند الإقلاع التالي ويُمحى بأمان عند الفساد.</p>
+      </div>
+      <div class="tile half reveal reveal-d1">
+        <div class="tile-icon" aria-hidden="true">◉</div>
+        <h3>gl-simdev</h3>
+        <p>نموذج جهاز برمجي على المضيف بأعطال قابلة للحقن — مهل، صور فاسدة، انقطاعات، أخطاء تخزين.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Terminal -->
+  <section class="section section-dark" id="quickstart">
+    <div style="max-width:760px;margin:0 auto;text-align:center">
+      <p class="eyebrow reveal">البداية السريعة</p>
+      <h2 class="h1 reveal reveal-d1">من الاستنساخ إلى العرض في دقائق</h2>
+      <p class="lede reveal reveal-d2" style="margin-left:auto;margin-right:auto">Rust 1.99.1 (مثبّت)، Python 3 لأدوات الأصول، وQEMU لحزم المحاكاة.</p>
+    </div>
+    <div class="terminal-wrap reveal reveal-d2" style="margin-top:40px">
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <button class="copy-btn" type="button" data-copy="#qs" data-copy-label="نسخ" data-copied-label="تم النسخ">نسخ</button>
+        </div>
+<pre id="qs"><span class="c-cmt"># العرض: كتابة، استرجاع، البيانات تعود — end to end</span>
+<span class="c-cmd">$</span> make demo
+GK.demo.changed ok
+GK.demo.restored ok
+xtask demo: PASS — write → rollback → data restored
+
+<span class="c-cmt"># بناء وتشغيل اللوحة المرجعية</span>
+<span class="c-cmd">$</span> cargo xtask build --board qemu-virt-aarch64
+<span class="c-cmd">$</span> cargo xtask qemu  --board qemu-virt-aarch64
+<span class="c-cmt"># ← يطبع "GhostLoom payload up" وعلامات المراحل</span>
+
+<span class="c-cmt"># اختبارات الوحدة والتكامل</span>
+<span class="c-cmd">$</span> cargo test --workspace
+
+<span class="c-cmt"># فحوصات المطابقة C-01…C-11</span>
+<span class="c-cmd">$</span> cargo xtask conformance --device qemu-virt-aarch64</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Architecture -->
+  <section class="section" id="architecture">
+    <p class="eyebrow reveal">البنية</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">firmware طبقي، ولصق لوحة رقيق</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:40px">ملف تعريف الجهاز يزوّد كل عنوان وقدرة ملموسة، فلا تعيش ثوابت اللوحة في أي crate أساسي. وبروتوكول GL-Link نفسه يربط أدوات المضيف بالـ payload.</p>
+    <div class="arch reveal reveal-d2">
+      <svg viewBox="0 0 960 380" role="img" aria-label="بنية GhostLoom: أدوات المضيف تتصل عبر GL-Link بالـ payload الطبقي الذي يسلّم التحكم لنواة الضيف">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/>
+          </marker>
+        </defs>
+        <style>
+          .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+          .box-h { fill: var(--accent-soft); stroke: var(--accent); stroke-opacity: .4; }
+          .lbl { font-size: 14px; font-weight: 600; fill: var(--ink); }
+          .sub { font-size: 11px; fill: var(--ink-soft); }
+          .ln { stroke: var(--ink-faint); stroke-width: 1.8; fill: none; }
+          .ln-soft { stroke: var(--line); stroke-width: 1.5; fill: none; }
+          .grp { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 5; rx: 18; }
+          .grp-t { font-size: 12px; font-weight: 700; letter-spacing: .08em; fill: var(--ink-faint); }
+        </style>
+
+        <rect class="grp" x="30" y="60" width="240" height="260" rx="18"/>
+        <text class="grp-t" x="50" y="88">المضيف HOST</text>
+        <rect class="box box-h" x="50" y="105" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="128" text-anchor="middle">gl — CLI</text>
+        <text class="sub" x="150" y="146" text-anchor="middle">sessions · replay · doctor</text>
+        <rect class="box box-h" x="50" y="170" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="193" text-anchor="middle">gl-simdev</text>
+        <text class="sub" x="150" y="211" text-anchor="middle">نموذج جهاز برمجي</text>
+        <rect class="box box-h" x="50" y="235" width="200" height="52" rx="12"/>
+        <text class="lbl" x="150" y="258" text-anchor="middle">xtask</text>
+        <text class="sub" x="150" y="276" text-anchor="middle">build · qemu · conformance</text>
+
+        <text class="sub" x="400" y="185" text-anchor="middle" style="font-weight:600;fill:var(--accent)">GL-Link</text>
+        <text class="sub" x="400" y="202" text-anchor="middle">UART · USB CDC · TCP</text>
+        <line class="ln" x1="272" y1="190" x2="368" y2="190" marker-end="url(#arr)"/>
+        <line class="ln" x1="368" y1="205" x2="272" y2="205" marker-end="url(#arr)"/>
+
+        <rect class="grp" x="392" y="30" width="400" height="320" rx="18"/>
+        <text class="grp-t" x="412" y="58">الجهاز DEVICE — payload في RAM</text>
+
+        <rect class="box" x="420" y="75" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="95" text-anchor="middle" font-size="13">gl-core · gl-diag</text>
+        <text class="sub" x="505" y="111" text-anchor="middle">session · black box</text>
+        <rect class="box" x="610" y="75" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="95" text-anchor="middle" font-size="13">gl-ghost · gl-guard</text>
+        <text class="sub" x="690" y="111" text-anchor="middle">checkpoints · verify</text>
+        <line class="ln-soft" x1="590" y1="98" x2="608" y2="98" marker-end="url(#arr)"/>
+
+        <rect class="box" x="420" y="140" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="160" text-anchor="middle" font-size="13">gl-loader</text>
+        <text class="sub" x="505" y="176" text-anchor="middle">Image / boot.img</text>
+        <rect class="box" x="610" y="140" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="160" text-anchor="middle" font-size="13">gl-fs · gl-bootimg</text>
+        <text class="sub" x="690" y="176" text-anchor="middle">filesystems · boot images</text>
+        <line class="ln-soft" x1="505" y1="121" x2="505" y2="138" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="121" x2="690" y2="138" marker-end="url(#arr)"/>
+
+        <rect class="box" x="420" y="205" width="170" height="46" rx="10"/>
+        <text class="lbl" x="505" y="225" text-anchor="middle" font-size="13">gl-hal · gl-fdt · gl-profile</text>
+        <text class="sub" x="505" y="241" text-anchor="middle">traits · DTB · profile</text>
+        <rect class="box" x="610" y="205" width="160" height="46" rx="10"/>
+        <text class="lbl" x="690" y="225" text-anchor="middle" font-size="13">gl-drivers + board</text>
+        <text class="sub" x="690" y="241" text-anchor="middle">UART · storage · timer</text>
+        <line class="ln-soft" x1="505" y1="186" x2="505" y2="203" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="186" x2="690" y2="203" marker-end="url(#arr)"/>
+
+        <rect class="box" x="510" y="275" width="180" height="52" rx="10"/>
+        <text class="lbl" x="600" y="297" text-anchor="middle" font-size="13">gl-runtime · arch</text>
+        <text class="sub" x="600" y="315" text-anchor="middle">MMU · alloc · entry</text>
+        <line class="ln-soft" x1="505" y1="251" x2="560" y2="273" marker-end="url(#arr)"/>
+        <line class="ln-soft" x1="690" y1="251" x2="640" y2="273" marker-end="url(#arr)"/>
+
+        <line class="ln" x1="792" y1="300" x2="858" y2="300" marker-end="url(#arr)"/>
+        <text class="sub" x="825" y="288" text-anchor="middle" style="font-weight:600">handoff</text>
+        <text class="sub" x="825" y="318" text-anchor="middle">x0 = DTB</text>
+
+        <rect class="box" x="862" y="255" width="80" height="90" rx="14"/>
+        <text class="lbl" x="902" y="300" text-anchor="middle" font-size="13">GUEST</text>
+        <text class="sub" x="902" y="318" text-anchor="middle">kernel / OS</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Boards -->
+  <section class="section section-tight" id="boards">
+    <p class="eyebrow reveal">الأجهزة المتحقق منها</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:12px">محاكاة اليوم، وجاهزة للسيليكون</h2>
+    <p class="body reveal reveal-d1" style="margin-bottom:32px">كل لوحة مجلد يحوي <code>profile.yaml</code> من حقائق العتاد. كل الصفوف متحقق منها على المحاكيات؛ وتبقى حقائق العتاد موسومة <code>UNVERIFIED</code> حتى قياسها على سيليكون حقيقي.</p>
+    <div class="table-wrap reveal reveal-d2">
+      <table class="boards">
+        <thead>
+          <tr><th>الجهاز</th><th>المعمارية</th><th>UART</th><th>التخزين</th><th>التحقق</th><th>عتاد حقيقي</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>qemu-virt-aarch64</td><td>aarch64</td><td>pl011</td><td>virtio-mmio</td><td><span class="status">QEMU</span></td><td><span class="status pending">لم يُختبر</span></td></tr>
+          <tr><td>qemu-riscv64-virt</td><td>riscv64</td><td>ns16550</td><td>virtio-mmio</td><td><span class="status">QEMU</span></td><td><span class="status pending">لم يُختبر</span></td></tr>
+          <tr><td>xlnx-versal-virt</td><td>aarch64</td><td>pl011</td><td>virtio-mmio</td><td><span class="status">QEMU · Versal virt</span></td><td><span class="status pending">لم يُختبر</span></td></tr>
+          <tr><td>ghost-port-proof</td><td>aarch64 (bcm2711)</td><td>pl011</td><td>SD (sdhci)</td><td><span class="status">QEMU · raspi4b</span></td><td><span class="status pending">لم يُختبر</span></td></tr>
+          <tr><td>sim-usb-cdc</td><td>aarch64 (محاكاة)</td><td>usb-cdc link</td><td>لا يوجد</td><td><span class="status">نموذج مضيف</span></td><td><span class="status na">غير منطبق</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="body reveal" style="margin-top:20px;font-size:14.5px">نقل جهاز جديد هو مجلد واحد تحت <code>boards/</code> — <code>gl device new</code> يبني الهيكل وحزمة المطابقة تقيّمه بنفس الفحوصات.</p>
+  </section>
+
+  <!-- Docs + footer -->
+  <section class="section section-tight">
+    <p class="eyebrow reveal">الوثائق</p>
+    <h2 class="h2 reveal reveal-d1" style="margin-bottom:32px">كل شيء مكتوب</h2>
+    <div class="doc-links reveal reveal-d2">
+      <a class="doc-link" href="../01-architecture.md">البنية<small>مراحل الإقلاع والطبقات ونموذج الحمولة</small></a>
+      <a class="doc-link" href="../03-building.md">البناء والتشغيل<small>المتطلبات والبناء لكل لوحة والمحاكيات</small></a>
+      <a class="doc-link" href="../05-device-porting.md">نقل الأجهزة<small>النقل إلى جهاز جديد خطوة بخطوة</small></a>
+      <a class="doc-link" href="../06-device-profile-reference.md">مرجع الملف التعريفي<small>كل حقل وقاعدة في profile.yaml</small></a>
+      <a class="doc-link" href="../07-gl-link-and-host-tools.md">GL-Link وأدوات المضيف<small>مواصفة البروتوكول ومرجع أوامر gl</small></a>
+      <a class="doc-link" href="../09-security-model.md">نموذج الأمان<small>نموذج التهديد والتحقق وحدود الضمانات</small></a>
+      <a class="doc-link" href="../10-design-decisions.md">القرارات التصميمية<small>السياق والاختيار والعواقب</small></a>
+      <a class="doc-link" href="../12-glossary.md">المسرد<small>مصطلحات ثنائية اللغة</small></a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div>
+    <p><strong>GhostLoom</strong> — Apache-2.0 · مكتوب بلغة Rust‏ (<code>core</code>/<code>alloc</code> فقط في الـ firmware). كل التحقق حتى الآن أُجري على المحاكيات (نماذج أجهزة QEMU ومنصة Versal الافتراضية ونماذج برمجية على المضيف)؛ <strong>لم يُختبر أي جهاز فعلي.</strong> تشغيل حمولة إقلاع على عتاد حقيقي قد يمحو أو يفسد أقسام البرنامج الثابت — الاستخدام على مسؤوليتك.</p>
+  </div>
+  <nav aria-label="التذييل">
+    <a href="https://github.com/mohammed-abdelghani/bootloader_ghostloom_base">GitHub</a>
+    <a href="../index.html" hreflang="en" lang="en">English</a>
+    <a href="../11-licensing.md">الترخيص</a>
+    <a href="../../SECURITY.md">الأمان</a>
+  </nav>
+</footer>
+
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
