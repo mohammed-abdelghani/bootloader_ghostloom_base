@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/sitemap.xml
+Sitemap: https://mohammed-abdelghani.github.io/bootloader_ghostloom_base/ghostloom-sitemap.xml
